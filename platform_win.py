@@ -67,6 +67,9 @@ DETACHED_PROCESS = 0x00000008
 LOG_BUFFER_LINES = 2000
 LOG_TAIL_READ_BYTES = 256 * 1024  # cap how much of the on-disk log file a read scans
 CONTROL_TIMEOUT_SEC = 5
+HELPER_EXIT_WAIT_SEC = 3
+HELPER_SCAN_TTL_SEC = 5
+_HELPER_SCAN = {"t": 0.0, "by_name": {}}
 
 kernel32 = ctypes.windll.kernel32
 
@@ -134,6 +137,20 @@ def _lock_file(name):
     return os.path.join(_state_dir(), f"{name}.startlock")
 
 
+def _crash_file(name):
+    """Marker left by the helper when the bot dies on its own. The helper itself exits a few
+    seconds later, and the scheduler's watchdog only polls every ~30s, so without a marker that
+    outlives the helper every crash would read as a plain "stopped" and never be restarted."""
+    return os.path.join(_state_dir(), f"{name}.crashed")
+
+
+def _clear_crash(name):
+    try:
+        os.remove(_crash_file(name))
+    except OSError:
+        pass
+
+
 LOCK_STALE_SEC = 30  # a lock older than this is assumed abandoned by a dead/crashed process
 
 
@@ -186,14 +203,14 @@ class _StartLock:
 
 
 def _write_pid_file(name, helper_pid, port, launch_cmd):
-    with open(_pid_file(name), "w") as f:
+    with open(_pid_file(name), "w", encoding="utf-8") as f:
         json.dump({"pid": helper_pid, "port": port, "launch_cmd": launch_cmd,
                    "started": time.time()}, f)
 
 
 def _read_pid_file(name):
     try:
-        with open(_pid_file(name)) as f:
+        with open(_pid_file(name), encoding="utf-8") as f:
             return json.load(f)
     except (OSError, ValueError):
         return None
@@ -213,6 +230,66 @@ def _is_alive(pidinfo):
     if not pidinfo or not psutil.pid_exists(pidinfo.get("pid", -1)):
         return False
     return _control_request(pidinfo, "PING") == "PONG"
+
+
+def _is_helper_pid(pid, name):
+    """True if `pid` really is this bot's helper (a bare pid check can match a recycled PID)."""
+    try:
+        cmd = psutil.Process(pid).cmdline()
+    except (psutil.Error, OSError):
+        return False
+    return "_helper" in cmd and name in cmd
+
+
+def _scan_helpers(fresh=False):
+    """{bot name: helper pid} for every helper of THIS config, read from the process list.
+    Cached briefly: the status path calls this for every bot without a pid file on every poll."""
+    now = time.time()
+    if not fresh and now - _HELPER_SCAN["t"] < HELPER_SCAN_TTL_SEC:
+        return _HELPER_SCAN["by_name"]
+    found = {}
+    want = os.path.normcase(os.path.abspath(_CONFIG_PATH or ""))
+    for p in psutil.process_iter(["pid", "cmdline"]):
+        cmd = p.info.get("cmdline") or []
+        if "_helper" not in cmd:
+            continue
+        i = cmd.index("_helper")
+        if len(cmd) > i + 2 and os.path.normcase(os.path.abspath(cmd[i + 2])) == want:
+            found[cmd[i + 1]] = p.info["pid"]
+    _HELPER_SCAN.update(t=now, by_name=found)
+    return found
+
+
+def _recover_pidinfo(name, fresh=False):
+    """Re-attach to a bot whose pid file is gone but whose helper still runs. Without this a live bot
+    reads as stopped, Stop can't reach it, and Start launches a second copy on top of it."""
+    pid = _scan_helpers(fresh).get(name)
+    if not pid or not _is_helper_pid(pid, name):
+        return None
+    try:
+        ports = [c.laddr.port for c in psutil.Process(pid).net_connections("tcp")
+                 if c.status == psutil.CONN_LISTEN]
+    except (psutil.Error, OSError):
+        return None
+    for port in ports:
+        if _control_request({"pid": pid, "port": port}, "STATUS") == "RUNNING":
+            _write_pid_file(name, pid, port, "")
+            _clear_crash(name)
+            return _read_pid_file(name)
+    return None
+
+
+def _live_pidinfo(name, fresh=False):
+    return _read_pid_file(name) or _recover_pidinfo(name, fresh)
+
+
+def _wait_helper_exit(pid, timeout=HELPER_EXIT_WAIT_SEC):
+    """Wait out a helper after STOP. A start that overlaps the old helper's exit gets its new pid
+    file deleted by that helper, which is how live bots used to end up untracked."""
+    try:
+        psutil.Process(pid).wait(timeout)
+    except (psutil.Error, OSError):
+        pass
 
 
 def _control_request(pidinfo, request, timeout=CONTROL_TIMEOUT_SEC):
@@ -239,6 +316,12 @@ def _merged_env(inst):
     env = os.environ.copy()
     extra = inst.get("env") or {}
     env.update({str(k): str(v) for k, v in extra.items()})
+    # A start from the CLI (not the long-running manager, whose serve() already did this) may have no
+    # java on PATH: fall back to the private JRE the setup wizard downloaded, if there is one.
+    if not shutil.which("java", path=env.get("PATH", "")):
+        b = _bundled_java_bin()
+        if b:
+            env["PATH"] = b + os.pathsep + env.get("PATH", "")
     return env
 
 
@@ -268,9 +351,10 @@ def win_start(inst):
 def _win_start_locked(inst):
     name = inst["name"]
 
-    existing = _read_pid_file(name)
+    existing = _live_pidinfo(name, fresh=True)
     if _is_alive(existing):
         return "already running"
+    _clear_crash(name)      # a fresh start supersedes any earlier crash
 
     d = inst["dir"]
     if not os.path.isdir(d):
@@ -336,17 +420,20 @@ def win_stop(inst):
                 pass
         return "stopped"
 
-    pidinfo = _read_pid_file(name)
+    pidinfo = _live_pidinfo(name, fresh=True)
     if not _is_alive(pidinfo):
         _remove_pid_file(name)
+        _clear_crash(name)      # an explicit stop acknowledges a crash, so the watchdog won't revive it
         return "not running"
 
     timeout = int(inst.get("stop_timeout", 15))
     reply = _control_request(pidinfo, f"STOP {timeout}", timeout=timeout + 5)
-    _remove_pid_file(name)
     if reply is None:
         # helper didn't answer at all -- force-kill whatever's left (helper + bot)
         _kill_tree(pidinfo["pid"])
+    _wait_helper_exit(pidinfo["pid"])
+    _remove_pid_file(name)
+    _HELPER_SCAN["t"] = 0.0
     return "stopped"
 
 
@@ -357,17 +444,22 @@ def win_instance_status(inst):
         pid = inst["adopted_pid"]
         return "running" if psutil.pid_exists(pid) else "stopped"
 
-    pidinfo = _read_pid_file(name)
+    pidinfo = _live_pidinfo(name)
     if not pidinfo:
-        return "stopped"
+        return "crashed" if os.path.isfile(_crash_file(name)) else "stopped"
     reply = _control_request(pidinfo, "STATUS")
     if reply in ("RUNNING", "CRASHED", "STOPPED"):
         if reply != "RUNNING":
             _remove_pid_file(name)
+        if reply != "CRASHED":
+            _clear_crash(name)
         return reply.lower()
+    # No answer. A helper that is merely slow keeps its pid file: dropping it here would orphan a live bot.
+    if _is_helper_pid(pidinfo.get("pid", -1), name):
+        return "running"
     # helper process itself is gone (killed externally, box rebooted, etc.)
     _remove_pid_file(name)
-    return "crashed" if psutil.pid_exists(pidinfo.get("pid", -1)) else "stopped"
+    return "crashed" if os.path.isfile(_crash_file(name)) else "stopped"
 
 
 def win_logs(inst, lines=300):
@@ -377,7 +469,7 @@ def win_logs(inst, lines=300):
         return ("(adopted process: no captured output -- Aquarius Bot Manager did not "
                 "launch this process, so it has no stdout pipe to read from)")
 
-    pidinfo = _read_pid_file(name)
+    pidinfo = _live_pidinfo(name)
     if _is_alive(pidinfo):
         reply = _control_request(pidinfo, f"LOGS {int(lines)}")
         if reply is not None:
@@ -406,7 +498,7 @@ def win_send_command(inst, command):
     if inst.get("adopted_pid"):
         raise ValueError("adopted process: no input pipe available (Aquarius Bot Manager did not launch this process)")
 
-    pidinfo = _read_pid_file(name)
+    pidinfo = _live_pidinfo(name)
     if not _is_alive(pidinfo):
         raise ValueError("instance is not running")
     command = (command or "").rstrip("\n")
@@ -472,7 +564,7 @@ def win_pid_for(inst):
         pid = inst["adopted_pid"]
         return pid if psutil.pid_exists(pid) else None
 
-    pidinfo = _read_pid_file(inst["name"])
+    pidinfo = _live_pidinfo(inst["name"])
     if not _is_alive(pidinfo):
         return None
     reply = _control_request(pidinfo, "PID")
@@ -619,6 +711,13 @@ def _win_launch_command(inst):
     Windows (deferred fast-follow) -- note that explicitly, same shape as the
     Linux "(limits not enforced)" degrade path."""
     launch = inst["launch_cmd"]
+    # A bare "launch.bat" relies on cmd searching the current folder, which fails when
+    # NoDefaultCurrentDirectoryInExePath is set (a common hardening). If the first word is a
+    # file sitting in the bot's own folder, spell it ".\launch.bat" so it always resolves.
+    first = launch.split(None, 1)[0] if launch.strip() else ""
+    if first and not any(c in first for c in '\\/:"') \
+            and os.path.isfile(os.path.join(inst.get("dir") or "", first)):
+        launch = ".\\" + launch.lstrip()
     lim = {k: v for k, v in (inst.get("limits") or {}).items() if v}
     if lim.get("cpu"):
         return launch, " (CPU limit not enforced on Windows yet — memory limits only)"
@@ -670,68 +769,121 @@ SYSTEM_COMMANDS_WIN = {
     "reboot": ["shutdown", "/r", "/t", "5"],
 }
 
-# Package id for the JRE auto-installed by ensure_java() below when no `java`
-# is found on PATH. A JRE (not JDK) is deliberately enough -- bot instances
-# only ever run `java -jar ...`, never compile anything.
-JAVA_WINGET_ID = "EclipseAdoptium.Temurin.21.JRE"
+# Where the app keeps the things it downloads for itself (Java). Lives next to the
+# code so a customer never installs anything system-wide, and so the boot task
+# (which runs as SYSTEM, with a different PATH) finds the same JRE the wizard installed.
+RUNTIME_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "runtime")
+JAVA_DIR = os.path.join(RUNTIME_DIR, "java")
+# Adoptium's "latest GA" redirect: always resolves to the current Temurin 21 JRE zip.
+# A JRE (not JDK) is enough -- bot instances only ever run `java -jar ...`.
+JAVA_URL = "https://api.adoptium.net/v3/binary/latest/21/ga/windows/x64/jre/hotspot/normal/eclipse"
 
-_java_checked = False
+
+def _bundled_java_bin():
+    """<runtime>/java/<jdk-folder>/bin if a previous ensure_java() put a JRE there, else None."""
+    try:
+        for d in sorted(os.listdir(JAVA_DIR)):
+            b = os.path.join(JAVA_DIR, d, "bin")
+            if os.path.isfile(os.path.join(b, "java.exe")):
+                return b
+    except OSError:
+        pass
+    return None
 
 
 def ensure_java():
-    """Called once at serve() startup, before boot()'s autostart pass runs
-    (which is the first thing that would actually try to exec `java -jar
-    ...` per-instance and fail quietly on a Java-less box). If `java` isn't
-    already on PATH, silently installs a JRE via winget and waits for it to
-    finish before returning, so boot()'s very first start() call has a
-    working `java` to find. Best-effort: a user with bots that need a
-    specific Java version already sets JAVA_HOME/env per-instance (see
-    instances.example.json) and this never overrides that -- it only fills
-    the gap where there's no java ANYWHERE yet. Returns True if java is
-    available on return (either already was, or install succeeded), False if
-    the install was attempted and failed (caller should surface this loudly,
-    not retry silently)."""
-    global _java_checked
-    if _java_checked:
-        return True
-    _java_checked = True
+    """Make `java` reachable for this process, installing a private JRE if there is none.
+    No winget, no installer UI, no admin needed: downloads Temurin 21 as a zip into
+    runtime/java and prepends it to this process's PATH (children -- the bots -- inherit it).
+    A Java already on PATH, or a per-instance JAVA_HOME, is never overridden. Returns True if
+    java is available on return, False if the download/unpack failed (callers surface that)."""
     if shutil.which("java"):
         return True
-    print(f"No Java found on PATH -- installing {JAVA_WINGET_ID} via winget "
-          "(one-time; bot instances need a JRE to run their jars)...")
+    b = _bundled_java_bin()
+    if not b:
+        import tempfile
+        import urllib.request
+        import zipfile
+        print("No Java found -- downloading Temurin 21 JRE (one-time)...")
+        try:
+            os.makedirs(JAVA_DIR, exist_ok=True)
+            with tempfile.TemporaryDirectory() as tmp:
+                zpath = os.path.join(tmp, "jre.zip")
+                # Adoptium's CDN 403s urllib's default "Python-urllib" agent, so identify ourselves.
+                req = urllib.request.Request(JAVA_URL, headers={"User-Agent": "AquariusBotManager"})
+                with urllib.request.urlopen(req, timeout=120) as r, open(zpath, "wb") as f:
+                    shutil.copyfileobj(r, f)
+                with zipfile.ZipFile(zpath) as z:
+                    z.extractall(JAVA_DIR)
+        except Exception as e:
+            print(f"Java download failed: {e}")
+            return False
+        b = _bundled_java_bin()
+    if not b:
+        print("Java download finished but java.exe wasn't found in it.")
+        return False
+    os.environ["PATH"] = b + os.pathsep + os.environ.get("PATH", "")
+    print(f"Java ready: {b}")
+    return bool(shutil.which("java"))
+
+
+# ---------------------------------------------------------------------------
+# Start-at-boot, without NSSM or a command line: a built-in Windows scheduled
+# task that runs the manager as SYSTEM at startup (so it's up before anyone logs
+# in) and restarts it if it dies. Needs the process to be elevated, which the
+# double-click start file arranges (the user just clicks "Yes" on the UAC prompt).
+# ---------------------------------------------------------------------------
+BOOT_TASK_NAME = "AquariusBotManager"
+
+
+def _ps(script, timeout=60):
+    r = subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass",
+                        "-Command", script], capture_output=True, text=True, timeout=timeout)
+    return r.returncode, (r.stdout + r.stderr).strip()
+
+
+def is_admin():
     try:
-        r = subprocess.run(
-            ["winget", "install", "--id", JAVA_WINGET_ID, "-e", "--silent",
-             "--accept-source-agreements", "--accept-package-agreements"],
-            capture_output=True, text=True, timeout=300)
-    except (OSError, subprocess.TimeoutExpired) as e:
-        print(f"Java auto-install failed to run winget: {e}")
+        return bool(ctypes.windll.shell32.IsUserAnAdmin())
+    except Exception:
         return False
-    if r.returncode != 0:
-        print(f"Java auto-install failed (winget exit {r.returncode}): "
-              f"{r.stderr.strip() or r.stdout.strip()}")
-        return False
-    # winget's own installer updates the machine PATH, but THIS process's
-    # already-loaded os.environ["PATH"] won't see it without a re-read -- the
-    # JRE installs to a stable, versioned location, so append it directly
-    # rather than spawning a new process just to inherit a fresh PATH.
-    program_files = os.environ.get("ProgramFiles", r"C:\Program Files")
-    adoptium_dir = os.path.join(program_files, "Eclipse Adoptium")
-    try:
-        candidates = [d for d in os.listdir(adoptium_dir)
-                      if d.lower().startswith("jdk-21")]
-    except OSError:
-        candidates = []
-    if candidates:
-        bin_dir = os.path.join(adoptium_dir, candidates[0], "bin")
-        os.environ["PATH"] = bin_dir + os.pathsep + os.environ.get("PATH", "")
-    if not shutil.which("java"):
-        print("Java install reported success but `java` still isn't "
-              "reachable -- a shell restart may be needed for PATH to take "
-              "effect.")
-        return False
-    print("Java installed successfully.")
-    return True
+
+
+def boot_task_state():
+    """'enabled' | 'disabled' | 'absent' for the start-at-boot task."""
+    rc, out = _ps(f"(Get-ScheduledTask -TaskName '{BOOT_TASK_NAME}' -ErrorAction SilentlyContinue).State")
+    if rc != 0 or not out:
+        return "absent"
+    return "disabled" if out.strip().lower() == "disabled" else "enabled"
+
+
+def set_boot_task(enabled, config_path, host="127.0.0.1", port=8765):
+    """Create/refresh (enabled=True) or remove (False) the start-at-boot task. Returns (ok, message)."""
+    if not enabled:
+        _ps(f"Unregister-ScheduledTask -TaskName '{BOOT_TASK_NAME}' -Confirm:$false -ErrorAction SilentlyContinue")
+        return True, "Start-at-boot turned off."
+    if not is_admin():
+        return False, "Needs administrator rights -- close this, then right-click the start file and choose Run as administrator."
+    app_dir = os.path.dirname(os.path.abspath(__file__))
+    # pythonw, not python: no console window for a service-style task.
+    exe = os.path.join(os.path.dirname(sys.executable), "pythonw.exe")
+    if not os.path.isfile(exe):
+        exe = sys.executable
+    args = f'manager.py --config "{config_path}" serve --host {host} --port {port}'
+    script = (
+        f"$a = New-ScheduledTaskAction -Execute '{exe}' -Argument '{args}' -WorkingDirectory '{app_dir}'; "
+        "$t = New-ScheduledTaskTrigger -AtStartup; "
+        "$p = New-ScheduledTaskPrincipal -UserId 'SYSTEM' -LogonType ServiceAccount -RunLevel Highest; "
+        "$s = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries "
+        "-RestartCount 999 -RestartInterval (New-TimeSpan -Minutes 1) -StartWhenAvailable "
+        "-ExecutionTimeLimit ([TimeSpan]::Zero); "
+        f"Register-ScheduledTask -TaskName '{BOOT_TASK_NAME}' -Action $a -Trigger $t -Principal $p "
+        "-Settings $s -Force | Out-Null"
+    )
+    rc, out = _ps(script)
+    if rc != 0:
+        return False, f"Couldn't create the startup task: {out[-300:]}"
+    return True, "The manager will now start automatically whenever this PC boots."
 
 
 # ---------------------------------------------------------------------------
@@ -833,20 +985,51 @@ class _HelperServer:
         self.expected_stop = True
         if self.proc.poll() is not None:
             return
+        # Remember who's in the tree now: once the wrapper exits its children are no longer
+        # reachable through it, and a straggler would keep holding the bot's port and lock file.
         try:
-            kernel32.GenerateConsoleCtrlEvent(CTRL_BREAK_EVENT, self.proc.pid)
-        except OSError:
-            pass
+            tree = psutil.Process(self.proc.pid).children(recursive=True)
+        except psutil.Error:
+            tree = []
+        cmd = self._graceful_command()
+        if cmd:
+            # Typed into the bot's own console, exactly like the dashboard's console box. There is
+            # no console to signal on Windows (the helper is detached), so this is the only clean
+            # way to get the bot's shutdown path (save config, close the server) to run.
+            self.send(cmd)
+        else:
+            try:
+                kernel32.GenerateConsoleCtrlEvent(CTRL_BREAK_EVENT, self.proc.pid)
+            except OSError:
+                pass
         deadline = time.time() + timeout
         while time.time() < deadline:
             if self.proc.poll() is not None:
-                return
+                break
             time.sleep(0.4)
-        _kill_tree(self.proc.pid)
-        try:
-            self.proc.wait(timeout=5)
-        except subprocess.TimeoutExpired:
-            pass
+        else:
+            _kill_tree(self.proc.pid)
+            try:
+                self.proc.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                pass
+        for p in tree:
+            try:
+                if p.is_running():
+                    p.kill()
+            except psutil.Error:
+                pass
+
+    def _graceful_command(self):
+        """Console command that makes this bot exit cleanly, or None if we don't know one.
+        An instance can set "stop_command" (empty string disables it). Otherwise a bot with a
+        launch_config.json is an AquariusProxy/ZenithProxy launcher, whose `shutdown` command
+        saves config, closes the server and stops the launcher from restarting it."""
+        if "stop_command" in self.inst:
+            return (self.inst.get("stop_command") or "").strip() or None
+        if os.path.isfile(os.path.join(self.inst.get("dir") or "", "launch_config.json")):
+            return "shutdown"
+        return None
 
     def close_job(self):
         if self.job_handle:
@@ -862,7 +1045,7 @@ def _run_helper(name, config_path, mem_limit_bytes):
     Loads just enough of instances.json to find this one instance's launch
     config (not manager.py's full config machinery, to keep this process's
     own footprint tiny and independent of the rest of the app)."""
-    with open(config_path) as f:
+    with open(config_path, encoding="utf-8") as f:
         data = json.load(f)
     inst = next((i for i in data.get("instances", []) if i["name"] == name), None)
     if inst is None:
@@ -944,6 +1127,12 @@ def _run_helper(name, config_path, mem_limit_bytes):
         # (also correct, but less immediate) gone-pid-file fallback.
         while not shutdown_event.is_set():
             if srv.proc.poll() is not None:
+                if not srv.expected_stop:
+                    try:
+                        with open(_crash_file(name), "w", encoding="utf-8") as f:
+                            f.write(f"exit {srv.proc.returncode} at {int(time.time())}\n")
+                    except OSError:
+                        pass
                 time.sleep(5)
                 shutdown_event.set()
                 break
@@ -961,7 +1150,9 @@ def _run_helper(name, config_path, mem_limit_bytes):
     finally:
         srv.close_job()
         if clean_stop.is_set():
-            _remove_pid_file(name)
+            info = _read_pid_file(name)
+            if info and info.get("pid") == os.getpid():     # never a newer helper's file
+                _remove_pid_file(name)
 
 
 if __name__ == "__main__":

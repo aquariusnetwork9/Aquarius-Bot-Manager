@@ -52,7 +52,7 @@ import zipfile
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlparse, parse_qs
 
-__version__ = "4.0.2-test"
+__version__ = "4.0.12-test"
 
 SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
 DEFAULT_CONFIG = (os.environ.get("ABM_CONFIG") or os.environ.get("ZP_CONFIG")
@@ -69,6 +69,9 @@ IS_WINDOWS = platform.system() == "Windows"
 if IS_WINDOWS:
     import platform_win
 
+import bot_api   # token-authenticated /api/bot/* surface for the Discord ticket bot
+import route_rank   # measured route ping/reliability per proxy -> the best free proxy is handed out first
+
 # ---------------------------------------------------------------------------
 # Config
 # ---------------------------------------------------------------------------
@@ -84,7 +87,7 @@ def load_config(path):
             # first time anything actually saves — this just needs to be
             # valid JSON load_config can parse, not a fully-populated file.
             os.makedirs(os.path.dirname(os.path.abspath(path)) or ".", exist_ok=True)
-            with open(path, "w") as f:
+            with open(path, "w", encoding="utf-8") as f:
                 json.dump({"instances": [], "settings": {}}, f, indent=2)
         else:
             die(f"config not found: {path}\nRun:  python3 manager.py discover <basedir>  to create one.")
@@ -94,7 +97,7 @@ def load_config(path):
         # across separate CLI invocations, unlike Linux's tmux-backed sessions).
         platform_win.set_state_dir(os.path.join(os.path.dirname(os.path.abspath(path)), ".abm-state"))
         platform_win.set_config_path(os.path.abspath(path))
-    with open(path) as f:
+    with open(path, encoding="utf-8") as f:
         data = json.load(f)
     insts = data.get("instances", [])
     by_name = {}
@@ -125,9 +128,30 @@ def load_config(path):
     return {"raw": data, "instances": insts, "by_name": by_name, "path": path}
 
 
+def _atomic_write_text(path, text):
+    """Write a whole file or nothing: a crash, freeze or power cut mid-write leaves the old file intact instead of a
+    half-written one. On Windows the final rename can briefly fail while another thread has the file open; retry."""
+    tmp = f"{path}.tmp-{os.getpid()}-{threading.get_ident()}"
+    with open(tmp, "w", encoding="utf-8") as f:
+        f.write(text)
+        f.flush()
+        os.fsync(f.fileno())
+    for i in range(20):
+        try:
+            os.replace(tmp, path)
+            return
+        except PermissionError:
+            if i == 19:
+                try:
+                    os.remove(tmp)
+                except OSError:
+                    pass
+                raise
+            time.sleep(0.1)
+
+
 def save_config(cfg):
-    with open(cfg["path"], "w") as f:
-        json.dump(cfg["raw"], f, indent=2)
+    _atomic_write_text(cfg["path"], json.dumps(cfg["raw"], indent=2))
 
 
 # ---------------------------------------------------------------------------
@@ -201,6 +225,22 @@ def start_linux(inst):
 
 
 def start(inst):
+    try:
+        prestart_ports(inst)                   # every port it listens on is its own and bindable
+    except Exception as e:
+        print(f"[ports] {inst.get('name')}: {e}")
+    try:
+        prio_policy_prestart(inst)             # 2b2t: prio -> direct, otherwise through a proxy
+    except Exception as e:
+        print(f"[prio] {inst.get('name')}: {e}")
+    try:
+        route_rank.prestart(sys.modules[__name__], inst)   # 2b2t on a proxy: not a failing/slow one if a better is free
+    except Exception as e:
+        print(f"[route-rank] {inst.get('name')}: {e}")
+    try:
+        bot_api.prestart_public(inst)          # public hostname as proxyIP + mc-router route
+    except Exception as e:
+        print(f"[public-address] {inst.get('name')}: {e}")
     result = platform_win.win_start(inst) if IS_WINDOWS else start_linux(inst)
     _RESTART_FLAG[inst.get("name")] = time.time()
     return result
@@ -228,9 +268,41 @@ def stop(inst):
 
 
 def restart(inst):
+    was_connected = bot_link(inst) is True
     stop(inst)
     time.sleep(0.5)
-    return start(inst)
+    result = start(inst)
+    if was_connected:
+        reconnect_after_boot(inst)
+    return result
+
+
+def _autoconnect_off(inst):
+    """True when the bot's own config says it won't join the server by itself after a boot."""
+    try:
+        text, _ = read_instance_config(inst)
+        return json.loads(text).get("client", {}).get("autoConnect") is False
+    except (TypeError, ValueError, AttributeError):
+        return False
+
+
+def reconnect_after_boot(inst, timeout=120):
+    """A restart must not quietly leave a bot offline: one with autoConnect off stays out of the server until
+    told otherwise. Once the fresh boot is ready, send the same `connect` as the dashboard's Reconnect button."""
+    if not _autoconnect_off(inst):
+        return
+
+    def run():
+        deadline = time.time() + timeout
+        while time.time() < deadline:
+            time.sleep(2)
+            try:
+                if instance_status(inst) == "running" and "proxy started" in logs(inst, lines=100).lower():
+                    send_command(inst, "connect")
+                    return
+            except ValueError:
+                pass
+    threading.Thread(target=run, daemon=True).start()
 
 
 def logs_linux(inst, lines=300):
@@ -276,7 +348,7 @@ def _pane_pid(session):
 def _read_proc_stat(pid):
     """(/proc/<pid>/stat) -> (ppid, utime+stime jiffies, rss_pages) or None."""
     try:
-        with open(f"/proc/{pid}/stat") as f:
+        with open(f"/proc/{pid}/stat", encoding="utf-8") as f:
             data = f.read()
     except OSError:
         return None
@@ -410,7 +482,7 @@ def viewer_port_for(inst):
     port = None
     if cfg_m is not None:                       # AquariusProxy native: server.viewer.{enabled,port}
         try:
-            with open(path) as f:
+            with open(path, encoding="utf-8") as f:
                 data = json.load(f)
             sv = (data.get("server") or {}).get("viewer")
             # only resolve a port when the viewer is actually ON — otherwise return None so the relay
@@ -423,7 +495,7 @@ def viewer_port_for(inst):
             pass
     if port is None and br_m is not None:       # ZenithProxy bridge plugin: abm-bridge.json -> {enabled,port}
         try:
-            with open(bridge) as f:
+            with open(bridge, encoding="utf-8") as f:
                 bdata = json.load(f)
             if bdata.get("enabled", True):
                 p = int(bdata.get("port", 2998))
@@ -450,7 +522,7 @@ def _assigned_viewer_ports(cfg, exclude=None):
                 pass
         path = os.path.join(inst.get("dir") or "", inst.get("config_file") or "config.json")
         try:
-            with open(path) as f:
+            with open(path, encoding="utf-8") as f:
                 data = json.load(f)
             sv = (data.get("server") or {}).get("viewer")
             if isinstance(sv, dict) and sv.get("port"):
@@ -461,12 +533,9 @@ def _assigned_viewer_ports(cfg, exclude=None):
 
 
 def _next_free_viewer_port(cfg, exclude=None, base=2998):
-    """Lowest port >= base not already assigned to another bot's viewer (so co-located bots don't collide)."""
-    used = _assigned_viewer_ports(cfg, exclude)
-    p = base
-    while p in used:
-        p += 1
-    return p
+    """Lowest free viewer port: no bot configured for it (any kind of port, bridge plugins included), nothing
+    listening on it, and bindable right now. See the port registry."""
+    return pick_port(cfg, "viewer", exclude=exclude)
 
 
 def set_viewer(inst, cfg, on=True, control=True):
@@ -477,14 +546,15 @@ def set_viewer(inst, cfg, on=True, control=True):
     path = os.path.join(inst.get("dir") or "", inst.get("config_file") or "config.json")
     if not os.path.isfile(path):
         raise ValueError(f"no config.json for {inst.get('name')}")
-    with open(path) as f:
+    with open(path, encoding="utf-8") as f:
         data = json.load(f)
     sv = data.setdefault("server", {}).setdefault("viewer", {})
     port = None
     if on:
         cur = sv.get("port")
-        used = _assigned_viewer_ports(cfg, exclude=inst.get("name"))
-        port = cur if (isinstance(cur, int) and 1024 <= cur <= 65535 and cur not in used) \
+        used = set(port_claims(cfg, exclude=inst.get("name")))
+        port = cur if (isinstance(cur, int) and 1024 <= cur <= 65535 and cur not in used
+                       and not _port_off_limits(cur) and cur not in _listeners()) \
             else _next_free_viewer_port(cfg, exclude=inst.get("name"))
         sv["enabled"] = True
         sv["control"] = bool(control)
@@ -496,10 +566,38 @@ def set_viewer(inst, cfg, on=True, control=True):
     if not os.path.exists(bak):
         shutil.copy2(path, bak)
     tmp = path + ".tmp"
-    with open(tmp, "w") as f:
+    with open(tmp, "w", encoding="utf-8") as f:
         json.dump(data, f, indent=1)
     os.replace(tmp, path)
     return port
+
+
+_MC_USER_CACHE = {}
+
+
+def mc_username(inst):
+    """The Minecraft account name the bot plays as: authentication.username in its config (ZenithProxy and
+    AquariusProxy write the real profile name there after every sign-in). None when it has never signed in
+    (they keep the placeholder 'Unknown') or the config can't be read. Cached by the config file's mtime."""
+    path = os.path.join(inst.get("dir") or "", inst.get("config_file") or "config.json")
+    try:
+        mtime = os.path.getmtime(path)
+    except OSError:
+        _MC_USER_CACHE.pop(path, None)
+        return None
+    cached = _MC_USER_CACHE.get(path)
+    if cached and cached[0] == mtime:
+        return cached[1]
+    name = None
+    try:
+        with open(path, encoding="utf-8") as f:
+            auth = json.load(f).get("authentication")
+        u = str((auth or {}).get("username") or "").strip() if isinstance(auth, dict) else ""
+        name = u if u and u.lower() != "unknown" else None
+    except (OSError, ValueError, AttributeError):
+        name = None
+    _MC_USER_CACHE[path] = (mtime, name)
+    return name
 
 
 def proxy_info(directory):
@@ -516,7 +614,7 @@ def proxy_info(directory):
     if cached and cached[0] == mtime:
         return cached[1]
     try:
-        with open(path) as f:
+        with open(path, encoding="utf-8") as f:
             lc = json.load(f)
     except (OSError, ValueError):
         return None
@@ -544,6 +642,9 @@ def proxy_info(directory):
 _QUEUE_RE = re.compile(r"(?:queue\s*position|position\s+in\s+queue|in\s+queue)\D*?(\d+)", re.I)
 # leading "[YYYY/MM/DD HH:MM:SS]" stamp ZenithProxy/AquariusProxy prefix every log line with
 _TS_RE = re.compile(r"^\[(\d{4})/(\d{2})/(\d{2}) (\d{2}):(\d{2}):(\d{2})\]")
+_ANSI_RE = re.compile(r"\x1b\[[0-9;]*m")
+# 2b2t parks queued players at 0.5, 64, 0.5; any other teleport means the queue is over
+_QUEUE_ROOM_RE = re.compile(r"to: 0\.50*,\s*64\.0+,\s*0\.50*d?\s*$")
 
 
 def _log_line_age(line):
@@ -567,49 +668,158 @@ def _log_connection(inst):
     in [Chat]; queue in 2b2t's "Position in queue: N" + the [QueueWarning] module.
     [Discord] lines are IGNORED — their "Session disconnected/resumed" is the Discord
     bot link, NOT the server connection (matching it made every bot read offline).
-    Never returns 'restarting' — a lingering boot banner means 'booted, not connected'
-    = offline (that bug stuck bots on 'restarting' forever)."""
+    A boot banner settles nothing by itself: with autoConnect on, "ZenithProxy started!"
+    is printed AFTER "Connected to", so the scan keeps looking past it. Only when nothing
+    connection-y is found does it mean coming up (fresh) or booted and never connected (old)."""
     try:
         tail = logs(inst, lines=200)
     except Exception:
         return {"state": "online", "queue": None}
-    for line in reversed([l for l in tail.splitlines() if l.strip()][-200:]):
+    tail = _ANSI_RE.sub("", tail)
+    boot_age = False                                       # False = no boot banner seen yet
+    in_queue_room = False
+    lines = [l for l in tail.splitlines() if l.strip()][-200:]
+    for line in reversed(lines):
         ll = line.lower()
-        if "[discord]" in ll:
+        if "[discord]" in ll or "[debug]" in ll:
             continue                                       # Discord link ≠ MC connection
         if ("downloading version" in ll or "removing existing file" in ll
                 or "fetching latest" in ll):
             return {"state": "updating", "queue": None}
+        if "[chat]" in ll and "<" in ll:                   # a player talking = in-game, whatever they typed
+            return {"state": "online", "queue": None}
+        if "reconnecting in" in ll:
+            age = _log_line_age(line)
+            state = "reconnecting" if age is not None and age < 60 else "offline"
+            return {"state": state, "queue": None, "detail": _proxy_fault_detail(lines)}
         m = _QUEUE_RE.search(line)
         if m:
             pos = int(m.group(1))
             return {"state": "in-queue", "queue": pos} if pos > 0 else {"state": "online", "queue": None}
-        if "already queued" in ll:
+        if "already queued" in ll or "queued for server" in ll:
             return {"state": "in-queue", "queue": None}
+        if ll.strip() in ("online", "queue duration"):     # the "queue complete" notice
+            return {"state": "online", "queue": None}
+        if "[client]" in ll and "server teleport" in ll:
+            if _QUEUE_ROOM_RE.search(ll):                  # queued, position line not printed yet
+                in_queue_room = True
+                continue
+            return {"state": "online", "queue": None}      # past the queue room, in the real world
         if "[client]" in ll and ("disconnect" in ll or "timed out" in ll
                                  or "connection closed" in ll or "lost connection" in ll):
-            return {"state": "offline", "queue": None}
+            return {"state": "offline", "queue": None, "detail": _proxy_fault_detail(lines)}
         if "[client]" in ll and "connected to" in ll:
-            return {"state": "online", "queue": None}
+            return {"state": "in-queue" if in_queue_room else "online", "queue": None}
         if "[chat]" in ll:                                 # seeing world chat = in-game
             return {"state": "online", "queue": None}
         if ("proxy started" in ll or "command to log in" in ll or "booting" in ll
                 or "loading modules" in ll or "starting aquariusproxy" in ll
-                or "starting zenithproxy" in ll):
-            # a FRESH boot banner means it's coming up (restarting); an old one with
-            # nothing connection-y since means it booted and never connected (offline)
-            age = _log_line_age(line)
-            if age is not None and age < 30:
-                return {"state": "restarting", "queue": None}
-            return {"state": "offline", "queue": None}
-    return {"state": "online", "queue": None}
+                or "starting zenithproxy" in ll) and boot_age is False:
+            boot_age = _log_line_age(line)
+    if boot_age is False:
+        return {"state": "online", "queue": None}
+    if boot_age is not None and boot_age < 30:
+        return {"state": "restarting", "queue": None}
+    return {"state": "offline", "queue": None}
+
+
+def _proxy_fault_detail(lines):
+    """Short reason for the dashboard when a bot's recent console shows its proxy refusing it."""
+    recent = "\n".join(lines[-40:]).lower()
+    if "proxyconnectexception" not in recent and "socks_proxy" not in recent:
+        return None
+    return "proxy login rejected" if "authstatus" in recent else "proxy error"
+
+
+_LINK_CACHE = {"t": 0.0, "conns": {}, "listen": {}}
+LINK_CACHE_SEC = 2
+
+
+def _tcp_table():
+    """System-wide TCP table, one pass shared by every bot in a dashboard poll: ({pid: [conn]}, {pid: {port}})."""
+    import psutil
+    now = time.time()
+    if now - _LINK_CACHE["t"] >= LINK_CACHE_SEC:
+        conns, listen = {}, {}
+        for c in psutil.net_connections("tcp"):
+            if c.status == psutil.CONN_LISTEN:
+                listen.setdefault(c.pid, set()).add(c.laddr.port)
+            elif c.status == psutil.CONN_ESTABLISHED and c.raddr:
+                conns.setdefault(c.pid, []).append(c)
+        _LINK_CACHE.update(t=now, conns=conns, listen=listen)
+    return _LINK_CACHE["conns"], _LINK_CACHE["listen"]
+
+
+_PORT_CLASH_WARNED = set()
+
+
+def viewer_port_foreign(inst, port):
+    """True when `port` is held by a process that is NOT this bot (two bots configured with the same viewer port:
+    the first one up owns it, and relaying would show, and toggle, the other bot). False when it's this bot's or
+    nobody's; also False when we can't tell (never hide a working panel on a guess)."""
+    try:
+        import psutil
+        if IS_WINDOWS:
+            pid = platform_win.win_pid_for(inst)
+        else:
+            s = session_name(inst)
+            pid = _pane_pid(s) if session_exists(s) else None
+        _, listen = _tcp_table()
+        holders = {p for p, ports in listen.items() if int(port) in ports}
+        if not holders:
+            return False
+        if not pid:
+            return True                              # this bot isn't running, so whoever listens there is someone else
+        root = psutil.Process(pid)
+        mine = {root.pid} | {c.pid for c in root.children(recursive=True)}
+        if holders & mine:
+            return False
+        key = (inst.get("name"), int(port))
+        if key not in _PORT_CLASH_WARNED:
+            _PORT_CLASH_WARNED.add(key)
+            print(f"[viewer] {inst.get('name')}: viewer port {port} is held by another process (pid "
+                  f"{', '.join(str(h) for h in sorted(h for h in holders if h))}) - give each bot its own viewer port")
+        return True
+    except Exception:
+        return False
+
+
+def bot_link(inst):
+    """Is the bot holding a live connection to the game (through its proxy, if it has one)? The OS socket table
+    is the ground truth, a log line is only ever a guess about it. True | False | None (can't tell here)."""
+    try:
+        import psutil
+        if IS_WINDOWS:
+            pid = platform_win.win_pid_for(inst)
+        else:
+            s = session_name(inst)
+            pid = _pane_pid(s) if session_exists(s) else None
+        if not pid:
+            return None
+        root = psutil.Process(pid)
+        pids = [root.pid] + [p.pid for p in root.children(recursive=True)]
+        conns, listen = _tcp_table()
+        proxy = get_proxy(inst)
+        via_proxy = proxy.get("found") and proxy.get("enabled") is not False and proxy.get("host")
+        for p in pids:
+            for c in conns.get(p, []):
+                if via_proxy:
+                    if str(c.raddr.port) == str(proxy.get("port")):
+                        return True
+                elif (not c.raddr.ip.startswith("127.") and c.raddr.port not in (80, 443)
+                      and c.laddr.port not in listen.get(p, ())):
+                    return True                        # direct to the server, not a client connecting IN to the bot
+        return False
+    except Exception:
+        return None
 
 
 def connection_state(inst, status=None):
-    """In-game connection state of a bot: offline | in-queue (+position) | online |
-    restarting | updating. Distinct from the OS-process status the badge shows.
-    'restarting' is a brief, manager-tracked transient (set when we (re)start a bot,
-    cleared the moment it connects or the window lapses) so it never sticks."""
+    """In-game connection state of a bot: offline | reconnecting | in-queue (+position) | online |
+    restarting | updating. Distinct from the OS-process status the badge shows. Whether it is
+    connected at all comes from bot_link(); the log only tells queue from in-game, and stands in
+    where the socket check isn't available. 'restarting' is a brief, manager-tracked transient
+    (set when we (re)start a bot, cleared the moment it connects or the window lapses) so it never sticks."""
     if status is None:
         status = instance_status(inst)
     name = inst.get("name")
@@ -617,14 +827,31 @@ def connection_state(inst, status=None):
         _RESTART_FLAG.pop(name, None)
         return {"state": "offline", "queue": None}
     st = _log_connection(inst)
-    if st["state"] in ("online", "in-queue"):
+    link = bot_link(inst)
+    if link is True:
         _RESTART_FLAG.pop(name, None)          # it's up — end any restart window
+        return st if st["state"] in ("online", "in-queue") else {"state": "online", "queue": None}
+    if link is None and st["state"] in ("online", "in-queue"):
+        _RESTART_FLAG.pop(name, None)
         return st
     ts = _RESTART_FLAG.get(name)
     if ts is not None and time.time() - ts < 30:
         return {"state": "restarting", "queue": None}
     _RESTART_FLAG.pop(name, None)
-    return st                                  # offline or updating
+    if st["state"] in ("online", "in-queue"):
+        return {"state": "offline", "queue": None}   # the log's last word is stale: there is no socket
+    return st                                  # offline, reconnecting or updating
+
+
+def bot_connected_now(inst):
+    """True when a RUNNING bot is connected to its server right now: in a queue or in game. A restart would cost it
+    that place, so proxy changes wait for it to disconnect. Can't tell (an error): False, so a fix is never blocked."""
+    try:
+        if instance_status(inst) != "running":
+            return False
+        return connection_state(inst, "running").get("state") in ("online", "in-queue")
+    except Exception:
+        return False
 
 
 def send_command_linux(inst, command):
@@ -659,7 +886,7 @@ def read_instance_config(inst):
     path = os.path.join(inst["dir"], inst["config_file"])
     if not os.path.exists(path):
         return None, path
-    with open(path) as f:
+    with open(path, encoding="utf-8") as f:
         return f.read(), path
 
 
@@ -668,8 +895,7 @@ def write_instance_config(inst, text):
     # validate JSON only if the target is a .json file
     if path.endswith(".json"):
         json.loads(text)
-    with open(path, "w") as f:
-        f.write(text)
+    _atomic_write_text(path, text)
     return path
 
 
@@ -854,13 +1080,15 @@ def set_proxies_bulk(cfg, target_names, proxies, mode="roundrobin", do_restart=F
         console currently shows proxy errors — see detect_proxy_issues).
     proxies: list of {host,port,user?,password?} dicts or 'host:port[:user:pass]' strings.
     mode: 'roundrobin' (cycle the list across targets), 'same' (first to all), or
-        'random' (a random proxy per target — unique when the pool is large enough).
+        'random' (a random proxy per target — unique when the pool is large enough),
+        'random_unique' (a distinct IP no other bot holds), or 'best' (like random_unique, but the best
+        measured route to the server first — see route_rank; unmeasured proxies come after the good ones).
     enable: if not None, set proxy.enabled on each target.
     ptype: if set, write proxy.type (e.g. 'HTTP'/'SOCKS5').
     clear_auth: wipe user/password on each target (IP-authorization mode).
     Returns a list of per-target result dicts."""
-    if mode not in ("roundrobin", "same", "random", "random_unique"):
-        raise ValueError("mode must be 'roundrobin', 'same', 'random', or 'random_unique'")
+    if mode not in ("roundrobin", "same", "random", "random_unique", "best"):
+        raise ValueError("mode must be 'roundrobin', 'same', 'random', 'random_unique' or 'best'")
     parsed = [_parse_proxy_entry(p) for p in (proxies or [])]
     if not parsed:
         raise ValueError("no proxies provided")
@@ -887,10 +1115,11 @@ def set_proxies_bulk(cfg, target_names, proxies, mode="roundrobin", do_restart=F
         # unique sampling when the pool is large enough, else random with replacement
         chosen = (random.sample(parsed, len(insts)) if len(parsed) >= len(insts)
                   else [random.choice(parsed) for _ in range(len(insts))])
-    elif mode == "random_unique":
+    elif mode in ("random_unique", "best"):
         # Globally-unique: each target gets a DISTINCT IP that no OTHER bot (outside this batch)
         # currently holds, and prefer an IP different from the target's own current one. If the free
         # pool runs out, the remaining targets get None → reported as a clear failure (never a dup).
+        # 'best' hands the free IPs out best measured route first and doesn't avoid the bot's own IP.
         target_set = {ins["name"] for ins in insts}
         taken, current = set(), {}
         for other in cfg["instances"]:
@@ -908,10 +1137,14 @@ def set_proxies_bulk(cfg, target_names, proxies, mode="roundrobin", do_restart=F
             if h in taken or h in seen:
                 continue
             seen.add(h); avail.append(e)
-        random.shuffle(avail)
+        if mode == "best":
+            avail = [d["_e"] for d in route_rank.order(sys.modules[__name__], cfg,
+                                                       [{"host": e[0], "port": e[1], "_e": e} for e in avail])]
+        else:
+            random.shuffle(avail)
         chosen, used = [], set()
         for ins in insts:
-            cur = current.get(ins["name"])
+            cur = None if mode == "best" else current.get(ins["name"])
             pick = next((e for e in avail if e[0] not in used and e[0] != cur), None)  # prefer a new IP
             if pick is None:
                 pick = next((e for e in avail if e[0] not in used), None)              # else any free IP
@@ -949,6 +1182,7 @@ def set_proxies_bulk(cfg, target_names, proxies, mode="roundrobin", do_restart=F
 # ---------------------------------------------------------------------------
 
 WEBSHARE_API = "https://proxy.webshare.io/api/v2/proxy/list/"
+WEBSHARE_PLAN_API = "https://proxy.webshare.io/api/v2/subscription/plan/"
 
 
 def _enc_token(t):
@@ -988,6 +1222,51 @@ def get_proxy_pool(cfg):
 def save_proxy_pool(cfg, text):
     cfg["raw"].setdefault("settings", {})["proxy_pool"] = (text or "").strip()
     save_config(cfg)
+
+
+def webshare_list_plans(token):
+    """List every plan on this Webshare account → [{id, subtype, status, count, countries}].
+
+    A Webshare account can hold several plans at once — commonly a large shared
+    'default' (datacenter) plan plus a smaller 'isp' (static residential) one — and
+    a bare /proxy/list/ call silently returns the 'default' plan's proxies with no
+    error if plan_id is left out. Datacenter-range IPs are exactly what anti-bot
+    systems on game servers flag, so picking the wrong plan isn't cosmetic. This
+    lets the UI/CLI show both, labeled, instead of the operator guessing a plan_id."""
+    import urllib.request, urllib.error
+    if not token:
+        raise ValueError("no Webshare API token (pass --token, set WEBSHARE_TOKEN, or save one)")
+    req = urllib.request.Request(WEBSHARE_PLAN_API,
+                                  headers={"Authorization": f"Token {token}",
+                                           "User-Agent": "aquarius-bot-manager"})
+    try:
+        with urllib.request.urlopen(req, timeout=20) as r:
+            data = json.loads(r.read().decode())
+    except urllib.error.HTTPError as e:
+        if e.code in (401, 403):
+            raise ValueError("Webshare API rejected the token (401/403) — check the API key")
+        raise ValueError(f"Webshare API error {e.code}: {e.reason}")
+    except urllib.error.URLError as e:
+        raise ValueError(f"could not reach Webshare API: {e.reason}")
+    out = []
+    for p in data.get("results", []):
+        out.append({"id": p.get("id"),
+                    "subtype": p.get("proxy_subtype"),
+                    "status": p.get("status"),
+                    "count": p.get("proxy_count"),
+                    "countries": p.get("proxy_countries") or {}})
+    return out
+
+
+# Webshare's own vocabulary for the two plan shapes this tool distinguishes, plus a
+# readable label per side — 'isp' is their static-residential product, everything else
+# (seen in practice: 'default') is a shared datacenter pool.
+WEBSHARE_RESIDENTIAL_SUBTYPE = "isp"
+WEBSHARE_PLAN_TYPE_LABELS = {"isp": "Static Residential", "default": "Datacenter"}
+
+
+def webshare_plan_label(subtype):
+    return WEBSHARE_PLAN_TYPE_LABELS.get(subtype, subtype or "unknown")
 
 
 def webshare_fetch(token, list_mode="direct", valid_only=True, countries=None,
@@ -1031,6 +1310,31 @@ def webshare_fetch(token, list_mode="direct", valid_only=True, countries=None,
             break
         page += 1
     return out
+
+
+def webshare_active_listing(token, fetch=None, list_plans=None):
+    """Every proxy on every ACTIVE plan of the account, as one list (the fixer's mix_plans pool) ->
+    ([{host, port, user, password, country, valid, subtype, plan}], api_calls). A host:port two plans both list is
+    kept once. Webshare API: 1 call + 1 per 100 proxies per active plan."""
+    fetch = fetch or webshare_fetch
+    list_plans = list_plans or webshare_list_plans
+    plans = [p for p in list_plans(token) if p.get("status") == "active"]
+    calls = 1
+    if not plans:
+        raise ValueError("no active Webshare plan on this account")
+    out, seen = [], set()
+    for p in plans:
+        lst = fetch(token, valid_only=False, plan_id=p["id"])
+        calls += max(1, -(-len(lst) // 100))
+        for e in lst:
+            try:
+                k = (e["host"], int(e["port"]))
+            except (KeyError, TypeError, ValueError):
+                continue
+            if k not in seen:
+                seen.add(k)
+                out.append(dict(e, subtype=p.get("subtype"), plan=p.get("id")))
+    return out, calls
 
 
 def webshare_import(cfg, target_names, auth="userpass", token=None, assign_mode="roundrobin",
@@ -1095,19 +1399,23 @@ def detect_proxy_issues(cfg, names=None, lines=200):
         insts = list(cfg["instances"])
     out = []
     for inst in insts:
-        prox = get_proxy(inst)
-        if not prox.get("found"):
+        try:                                   # one bot with a broken config/log never stops the scan
+            prox = get_proxy(inst)
+            if not prox.get("found"):
+                continue
+            running = instance_status(inst) == "running"
+            rec = {"name": inst["name"], "host": prox.get("host"), "port": prox.get("port"),
+                   "running": running, "errored": False, "hits": 0, "evidence": ""}
+            if running:
+                text = logs(inst, lines=lines) or ""
+                hits = [ln.strip() for ln in text.splitlines() if any(p.search(ln) for p in pats)]
+                if hits:
+                    rec["errored"] = True
+                    rec["hits"] = len(hits)
+                    rec["evidence"] = hits[-1][:300]
+        except Exception as e:
+            print(f"[proxy-health] {inst.get('name')}: skipped ({type(e).__name__}: {e})")
             continue
-        running = session_exists(session_name(inst))
-        rec = {"name": inst["name"], "host": prox.get("host"), "port": prox.get("port"),
-               "running": running, "errored": False, "hits": 0, "evidence": ""}
-        if running:
-            text = logs(inst, lines=lines)
-            hits = [ln.strip() for ln in text.splitlines() if any(p.search(ln) for p in pats)]
-            if hits:
-                rec["errored"] = True
-                rec["hits"] = len(hits)
-                rec["evidence"] = hits[-1][:300]
         out.append(rec)
     return out
 
@@ -1115,6 +1423,1688 @@ def detect_proxy_issues(cfg, names=None, lines=200):
 def errored_proxy_names(cfg, lines=200):
     """Names of running instances whose console currently shows proxy errors."""
     return [r["name"] for r in detect_proxy_issues(cfg, lines=lines) if r["errored"]]
+
+
+# ---------------------------------------------------------------------------
+# live proxy fixer  (find dead proxy IPs on its own, swap in a healthy one, restart the bot)
+# ---------------------------------------------------------------------------
+# Two tiers, so it is both fast and cheap:
+#   * every `scan_min` (5) minutes: read each running bot's console for proxy errors — local only, no network.
+#   * every `sweep_min` (60) minutes, or sooner (at most every `evidence_cooldown_min`) when a console shows a NEW
+#     proxy error: ask Webshare for the plan's proxy list (about one request per 100 proxies) and compare.
+# A bot's proxy is replaced only when it is actually dead — marked invalid by Webshare, or unreachable (TCP probe),
+# or unlisted AND erroring — so a healthy proxy that merely isn't in the managed plan is never touched. The
+# replacement is a valid proxy of the same plan that no other bot holds, preferring the old proxy's country.
+
+PROXYFIX_DEFAULTS = {
+    "enabled": False,
+    "sweep_min": 60,              # Webshare list sweep interval
+    "scan_min": 5,                # local console scan interval (no network)
+    "evidence_cooldown_min": 10,  # an error-triggered sweep happens at most this often
+    "bot_cooldown_min": 15,       # never re-fix the same bot sooner than this
+    "max_per_run": 10,            # most proxies replaced in one pass (the rest wait for the next)
+    "restart": True,              # restart a running bot after its proxy was swapped
+    "plan_id": None,              # None = auto (the active plan most bots already use), remembered after the first run
+    "auth": "userpass",           # 'ip' = host:port only (wipes credentials) for IP-authorised accounts
+    "ptype": "HTTP",              # proxy type for configs that have none yet; an existing type is kept
+    "mix_plans": False,           # True = every active plan is ONE pool (datacenter and static residential alike):
+                                  # a bot gets the best free IP of any plan type instead of one of its own type
+}
+PROXYFIX_HISTORY_MAX = 60
+_PROXYFIX_RT = {"last_sweep": 0.0, "last_scan": 0.0, "owner": None, "beat": 0.0,
+                "seen_evidence": {}, "bot_fixed": {}, "last_error": ""}
+
+
+def proxyfix_settings(cfg):
+    """settings.proxy_autofix merged over the defaults (never mutates the config)."""
+    raw = (cfg["raw"].get("settings", {}) or {}).get("proxy_autofix", {}) or {}
+    st = dict(PROXYFIX_DEFAULTS)
+    st.update({k: raw[k] for k in PROXYFIX_DEFAULTS if k in raw})
+    st["plan_id_auto"] = raw.get("plan_id_auto")
+    st["history"] = raw.get("history", [])
+    st["last"] = raw.get("last", {})
+    return st
+
+
+def _tcp_reachable(host, port, timeout=3.0, tries=2):
+    """True if a TCP connection to host:port opens. Two tries, so one dropped packet isn't a verdict."""
+    import socket
+    for i in range(tries):
+        try:
+            with socket.create_connection((host, int(port)), timeout=timeout):
+                return True
+        except (OSError, ValueError):
+            if i + 1 < tries:
+                time.sleep(0.3)
+    return False
+
+
+def classify_bot_proxy(host, port, by_key):
+    """'valid' | 'invalid' | 'unlisted' for a bot's proxy against the plan listing {(host, port): entry}."""
+    try:
+        entry = by_key.get((host, int(port)))
+    except (TypeError, ValueError):
+        entry = None
+    if entry is None:
+        return "unlisted"
+    return "invalid" if entry.get("valid") is False else "valid"
+
+
+def _proxy_login_ok(host, port, ptype, user, password, timeout=6.0):
+    """Log in to the proxy the way the bot does. An open port proves nothing: a dead account still accepts the
+    TCP connection and only refuses at the login step. False = refused, True = accepted, None = can't tell."""
+    import base64
+    import socket
+    try:
+        with socket.create_connection((host, int(port)), timeout=timeout) as s:
+            s.settimeout(timeout)
+            if str(ptype or "").upper().startswith("SOCKS"):
+                if not user:
+                    return None
+                s.sendall(b"\x05\x01\x02")
+                if s.recv(2) != b"\x05\x02":
+                    return None
+                u, p = str(user).encode(), str(password or "").encode()
+                s.sendall(b"\x01" + bytes([len(u)]) + u + bytes([len(p)]) + p)
+                reply = s.recv(2)
+                return None if len(reply) < 2 else reply[1] == 0
+            auth = base64.b64encode(f"{user}:{password or ''}".encode()).decode()
+            s.sendall((f"CONNECT connect.2b2t.org:25565 HTTP/1.1\r\nHost: connect.2b2t.org:25565\r\n"
+                       f"Proxy-Authorization: Basic {auth}\r\n\r\n").encode())
+            head = s.recv(64).split(b" ", 2)
+            return False if len(head) > 1 and head[1] in (b"401", b"403", b"407") else True
+    except (OSError, ValueError):
+        return None
+
+
+def _creds_differ(bot, entry):
+    """True when Webshare lists different credentials for this proxy than the bot's config holds. Only a listing
+    that actually carries a username counts (nothing is ever 'synced' to blank credentials), and only a bot that
+    already logs in with a username: one without is using IP authorisation on purpose and is left that way."""
+    if not entry or not entry.get("user") or not str(bot.get("user") or ""):
+        return False
+    return (str(bot.get("user") or ""), str(bot.get("password") or "")) != (str(entry["user"]), str(entry.get("password") or ""))
+
+
+def plan_proxy_fixes(bots, listing, reach, errored, held, skip=(), max_per_run=10, rng=None, login=None,
+                     login_new=None, sync_creds=True, order=None, mix_plans=False):
+    """Pure decision step — no I/O. Decides which bots have a dead proxy and what to give them, and which bots
+    only need their proxy username/password brought in line with Webshare (same IP, new login).
+
+    bots:    [{name, host, port, enabled, active, user?, password?}]   (active = running or set to autostart)
+    listing: [{host, port, user, password, country, valid, subtype?, reserve?}]   the managed Webshare plan, plus
+             other active plans marked reserve: those count as known, but only a bot of that same subtype
+             (static residential, say) is ever given one, so nothing silently moves between plan types
+    reach:   {(host, port): bool}   TCP probe results (a missing key means "not probed")
+    errored: names whose console shows a NEW proxy error
+    held:    hosts currently assigned to ANY instance (so a replacement is never shared)
+    skip:    names to leave alone this pass (recently fixed)
+    login:   {(host, port): bool}   proxy login probe results (False = the proxy refused the bot's credentials)
+    login_new: {name: bool}   login probe with the credentials Webshare lists now (only for bots whose differ)
+    sync_creds: False in IP-authorisation mode (configs then carry no credentials on purpose)
+    order:   optional callable(list) -> the same proxies best route first (route_rank). Given, a replacement is the
+             best-ranked free proxy of the right plan type instead of a random one of the old proxy's country.
+    mix_plans: True = one pool across every plan in `listing` (reserve or not, any subtype): the replacement is
+             the best free proxy of ANY plan type (the operator doesn't care which plan gets used).
+    Returns {dead, assign, creds, no_pool, deferred, skipped, ok}.
+    creds = [{name, host, port, user, password, old_login}] — never put these rows (passwords!) in a summary."""
+    rng = rng or random
+    login = login or {}
+    login_new = login_new or {}
+    by_key = {}
+    for e in listing:
+        try:
+            by_key[(e["host"], int(e["port"]))] = e
+        except (KeyError, TypeError, ValueError):
+            continue
+    free = [e for e in listing if e.get("valid") is not False and e.get("host") not in held]
+    if order is not None:
+        free = list(order(free))
+    else:
+        rng.shuffle(free)
+    out = {"dead": [], "assign": [], "creds": [], "no_pool": [], "deferred": [], "skipped": [], "ok": []}
+    for b in bots:
+        name, host, port = b["name"], b.get("host"), b.get("port")
+        if not host or b.get("enabled") is False:
+            out["skipped"].append({"name": name, "why": "no proxy enabled"}); continue
+        if not b.get("active"):
+            out["skipped"].append({"name": name, "why": "not running and not set to autostart"}); continue
+        if name in skip:
+            out["skipped"].append({"name": name, "why": "fixed recently (cooldown)"}); continue
+        state = classify_bot_proxy(host, port, by_key)
+        try:
+            key = (host, int(port))
+        except (TypeError, ValueError):
+            key = (host, port)
+        r = reach.get(key)
+        bad_console = name in errored
+        entry = by_key.get(key)
+        stale_login = sync_creds and state == "valid" and _creds_differ(b, entry)
+        if stale_login and login_new.get(name) is not False:
+            # same proxy, Webshare just has a different username/password for it now: keep the IP, fix the login
+            out["creds"].append({"name": name, "host": host, "port": port, "user": entry["user"],
+                                 "password": entry.get("password") or "", "old_login": login.get(key)})
+            continue
+        reason = None
+        if stale_login:
+            reason = "proxy refuses even the credentials Webshare lists for it"
+        elif state == "invalid":
+            reason = "Webshare marks this proxy invalid"
+        elif r is False:
+            reason = "proxy is unreachable (TCP connect failed)" + (" and not in the plan" if state == "unlisted" else "")
+        elif login.get(key) is False:
+            reason = "proxy refused the login" + (" and is not in the plan" if state == "unlisted" else "")
+        elif bad_console and state == "unlisted" and r is not True:
+            reason = "console shows proxy errors and the proxy is not in the plan"
+        if reason is None:
+            out["ok"].append({"name": name, "state": state, "console_errors": bad_console})
+            continue
+        rec = {"name": name, "host": host, "port": port, "reason": reason}
+        out["dead"].append(rec)
+        if len(out["assign"]) >= max_per_run:
+            out["deferred"].append(name); continue
+        old = by_key.get(key)
+        if mix_plans:
+            pool = list(free)                  # one pool: the best free IP of any plan type
+        else:
+            want = (old or {}).get("subtype") or ("isp" if "residential" in str(b.get("user") or "").lower() else None)
+            pool = [e for e in free if e.get("reserve") and e.get("subtype") == want] if want else []
+            pool = pool or [e for e in free if not e.get("reserve")]
+        pick = None
+        if order is None and old and old.get("country"):
+            pick = next((e for e in pool if e.get("country") == old["country"]), None)
+        if pick is None:
+            pick = next(iter(pool), None)
+        if pick is None:
+            out["no_pool"].append(name); continue
+        free.remove(pick)
+        out["assign"].append({"name": name, "old": f"{host}:{port}", "reason": reason, "new": pick})
+    return out
+
+
+def _proxy_host_taken(cfg, host, except_name=None):
+    """True when another instance's config, read fresh, holds this proxy host (enabled or not)."""
+    for inst in cfg["instances"]:
+        if inst.get("name") == except_name:
+            continue
+        try:
+            s = _proxy_snapshot(inst)
+        except Exception:
+            continue
+        if s and s.get("host") and str(s["host"]) == str(host):
+            return True
+    return False
+
+
+def _proxy_cfg_has_type(inst):
+    try:
+        text, _ = read_instance_config(inst)
+        return "type" in (_find_proxy_paths(json.loads(text)) or {})
+    except Exception:
+        return False
+
+
+def proxyfix_resolve_plan(cfg, token, st, bots, fetch=None, list_plans=None):
+    """The plan whose proxies we manage. Explicit setting > remembered auto-pick > pick once: the active plan that
+    already holds the most of the bots' current proxies (so the fixer never silently moves a fleet between
+    datacenter and residential). Returns (plan_id, api_calls_used)."""
+    fetch = fetch or webshare_fetch
+    list_plans = list_plans or webshare_list_plans
+    if st.get("plan_id"):
+        return int(st["plan_id"]), 0
+    plans = [p for p in list_plans(token) if p.get("status") == "active"]
+    calls = 1
+    if not plans:
+        raise ValueError("no active Webshare plan on this account")
+    # the remembered pick is only kept while that plan is still active: a cancelled/renewed/replaced plan (Webshare
+    # gives a renewal a NEW plan id) is re-picked automatically instead of failing every sweep with a 403
+    remembered = st.get("plan_id_auto")
+    if remembered and any(str(p.get("id")) == str(remembered) for p in plans):
+        return int(remembered), calls
+    if remembered:
+        print(f"[proxyfix] remembered plan {remembered} is no longer active — picking again")
+    best, best_hits = plans[0], -1
+    hosts = {b["host"] for b in bots if b.get("host")}
+    if len(plans) > 1:
+        for p in plans:
+            lst = fetch(token, valid_only=False, plan_id=p["id"])
+            calls += max(1, -(-len(lst) // 100))
+            hits = sum(1 for e in lst if e["host"] in hosts)
+            if hits > best_hits or (hits == best_hits and p.get("subtype") == "default"):
+                best, best_hits = p, hits
+    return int(best["id"]), calls
+
+
+def _proxy_snapshot(inst):
+    """What the bot's config says right now: {host, port, user, password, type, enabled} or None when the config
+    has no proxy field. Raises on an unreadable/broken config (the caller decides what that means)."""
+    text, _ = read_instance_config(inst)
+    if not text:
+        return None
+    data = json.loads(text)
+    paths = _find_proxy_paths(data)
+    if not paths:
+        return None
+    snap = {k: (_dig(data, paths[k]) if k in paths else None)
+            for k in ("host", "port", "user", "password", "type", "enabled")}
+    snap["host"] = str(snap["host"]) if snap["host"] else None
+    try:
+        snap["port"] = int(snap["port"])
+    except (TypeError, ValueError):
+        pass
+    snap["user"] = str(snap["user"] or "")
+    snap["password"] = str(snap["password"] or "")
+    snap["has_type"] = "type" in paths
+    return snap
+
+
+def _proxy_login_fields(inst):
+    """(type, user, password) from the bot's config, for the login probe."""
+    s = _proxy_snapshot(inst) or {}
+    return s.get("type") or "", s.get("user") or "", s.get("password") or ""
+
+
+# --- one pass at a time, and a hung pass can't block the fixer forever ---------------------------------------------
+# A pass "owns" the fixer while it runs and checks in before every change it makes. A pass that has shown no sign
+# of life for PROXYFIX_STALE_S (a network call that never returned, a frozen or suspended host) loses ownership; if
+# it ever wakes up it sees that and stops before touching anything. Monotonic clock: immune to clock changes.
+PROXYFIX_STALE_S = 30 * 60
+_PROXYFIX_GUARD = threading.Lock()
+
+
+class _ProxyfixTakenOver(Exception):
+    pass
+
+
+def _pf_claim():
+    with _PROXYFIX_GUARD:
+        rt, now = _PROXYFIX_RT, time.monotonic()
+        if rt.get("owner") and now - rt.get("beat", 0.0) < PROXYFIX_STALE_S:
+            return None
+        if rt.get("owner"):
+            print(f"[proxyfix] previous pass silent for {int(now - rt.get('beat', 0.0))} s — treating it as hung")
+        tok = f"{os.getpid()}-{time.time_ns()}-{random.random()}"
+        rt["owner"], rt["beat"] = tok, now
+        return tok
+
+
+def _pf_alive(tok):
+    """Heartbeat. Raises _ProxyfixTakenOver if this pass no longer owns the fixer."""
+    with _PROXYFIX_GUARD:
+        if _PROXYFIX_RT.get("owner") != tok:
+            raise _ProxyfixTakenOver()
+        _PROXYFIX_RT["beat"] = time.monotonic()
+
+
+def _pf_release(tok):
+    with _PROXYFIX_GUARD:
+        if _PROXYFIX_RT.get("owner") == tok:
+            _PROXYFIX_RT["owner"] = None
+
+
+def _pf_busy():
+    with _PROXYFIX_GUARD:
+        rt = _PROXYFIX_RT
+        return bool(rt.get("owner")) and time.monotonic() - rt.get("beat", 0.0) < PROXYFIX_STALE_S
+
+
+# --- crash safety: a bot the fixer stopped is always started again --------------------------------------------------
+# Before stopping a running bot the fixer notes it in <instances.json>.proxyfix-inflight.json and removes the note once
+# the bot is started again. If the manager dies (or the host freezes and is reset) in between, the next tick finds
+# the note and starts the bot.
+_PF_INFLIGHT_LOCK = threading.Lock()
+
+
+def _pf_inflight_path(cfg_path):
+    return cfg_path + ".proxyfix-inflight.json"
+
+
+def _pf_inflight_read(cfg_path):
+    try:
+        with open(_pf_inflight_path(cfg_path), encoding="utf-8") as f:
+            d = json.load(f)
+        return d if isinstance(d, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def _pf_inflight_set(cfg_path, name, rec):
+    with _PF_INFLIGHT_LOCK:
+        d = _pf_inflight_read(cfg_path)
+        if rec is None:
+            d.pop(name, None)
+        else:
+            d[name] = rec
+        p = _pf_inflight_path(cfg_path)
+        if d:
+            _atomic_write_text(p, json.dumps(d, indent=2))
+        else:
+            try:
+                os.remove(p)
+            except OSError:
+                pass
+
+
+def proxyfix_recover(cfg_path):
+    """Start any bot a fixer pass stopped but never got to start again (manager killed mid-fix). Never runs while a
+    live pass owns the fixer. Returns the names started."""
+    pending = _pf_inflight_read(cfg_path)
+    if not pending or _pf_busy():
+        return []
+    cfg = load_config(cfg_path)
+    started = []
+    for name, rec in pending.items():
+        try:
+            inst = cfg["by_name"].get(name)
+            fresh = isinstance(rec, dict) and time.time() - float(rec.get("t", 0)) < 24 * 3600
+            if inst and fresh and instance_status(inst) != "running":
+                start(inst)
+                if rec.get("reconnect"):
+                    reconnect_after_boot(inst)
+                started.append(name)
+                print(f"[proxyfix] {name}: started again (a fix was interrupted after stopping it)")
+        except Exception as e:
+            print(f"[proxyfix] {name}: could not restart after an interrupted fix: {e}")
+        _pf_inflight_set(cfg_path, name, None)
+    return started
+
+
+def _pf_wait_stopped(inst, timeout=30.0):
+    deadline = time.time() + timeout
+    while time.time() < deadline:
+        try:
+            if instance_status(inst) != "running":
+                return True
+        except Exception:
+            pass
+        time.sleep(0.5)
+    return False
+
+
+def _pf_apply(cfg, inst, expect, change, restart_wanted, owner, reconnect_hint=False):
+    """Change one bot's proxy settings without ever losing or corrupting anything.
+
+    expect: the snapshot the decision was based on. If the config no longer says that host/port/login (someone
+            reassigned it by hand, an import ran, the bot rewrote it), nothing is changed.
+    restart_wanted: a RUNNING bot rewrites its config from memory when it shuts down, so writing under it is
+            pointless; it is stopped -> written -> started. When restarting isn't wanted, a running bot is left
+            alone and reported 'pending' (a later pass fixes it once it is stopped).
+    A stopped bot is just written. Whatever happens after a stop, the bot is started again.
+    Returns (outcome, restarted, note): outcome in 'changed' | 'pending' | 'skipped'."""
+    name = inst["name"]
+    fields = ("host", "port", "user", "password")
+
+    def same(s):
+        return s is not None and all(s.get(k) == expect.get(k) for k in fields)
+
+    _pf_alive(owner)
+    if not same(_proxy_snapshot(inst)):
+        return "skipped", False, "its proxy settings changed since the check (edited by hand?) — left as is"
+    if instance_status(inst) != "running":
+        set_proxy(inst, **change)
+        return "changed", False, ""
+    if not restart_wanted:
+        return "pending", False, "running; will be updated when it is next stopped"
+    try:
+        was_connected = bot_link(inst) is True
+    except Exception:
+        was_connected = False
+    reconnect = bool(was_connected or reconnect_hint)
+    _pf_alive(owner)
+    _pf_inflight_set(cfg["path"], name, {"t": time.time(), "reconnect": reconnect})
+    try:
+        stop(inst)
+        if not _pf_wait_stopped(inst):
+            return "skipped", False, "the bot did not stop — nothing changed"
+        if not same(_proxy_snapshot(inst)):
+            note = "its proxy settings changed while stopping — left as is"
+            outcome = "skipped"
+        else:
+            set_proxy(inst, **change)
+            note, outcome = "", "changed"
+    finally:
+        try:
+            if instance_status(inst) != "running":
+                start(inst)
+                if reconnect:
+                    reconnect_after_boot(inst)
+        finally:
+            _pf_inflight_set(cfg["path"], name, None)
+    return outcome, True, note
+
+
+def proxyfix_run(cfg, reason="manual", dry_run=False, fetch=None, probe=None, list_plans=None, now=None,
+                 login_probe=None, owner=None):
+    """One full pass: list the plan, find dead proxies and stale logins, fix them, restart affected bots.
+    Returns a summary dict (never contains passwords). dry_run=True decides and reports but changes nothing."""
+    own_claim = False
+    if not dry_run and owner is None:
+        owner = _pf_claim()
+        if owner is None:
+            raise ValueError("a proxy check is already running — try again in a minute")
+        own_claim = True
+    try:
+        return _proxyfix_run(cfg, reason, dry_run, fetch, probe, list_plans, now, login_probe, owner)
+    finally:
+        if own_claim:
+            _pf_release(owner)
+
+
+def _proxyfix_run(cfg, reason, dry_run, fetch, probe, list_plans, now, login_probe, owner):
+    fetch = fetch or webshare_fetch
+    probe = probe or _tcp_reachable
+    login_probe = login_probe or _proxy_login_ok
+    list_plans = list_plans or webshare_list_plans
+    now = now or time.time()
+    st = proxyfix_settings(cfg)
+    token = _webshare_token(cfg)
+    if not token:
+        raise ValueError("no Webshare API token saved (Proxies → Import from Webshare → save token, or set WEBSHARE_TOKEN)")
+    # who is using which proxy — one unreadable config never stops the pass for everyone else
+    bots, held, snaps, problems = [], set(), {}, []
+    for inst in cfg["instances"]:
+        try:
+            s = _proxy_snapshot(inst)
+            if s is None:
+                continue
+            running = instance_status(inst) == "running"
+        except Exception as e:
+            problems.append({"name": inst["name"], "error": f"could not read its config/status: {e}"})
+            continue
+        snaps[inst["name"]] = s
+        if s["host"]:
+            held.add(s["host"])
+        bots.append({"name": inst["name"], "host": s["host"], "port": s["port"], "enabled": s["enabled"],
+                     "active": running or bool(inst.get("autostart")), "running": running,
+                     "user": s["user"], "password": s["password"]})
+    # bots on one of the operator's OWN proxies (route_rank own_hosts, e.g. OVH3) are never swapped for a Webshare
+    # one: their host stays held, but they aren't checked here (route ping alerts if one can't connect)
+    bots = [b for b in bots if not route_rank.is_own(cfg, b["host"])]
+    plan_id, calls = proxyfix_resolve_plan(cfg, token, st, bots, fetch=fetch, list_plans=list_plans)
+    try:
+        listing = fetch(token, valid_only=False, plan_id=plan_id)   # valid AND invalid, in one pass
+    except ValueError as e:
+        if st.get("plan_id") and "401/403" in str(e):
+            raise ValueError(f"{e} — or the pinned plan {plan_id} was cancelled/replaced: unpin it so the fixer picks "
+                             f"the active plan by itself")
+        raise
+    calls += max(1, -(-len(listing) // 100))
+    if not listing:
+        # an empty answer is far more likely an API hiccup than a plan with zero proxies: change nothing
+        raise ValueError(f"Webshare returned no proxies for plan {plan_id} — nothing changed; will retry")
+    managed = listing
+    # the account's other active plans, so a proxy on one of those isn't "unknown" and its bot keeps its plan type
+    # (with mix_plans they are simply part of the one pool, even when a plan is pinned)
+    if not st.get("plan_id") or st.get("mix_plans"):
+        try:
+            active = [p for p in list_plans(token) if p.get("status") == "active"]
+            calls += 1
+            subtype = {int(p["id"]): p.get("subtype") for p in active}
+            managed = [dict(e, subtype=subtype.get(plan_id)) for e in listing]
+            listing = list(managed)
+            for p in active:
+                if int(p["id"]) != plan_id:
+                    extra = fetch(token, valid_only=False, plan_id=p["id"])
+                    calls += max(1, -(-len(extra) // 100))
+                    listing += [dict(e, subtype=p.get("subtype"), reserve=True) for e in extra]
+        except (ValueError, KeyError, TypeError) as e:
+            print(f"[proxyfix] other plans not listed this pass: {e}")
+    try:
+        listing = listing + route_rank.own_entries(sys.modules[__name__], cfg)   # your own proxies: handed out first
+    except Exception as e:
+        print(f"[proxyfix] own pool skipped: {e}")
+    by_key = {}
+    for e in listing:
+        try:
+            by_key.setdefault((e["host"], int(e["port"])), e)
+        except (KeyError, TypeError, ValueError):
+            pass
+    # fresh console evidence (local, free) + a cheap TCP probe only for proxies we can't vouch for
+    errored = {r["name"] for r in detect_proxy_issues(cfg) if r["errored"]}
+    reach, login, login_new = {}, {}, {}
+    sync = st["auth"] != "ip"
+    for b in bots:
+        if not b["active"] or not b["host"] or b.get("enabled") is False:
+            continue
+        try:
+            key = (b["host"], int(b["port"]))
+        except (TypeError, ValueError):
+            continue
+        state = classify_bot_proxy(b["host"], b["port"], by_key)
+        if state == "unlisted" or (state == "valid" and b["name"] in errored):
+            reach[key] = bool(probe(b["host"], b["port"]))
+        # a login attempt per active proxy: a few bytes each, and the only test that sees a dead account
+        ptype = snaps[b["name"]].get("type")
+        login[key] = login_probe(b["host"], b["port"], ptype, b["user"], b["password"])
+        entry = by_key.get(key)
+        if sync and state == "valid" and _creds_differ(b, entry):
+            # does the login Webshare lists now actually work? (if not, the proxy itself is dead)
+            login_new[b["name"]] = login_probe(b["host"], b["port"], ptype, entry["user"], entry.get("password") or "")
+    cool = st["bot_cooldown_min"] * 60
+    skip = {n for n, t in _PROXYFIX_RT["bot_fixed"].items() if 0 <= now - t < cool}
+    ranked = route_rank.settings(cfg)["enabled"]
+    plan = plan_proxy_fixes(bots, listing, reach, errored, held, skip=skip, max_per_run=int(st["max_per_run"]),
+                            login=login, login_new=login_new, sync_creds=sync,
+                            order=(lambda lst: route_rank.order(sys.modules[__name__], cfg, lst)) if ranked else None,
+                            mix_plans=bool(st.get("mix_plans")))
+    fixed, pending = [], []
+
+    def act(name, change, restart_wanted, hint, row):
+        inst = cfg["by_name"][name]
+        if restart_wanted and bot_connected_now(inst):
+            # it is in a queue or in game through this proxy right now, so the proxy works for it: a restart would
+            # only cost its place. Changed once it disconnects (a dead proxy can't take it back in).
+            pending.append({"name": name, "kind": row.get("kind", "replace"),
+                            "why": "connected right now (in a queue or in game) — changed once it disconnects, "
+                                   "so it keeps its place"})
+            return
+        try:
+            outcome, restarted, note = _pf_apply(cfg, inst, snaps[name], change, restart_wanted, owner, hint)
+        except _ProxyfixTakenOver:
+            raise
+        except Exception as e:
+            fixed.append(dict(row, error=f"{type(e).__name__}: {e}", new=None))
+            return
+        if outcome == "changed":
+            _PROXYFIX_RT["bot_fixed"][name] = now
+            fixed.append(dict(row, restarted=restarted))
+        elif outcome == "pending":
+            pending.append({"name": name, "kind": row.get("kind", "replace"), "why": note})
+        else:
+            fixed.append(dict(row, error=note, new=None))
+
+    aborted = False
+    if not dry_run:
+        try:
+            for c in plan["creds"]:
+                name = c["name"]
+                act(name, {"user": c["user"], "password": c["password"]},
+                    bool(st["restart"] and (c["old_login"] is False or name in errored)), name in errored,
+                    {"name": name, "kind": "credentials", "old": f"{c['host']}:{c['port']}",
+                     "new": f"{c['host']}:{c['port']}", "reason": "Webshare lists a different login for this proxy"})
+            for a in plan["assign"]:
+                name, new = a["name"], a["new"]
+                if _proxy_host_taken(cfg, new["host"], name):
+                    # another path (a bot's pre-start route check, a manual edit) took it after this pass began
+                    fixed.append({"name": name, "kind": "replace", "old": a["old"], "new": None,
+                                  "reason": a["reason"], "error": "the chosen proxy was taken meanwhile — next pass"})
+                    continue
+                own = new.get("subtype") == "own"
+                clear = (st["auth"] == "ip") and not own
+                act(name, {"host": new["host"], "port": new["port"],
+                           "user": ("" if clear else new.get("user")), "password": ("" if clear else new.get("password")),
+                           "enabled": True, "ptype": ((new.get("type") or "SOCKS5") if own else
+                                                      (None if snaps[name].get("has_type") else st["ptype"]))},
+                    bool(st["restart"]), name in errored,
+                    {"name": name, "kind": "replace", "old": a["old"], "new": f"{new['host']}:{new['port']}",
+                     "country": new.get("country"), "reason": a["reason"]})
+        except _ProxyfixTakenOver:
+            aborted = True
+            print("[proxyfix] this pass was declared hung and replaced by a newer one — stopped before changing more")
+        # keep the Proxies page's pool fresh — but only if the operator already uses one
+        try:
+            if not aborted and get_proxy_pool(cfg).strip():
+                src = listing if st.get("mix_plans") else managed
+                save_proxy_pool(cfg, "\n".join(f"{e['host']}:{e['port']}" for e in src if e.get("valid") is not False))
+        except Exception as e:
+            print(f"[proxyfix] pool not refreshed: {e}")
+    summary = {"t": int(now), "reason": reason, "dry_run": bool(dry_run), "plan_id": plan_id,
+               "listed": len(listing), "valid": sum(1 for e in listing if e.get("valid") is not False),
+               "api_calls": calls, "checked": len(bots), "dead": plan["dead"], "no_pool": plan["no_pool"],
+               "deferred": plan["deferred"], "problems": problems, "aborted": aborted,
+               "creds_pending": pending if not dry_run else [],
+               "fixed": fixed if not dry_run else
+               [{"name": a["name"], "kind": "replace", "old": a["old"], "new": f"{a['new']['host']}:{a['new']['port']}",
+                 "reason": a["reason"], "dry_run": True} for a in plan["assign"]]
+               + [{"name": c["name"], "kind": "credentials", "old": f"{c['host']}:{c['port']}",
+                   "new": f"{c['host']}:{c['port']}", "reason": "Webshare lists a different login for this proxy",
+                   "dry_run": True} for c in plan["creds"]]}
+    if not dry_run and not aborted:
+        _proxyfix_persist(cfg["path"], summary, plan_id_auto=(None if st.get("plan_id") else plan_id))
+        reps = [r for r in fixed if r.get("new") and r.get("kind") == "replace"]
+        creds = [r for r in fixed if r.get("new") and r.get("kind") == "credentials"]
+        try:
+            for row in reps:
+                notify_event(cfg, "watchdog", f"🔧 proxy replaced: {row['name']}",
+                             f"{row['name']}: {row['old']} → {row['new']} ({row['reason']})"
+                             + (" — restarted" if row.get("restarted") else ""), bot=row["name"])
+            if creds:
+                notify_event(cfg, "watchdog", f"🔑 proxy login updated: {len(creds)} bot(s)",
+                             ", ".join(r["name"] + (" (restarted)" if r.get("restarted") else "") for r in creds)
+                             + " — Webshare credentials changed; same proxy IPs kept.")
+        except Exception as e:
+            print(f"[proxyfix] notify failed: {e}")
+    return summary
+
+
+def _proxyfix_persist(cfg_path, summary, plan_id_auto=None):
+    """Remember the outcome (and the auto-picked plan) in settings.proxy_autofix. Re-loads the file first so a
+    settings change made in the UI during the run isn't overwritten with stale data."""
+    fresh = load_config(cfg_path)
+    pa = fresh["raw"].setdefault("settings", {}).setdefault("proxy_autofix", {})
+    pa["last"] = dict({k: v for k, v in summary.items() if k != "fixed"}, fixed_count=len(summary["fixed"]))
+    hist = pa.setdefault("history", [])
+    if summary["fixed"] or summary["dead"]:
+        hist.append({"t": summary["t"], "reason": summary["reason"], "dead": [d["name"] for d in summary["dead"]],
+                     "fixed": summary["fixed"], "no_pool": summary["no_pool"]})
+        del hist[:-PROXYFIX_HISTORY_MAX]
+    if plan_id_auto:
+        pa["plan_id_auto"] = plan_id_auto
+    save_config(fresh)
+
+
+def proxyfix_new_evidence(cfg):
+    """Names whose console shows a proxy error line we have NOT already acted on. A stale line left in the
+    scrollback must not trigger a Webshare call every few minutes."""
+    seen, fresh = _PROXYFIX_RT["seen_evidence"], []
+    for r in detect_proxy_issues(cfg):
+        if r["errored"] and r["evidence"] != seen.get(r["name"]):
+            seen[r["name"]] = r["evidence"]
+            fresh.append(r["name"])
+    return fresh
+
+
+def _proxyfix_worker(cfg_path, reason, owner):
+    rt = _PROXYFIX_RT
+    try:
+        cfg = load_config(cfg_path)
+        s = proxyfix_run(cfg, reason=reason, owner=owner)
+        rt["last_error"] = ""
+        n_rep = sum(1 for f in s["fixed"] if f.get("new") and f.get("kind") == "replace")
+        n_cred = sum(1 for f in s["fixed"] if f.get("new") and f.get("kind") == "credentials")
+        if s["fixed"] or s["dead"]:
+            print(f"[proxyfix] {reason}: {len(s['dead'])} dead, {n_rep} replaced, {n_cred} login(s) updated"
+                  + (f", {len(s['no_pool'])} left without a free proxy" if s["no_pool"] else ""))
+    except Exception as e:
+        rt["last_error"] = f"{type(e).__name__}: {e}" if not isinstance(e, ValueError) else str(e)
+        print(f"[proxyfix] {reason} failed: {rt['last_error']}")
+        # retry in ~10 min instead of waiting a full interval, but never hammer the API
+        rt["last_sweep"] = time.time() - max(0, PROXYFIX_DEFAULTS["sweep_min"] * 60 - 600)
+    finally:
+        _pf_release(owner)
+
+
+# --- a proxy PLANNED for a bot: put on at the first moment it costs the bot nothing ---------------------------------
+# settings.proxy_planned = {bot: {host, port, user, password, type, t, label}}. The operator's rule: a bot's IP is only
+# changed when it can't lose anything by it. So a planned proxy goes on when the bot is stopped (written now, used at
+# its next start), running but not connected (unless it was disconnected by hand: then it waits), or dropped moments
+# ago (it's at the back of the queue anyway). A bot in a queue or in game keeps waiting. Logins never leave the config.
+PLANNED_HISTORY_MAX = 40
+
+
+def proxy_plans(cfg):
+    raw = (cfg["raw"].get("settings", {}) or {}).get("proxy_planned", {}) or {}
+    return raw if isinstance(raw, dict) else {}
+
+
+def proxy_plan_set(cfg, name, host=None, port=None, user="", password="", ptype="SOCKS5", label=""):
+    """Plan a proxy for a bot (host None = cancel the plan). Validated; saved at once."""
+    st = cfg["raw"].setdefault("settings", {})
+    plans = st.setdefault("proxy_planned", {})
+    if host is None:
+        plans.pop(name, None)
+    else:
+        if name not in cfg["by_name"]:
+            raise ValueError(f"no bot named {name}")
+        if not _port_int(port) or not str(host).strip():
+            raise ValueError("a planned proxy needs host and port")
+        plans[name] = {"host": str(host).strip(), "port": _port_int(port), "user": str(user or ""),
+                       "password": str(password or ""), "type": str(ptype or "SOCKS5"), "t": int(time.time()),
+                       "label": str(label or "")}
+    save_config(cfg)
+
+
+def _planned_persist(cfg_path, done=(), events=()):
+    fresh = load_config(cfg_path)
+    st = fresh["raw"].setdefault("settings", {})
+    plans = st.get("proxy_planned") if isinstance(st.get("proxy_planned"), dict) else {}
+    for n in done:
+        plans.pop(n, None)
+    st["proxy_planned"] = plans
+    if events:
+        hist = st.get("proxy_planned_history") if isinstance(st.get("proxy_planned_history"), list) else []
+        hist.extend(events)
+        del hist[:-PLANNED_HISTORY_MAX]
+        st["proxy_planned_history"] = hist
+    save_config(fresh)
+
+
+def proxy_planned_run(cfg, owner, now=None, logs_fn=None):
+    """Put on every planned proxy whose bot has nothing to lose right now. -> {applied, waiting}."""
+    now = now or time.time()
+    mod = sys.modules[__name__]
+    applied, waiting, done, events = [], [], [], []
+    for name, p in list(proxy_plans(cfg).items()):
+        inst = cfg["by_name"].get(name)
+        row = {"t": int(now), "name": name, "proxy": f"{p.get('host')}:{p.get('port')}", "label": p.get("label") or ""}
+        if inst is None:
+            done.append(name)
+            events.append(dict(row, error="the bot no longer exists — plan dropped"))
+            continue
+        try:
+            snap = _proxy_snapshot(inst)
+        except Exception as e:
+            waiting.append({"name": name, "why": f"its config can't be read ({type(e).__name__})"})
+            continue
+        if snap is None:
+            done.append(name)
+            events.append(dict(row, error="its config has no proxy field — plan dropped"))
+            continue
+        same = (str(snap.get("host")), snap.get("port"), snap.get("user"), snap.get("password")) == \
+               (str(p["host"]), _port_int(p["port"]), p.get("user") or "", p.get("password") or "") \
+               and snap.get("enabled") is not False and str(snap.get("type") or "").upper() == str(p.get("type")).upper()
+        if same:
+            done.append(name)
+            continue
+        running = instance_status(inst) == "running"
+        if running and bot_connected_now(inst):
+            if not route_rank.just_disconnected(mod, inst, logs_fn=logs_fn):
+                waiting.append({"name": name, "why": "in a queue or in game — switches at its next disconnect"})
+                continue
+        elif running:
+            last = route_rank.last_disconnect(mod, inst, logs_fn=logs_fn)
+            if last and last[2]:
+                waiting.append({"name": name, "why": "disconnected by hand — switches when it next drops or starts"})
+                continue
+        change = {"host": p["host"], "port": _port_int(p["port"]), "user": p.get("user") or "",
+                  "password": p.get("password") or "", "enabled": True, "ptype": p.get("type") or "SOCKS5"}
+        try:
+            outcome, restarted, note = _pf_apply(cfg, inst, snap, change, True, owner, running)
+        except _ProxyfixTakenOver:
+            raise
+        except Exception as e:
+            outcome, restarted, note = "skipped", False, f"{type(e).__name__}: {e}"
+        if outcome != "changed":
+            events.append(dict(row, error=note or outcome))
+            continue
+        _PROXYFIX_RT["bot_fixed"][name] = now
+        route_rank._RT["drop_moved"][name] = now
+        done.append(name)
+        events.append(dict(row, old=f"{snap.get('host')}:{snap.get('port')}", restarted=restarted))
+        applied.append(name)
+        try:
+            notify_event(cfg, "watchdog", f"🔀 planned proxy on: {name}",
+                         f"{name}: {snap.get('host')}:{snap.get('port')} → {row['proxy']}"
+                         + (f" ({row['label']})" if row["label"] else "") + (" — restarted" if restarted else ""), bot=name)
+        except Exception:
+            pass
+    if done or events:
+        _planned_persist(cfg["path"], done, events)
+    _PLANNED_RT["waiting"] = waiting
+    return {"applied": applied, "waiting": waiting}
+
+
+_PLANNED_RT = {"waiting": [], "last_error": ""}
+
+
+def proxy_planned_tick(cfg_path):
+    cfg = load_config(cfg_path)
+    if not proxy_plans(cfg):
+        _PLANNED_RT["waiting"] = []
+        return
+    owner = _pf_claim()
+    if owner is None:
+        return                                    # the fixer / prio policy / a route move is changing bots: next tick
+    try:
+        res = proxy_planned_run(cfg, owner)
+        _PLANNED_RT["last_error"] = ""
+        for n in res["applied"]:
+            print(f"[planned] {n}: planned proxy is on")
+    except _ProxyfixTakenOver:
+        pass
+    except Exception as e:
+        _PLANNED_RT["last_error"] = f"{type(e).__name__}: {e}"
+        print(f"[planned] check failed: {_PLANNED_RT['last_error']}")
+    finally:
+        _pf_release(owner)
+
+
+def proxyfix_tick(cfg_path):
+    """Called from the Scheduler every ~30 s. Does nothing unless the fixer is enabled AND a scan/sweep is due
+    (except finishing an interrupted fix, which always runs)."""
+    rt = _PROXYFIX_RT
+    try:
+        proxyfix_recover(cfg_path)
+    except Exception as e:
+        print(f"[proxyfix] recovery check failed: {e}")
+    try:
+        prio_direct_tick(cfg_path)              # cheap local check; only while "prio bots go direct" is on
+    except Exception as e:
+        print(f"[prio] tick error: {e}")
+    try:
+        proxy_planned_tick(cfg_path)            # planned proxies, at the first moment that costs the bot nothing
+    except Exception as e:
+        print(f"[planned] tick error: {e}")
+    if _pf_busy():
+        return
+    cfg = load_config(cfg_path)
+    st = proxyfix_settings(cfg)
+    if not st["enabled"]:
+        return
+    now = time.time()
+    # the wall clock jumped backwards (manual change, a resumed VM): don't wait for it to catch up
+    if rt["last_sweep"] > now + 60:
+        rt["last_sweep"] = 0.0
+    if rt["last_scan"] > now + 60:
+        rt["last_scan"] = 0.0
+    due_sweep = now - rt["last_sweep"] >= st["sweep_min"] * 60
+    reason = "hourly sweep" if due_sweep and rt["last_sweep"] else ("first sweep" if due_sweep else None)
+    if reason is None and now - rt["last_scan"] >= st["scan_min"] * 60:
+        rt["last_scan"] = now
+        fresh = proxyfix_new_evidence(cfg)
+        if fresh and now - rt["last_sweep"] >= st["evidence_cooldown_min"] * 60:
+            reason, due_sweep = "console proxy errors: " + ", ".join(fresh[:5]), True
+    if due_sweep and reason:
+        owner = _pf_claim()
+        if owner is None:
+            return
+        rt["last_sweep"] = now
+        try:
+            threading.Thread(target=_proxyfix_worker, args=(cfg_path, reason, owner), daemon=True).start()
+        except Exception:
+            _pf_release(owner)
+            raise
+
+
+def proxyfix_status(cfg):
+    st = proxyfix_settings(cfg)
+    rt = _PROXYFIX_RT
+    now = time.time()
+    nxt = None
+    if st["enabled"]:
+        nxt = max(0, int(rt["last_sweep"] + st["sweep_min"] * 60 - now)) if rt["last_sweep"] else 0
+    return {"enabled": st["enabled"], "sweep_min": st["sweep_min"], "scan_min": st["scan_min"],
+            "plan_id": st["plan_id"] or st["plan_id_auto"], "plan_pinned": bool(st["plan_id"]),
+            "restart": st["restart"], "auth": st["auth"], "mix_plans": bool(st.get("mix_plans")), "running_now": _pf_busy(),
+            "next_sweep_in_s": nxt, "last_error": rt["last_error"], "last": st["last"],
+            "history": st["history"][-10:][::-1], "prio": prio_status(cfg),
+            "planned": [{"name": n, "proxy": f"{p.get('host')}:{p.get('port')}", "label": p.get("label") or "",
+                         "since": p.get("t"),
+                         "why": next((w["why"] for w in _PLANNED_RT["waiting"] if w["name"] == n), "checked every 30 s")}
+                        for n, p in proxy_plans(cfg).items()],
+            "planned_history": ((cfg["raw"].get("settings", {}) or {}).get("proxy_planned_history") or [])[-6:][::-1],
+            "planned_error": _PLANNED_RT["last_error"]}
+
+
+# ---------------------------------------------------------------------------
+# port registry  (every port a bot LISTENS on: one place that knows them all, hands out new ones, and repairs clashes)
+# ---------------------------------------------------------------------------
+# A bot listens on: its Minecraft client port (server.bind.port), its viewer/control feed (server.viewer.port, or the
+# zenith-abm-bridge plugin's port on ZenithProxy bots), its RBAC API (server.permissions.api.port) and whatever its
+# plugins open (plugins/config/*.json "port"). New ports come only from pick_port(), which avoids every port another
+# bot is configured for (running or not), anything listening on this machine on ANY address, ports this host's own
+# services use, Windows' excluded ranges and Windows' temporary-port range (an outgoing connection can borrow a port
+# from there while a bot is stopped, and the bot then can't start). prestart_ports() runs before every start and
+# moves a clashing port of the bot being started; only ports whose users find them by themselves are moved (the
+# manager reads viewer/bridge ports from the config, mc-router follows the bind port); a plugin's own port is only
+# reported, because something outside may be pointed at it.
+VIEWER_PORT_POOL = (2998, 3199)
+API_PORT_POOL = (2480, 2599)
+RESERVED_PORTS = frozenset({21, 22, 53, 80, 135, 139, 443, 445, 2586, 3389, 5985, 8765, 9090, 9100, 25565}
+                           | set(range(50000, 50011)) | set(range(8801, 8900)))
+_PORT_LOCK = threading.RLock()
+_PORT_RECENT = {}                      # port -> time handed out (not yet visible in a config on disk)
+_WIN_RANGES = {}
+
+
+def _port_int(v):
+    try:
+        p = int(v)
+        return p if 1 <= p <= 65535 else None
+    except (TypeError, ValueError):
+        return None
+
+
+def _bot_port_specs(inst):
+    """[{kind, port, enabled, host, file, key, host_key, movable}] for every port this bot listens on."""
+    d = inst.get("dir") or ""
+    cpath = os.path.join(d, inst.get("config_file") or "config.json")
+    out = []
+    try:
+        with open(cpath, encoding="utf-8") as f:
+            data = json.load(f)
+    except (OSError, ValueError):
+        data = None
+    if isinstance(data, dict):
+        srv = data.get("server") if isinstance(data.get("server"), dict) else {}
+        b = srv.get("bind") if isinstance(srv.get("bind"), dict) else {}
+        if "port" in b:
+            out.append({"kind": "bind", "port": _port_int(b.get("port")), "enabled": srv.get("enabled", True) is not False,
+                        "host": b.get("address"), "file": cpath, "key": ("server", "bind", "port"),
+                        "host_key": ("server", "bind", "address"), "movable": True})
+        v = srv.get("viewer") if isinstance(srv.get("viewer"), dict) else {}
+        if "port" in v:
+            out.append({"kind": "viewer", "port": _port_int(v.get("port")), "enabled": bool(v.get("enabled")),
+                        "host": v.get("bindHost"), "file": cpath, "key": ("server", "viewer", "port"),
+                        "host_key": ("server", "viewer", "bindHost"), "movable": True})
+        perm = srv.get("permissions") if isinstance(srv.get("permissions"), dict) else {}
+        api = perm.get("api") if isinstance(perm.get("api"), dict) else {}
+        if "port" in api:
+            out.append({"kind": "api", "port": _port_int(api.get("port")), "enabled": bool(api.get("enabled")),
+                        "host": api.get("bindHost"), "file": cpath, "key": ("server", "permissions", "api", "port"),
+                        "host_key": ("server", "permissions", "api", "bindHost"), "movable": True})
+    pdir = os.path.join(d, "plugins", "config")
+    try:
+        names = sorted(os.listdir(pdir))
+    except OSError:
+        names = []
+    for fn in names:
+        if not fn.lower().endswith(".json"):
+            continue
+        pf = os.path.join(pdir, fn)
+        try:
+            with open(pf, encoding="utf-8") as f:
+                pj = json.load(f)
+        except (OSError, ValueError):
+            continue
+        if isinstance(pj, dict) and "port" in pj:
+            bridge = fn.lower() == "abm-bridge.json"
+            out.append({"kind": "bridge" if bridge else "plugin:" + fn, "port": _port_int(pj.get("port")),
+                        "enabled": pj.get("enabled", True) is not False, "host": pj.get("bindHost"), "file": pf,
+                        "key": ("port",), "host_key": ("bindHost",) if "bindHost" in pj else None, "movable": bridge})
+    vp = _port_int(inst.get("viewer_port"))
+    if vp:
+        out.append({"kind": "viewer-override", "port": vp, "enabled": True, "host": None, "file": None, "key": None,
+                    "host_key": None, "movable": False})
+    return out
+
+
+def port_claims(cfg, exclude=None, enabled_only=False):
+    """{port: [(bot, kind)]} across all instances (running or not)."""
+    claims = {}
+    for inst in cfg.get("instances", []):
+        if exclude and inst.get("name") == exclude:
+            continue
+        for s in _bot_port_specs(inst):
+            if s["port"] and (s["enabled"] or not enabled_only):
+                claims.setdefault(s["port"], []).append((inst.get("name"), s["kind"]))
+    return claims
+
+
+def _listeners():
+    """{port: {pid}} of everything listening on TCP right now, on any address."""
+    import psutil
+    out = {}
+    for c in psutil.net_connections("tcp"):
+        if c.status == psutil.CONN_LISTEN and c.laddr:
+            out.setdefault(c.laddr.port, set()).add(c.pid)
+    return out
+
+
+def _win_port_ranges():
+    """(dynamic_lo, dynamic_hi, [(ex_lo, ex_hi)]) from netsh, cached for 10 min. Linux: its ephemeral range."""
+    now = time.time()
+    if _WIN_RANGES.get("t", 0) > now - 600:
+        return _WIN_RANGES["v"]
+    dyn, excl = (49152, 65535), []
+    if IS_WINDOWS:
+        try:
+            out = subprocess.run(["netsh", "int", "ipv4", "show", "dynamicport", "tcp"], capture_output=True,
+                                 text=True, timeout=10).stdout
+            nums = [int(x) for x in re.findall(r":\s*(\d+)", out)]
+            if len(nums) >= 2:
+                dyn = (nums[0], nums[0] + nums[1] - 1)
+            out = subprocess.run(["netsh", "int", "ipv4", "show", "excludedportrange", "protocol=tcp"],
+                                 capture_output=True, text=True, timeout=10).stdout
+            excl = [(int(a), int(b)) for a, b in re.findall(r"^\s*(\d+)\s+(\d+)", out, re.M)]
+        except Exception:
+            pass
+    else:
+        try:
+            with open("/proc/sys/net/ipv4/ip_local_port_range", encoding="utf-8") as f:
+                a, b = f.read().split()[:2]
+                dyn = (int(a), int(b))
+        except (OSError, ValueError):
+            dyn = (32768, 60999)
+    _WIN_RANGES.update(t=now, v=(dyn[0], dyn[1], excl))
+    return _WIN_RANGES["v"]
+
+
+def _port_off_limits(port):
+    """Why a port must never be handed out ('' when it may be)."""
+    lo, hi, excl = _win_port_ranges()
+    if port in RESERVED_PORTS:
+        return "used by this host's own services"
+    if any(a <= port <= b for a, b in excl):
+        return "in a Windows excluded port range"
+    if lo <= port <= hi:
+        return "in the temporary-port range (an outgoing connection can take it while the bot is stopped)"
+    return ""
+
+
+def _can_bind(port):
+    for host in ("0.0.0.0", "127.0.0.1"):
+        s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        try:
+            if IS_WINDOWS and hasattr(socket, "SO_EXCLUSIVEADDRUSE"):
+                s.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+            s.bind((host, port))
+        except OSError:
+            return False
+        finally:
+            s.close()
+    return True
+
+
+def _port_pool(kind):
+    if kind == "bind":
+        return MC_PORT_RANGE
+    if kind in ("viewer", "bridge"):
+        return VIEWER_PORT_POOL
+    return API_PORT_POOL
+
+
+def pick_port(cfg, kind, exclude=None, avoid=()):
+    """A port of the right pool that no bot is configured for, nothing listens on, isn't off limits and can really be
+    bound right now. Viewer/API pools hand out the lowest free port; client ports are random (harder to guess).
+    Remembered for 10 minutes so two starts at the same moment never get the same one."""
+    with _PORT_LOCK:
+        now = time.time()
+        for p, t in list(_PORT_RECENT.items()):
+            if now - t > 600:
+                _PORT_RECENT.pop(p, None)
+        taken = set(port_claims(cfg, exclude=exclude)) | set(avoid) | set(_PORT_RECENT)
+        listening = _listeners()
+        lo, hi = _port_pool(kind)
+        cands = list(range(lo, hi + 1))
+        if kind == "bind":
+            random.shuffle(cands)
+        for p in cands:
+            if p in taken or p in listening or _port_off_limits(p) or not _can_bind(p):
+                continue
+            _PORT_RECENT[p] = now
+            return p
+        raise ValueError(f"no free {kind} port in {lo}-{hi}")
+
+
+def _local_addresses():
+    import psutil
+    addrs = {"0.0.0.0", "::", "127.0.0.1", "::1", "localhost", ""}
+    for lst in psutil.net_if_addrs().values():
+        for a in lst:
+            if a.address:
+                addrs.add(a.address.split("%")[0])
+    return addrs
+
+
+def _proc_tree(inst):
+    import psutil
+    try:
+        pid = platform_win.win_pid_for(inst) if IS_WINDOWS else None
+        if not IS_WINDOWS:
+            s = session_name(inst)
+            pid = _pane_pid(s) if session_exists(s) else None
+        if not pid:
+            return set()
+        r = psutil.Process(pid)
+        return {r.pid} | {c.pid for c in r.children(recursive=True)}
+    except Exception:
+        return set()
+
+
+def port_problems(cfg, inst, listening=None, claims=None, local=None):
+    """What's wrong with the ports this bot uses: [{kind, port, why, movable, spec}]. Only enabled ports count."""
+    import psutil
+    listening = _listeners() if listening is None else listening
+    claims = port_claims(cfg, exclude=inst.get("name"), enabled_only=True) if claims is None else claims
+    local = _local_addresses() if local is None else local
+    mine = _proc_tree(inst)
+    d = os.path.normcase(os.path.abspath(inst.get("dir") or ""))
+    out = []
+    for s in _bot_port_specs(inst):
+        if not s["enabled"] or s["kind"] == "viewer-override":
+            continue
+        p = s["port"]
+        why = []
+        if not p or p < 1024:
+            why.append("not a usable port number")
+        else:
+            others = [f"{n} ({k})" for n, k in claims.get(p, []) if n != inst.get("name")]
+            if others:
+                why.append("also configured for " + ", ".join(others))
+            holders = (listening.get(p) or set()) - mine
+            foreign = []
+            for pid in holders:
+                try:
+                    cwd = os.path.normcase(os.path.abspath(psutil.Process(pid).cwd()))
+                    if cwd == d or cwd.startswith(d + os.sep):
+                        continue                      # this bot's own (leftover) process: not someone else's port
+                    foreign.append(f"{psutil.Process(pid).name()} pid {pid}")
+                except Exception:
+                    foreign.append(f"pid {pid}")
+            if foreign:
+                why.append("held by " + ", ".join(foreign))
+            off = _port_off_limits(p)
+            if off and s["kind"] in ("bind", "viewer", "bridge", "api"):
+                why.append(off)
+        if s.get("host") not in (None,) and str(s["host"]).strip() not in local:
+            out.append({"kind": s["kind"], "port": p, "why": f"binds to {s['host']}, an address this machine doesn't have",
+                        "movable": s["host_key"] is not None, "spec": s, "fix": "host"})
+        if why:
+            out.append({"kind": s["kind"], "port": p, "why": "; ".join(why), "movable": s["movable"], "spec": s,
+                        "fix": "port"})
+    return out
+
+
+def _json_set(obj, key, val):
+    for k in key[:-1]:
+        obj = obj.setdefault(k, {})
+    obj[key[-1]] = val
+
+
+def port_repair(cfg, inst, problems=None, log=print):
+    """Fix this bot's movable port problems in its config files. The bot must NOT be running (it rewrites its
+    config from memory on shutdown). Returns [{kind, old, new, why}] and [{kind, port, why}] left as is."""
+    if instance_status(inst) == "running":
+        raise ValueError(f"{inst.get('name')} is running — stop it first")
+    problems = port_problems(cfg, inst) if problems is None else problems
+    changed, left = [], []
+    edits = {}                                           # file -> [(key, value)]
+    newly = set()
+    for pr in problems:
+        s = pr["spec"]
+        if not pr["movable"]:
+            left.append({"kind": pr["kind"], "port": pr["port"], "why": pr["why"]})
+            continue
+        if pr["fix"] == "host":
+            val = "0.0.0.0" if s["kind"] == "bind" else "127.0.0.1"
+            edits.setdefault(s["file"], []).append((s["host_key"], val))
+            changed.append({"kind": s["kind"], "old": f"{s['host']}:{s['port']}", "new": f"{val}:{s['port']}", "why": pr["why"]})
+            continue
+        new = pick_port(cfg, s["kind"], exclude=inst.get("name"), avoid=newly)
+        newly.add(new)
+        edits.setdefault(s["file"], []).append((s["key"], new))
+        changed.append({"kind": s["kind"], "old": s["port"], "new": new, "why": pr["why"]})
+    for path, kv in edits.items():
+        with open(path, encoding="utf-8") as f:
+            data = json.load(f)
+        for key, val in kv:
+            _json_set(data, key, val)
+        bak = path + ".bak-ports"
+        if not os.path.exists(bak):
+            shutil.copy2(path, bak)
+        _atomic_write_text(path, json.dumps(data, indent=2, ensure_ascii=False))
+    for c in changed:
+        log(f"[ports] {inst.get('name')}: {c['kind']} {c['old']} -> {c['new']} ({c['why']})")
+    for l in left:
+        log(f"[ports] {inst.get('name')}: {l['kind']} port {l['port']} left as is ({l['why']}) — fix it by hand")
+    return changed, left
+
+
+def port_audit(cfg):
+    """Every instance's port problems (read-only): {name: [{kind, port, why, movable}]}."""
+    listening, local = _listeners(), _local_addresses()
+    allc = port_claims(cfg, enabled_only=True)
+    out = {}
+    for inst in cfg.get("instances", []):
+        n = inst.get("name")
+        claims = {p: [c for c in lst if c[0] != n] for p, lst in allc.items()}
+        probs = port_problems(cfg, inst, listening=listening, claims=claims, local=local)
+        if probs:
+            out[n] = [{k: v for k, v in p.items() if k != "spec"} for p in probs]
+    return out
+
+
+def prestart_ports(inst):
+    """Before a start: repair this bot's clashing ports so it can actually bind them. Never blocks the start."""
+    path = _MGR_CFG_PATH[0]
+    if not path:
+        return [], []
+    try:
+        cfg = load_config(path)
+        me = cfg["by_name"].get(inst.get("name")) or inst
+        probs = port_problems(cfg, me)
+        if not probs:
+            return [], []
+        changed, left = port_repair(cfg, me, probs)
+        if changed:
+            try:
+                notify_event(cfg, "watchdog", f"🔌 ports fixed: {me.get('name')}",
+                             "; ".join(f"{c['kind']} {c['old']} → {c['new']} ({c['why']})" for c in changed),
+                             bot=me.get("name"))
+            except Exception:
+                pass
+        return changed, left
+    except Exception as e:
+        print(f"[ports] {inst.get('name')}: pre-start check skipped ({type(e).__name__}: {e})")
+        return [], []
+
+
+# ---------------------------------------------------------------------------
+# 2b2t proxy policy  (prio accounts connect direct, every other 2b2t account goes through a proxy)
+# ---------------------------------------------------------------------------
+# 2b2t limits how many NON-prio accounts may connect from one IP, which is why the fleet sits behind proxies. A prio
+# account isn't limited, so a proxy only adds ping. ZenithProxy/AquariusProxy detect the account's prio status
+# themselves (the "Prio Queue Status Detected/Lost" Discord embed) and keep it in config.json -> authentication.prio.
+# Every instance whose server is 2b2t (running, autostart or dormant) is held to:
+#   * prio      -> proxy OFF. The proxy's host/port/login stay in the config, reserved for the bot.
+#   * not prio  -> proxy ON. A bot without a usable proxy (none, or a local 127.0.0.1 one) is given a free proxy
+#                  from the Webshare plan the proxy fixer manages.
+# A stopped bot is just edited. A running one is stopped -> edited -> started -> reconnected; the one exception is a
+# non-prio bot that is connected direct right now and was put there by hand (not by this policy): restarting would
+# throw away its queue place, so it switches the moment it disconnects or is next started (start() applies the
+# policy before every launch, so nothing can start in breach of it). A running bot's flag must read the same on two
+# checks a minute apart, and going direct waits `cooldown_min` after its last switch; going back on a proxy never
+# waits (that's the safe direction). Bots on other servers are never touched; names in `exclude` are skipped.
+PRIO_DEFAULTS = {"enabled": False, "check_s": 60, "cooldown_min": 15, "exclude": []}
+PRIO_HISTORY_MAX = 60
+_PRIO_RT = {"last": 0.0, "seen": {}, "last_flip": {}, "last_error": ""}
+_MGR_CFG_PATH = [None]                 # set by serve(): lets start() apply the policy/port checks before a launch
+
+
+def prio_settings(cfg):
+    raw = (cfg["raw"].get("settings", {}) or {}).get("prio_direct", {}) or {}
+    st = dict(PRIO_DEFAULTS)
+    st.update({k: raw[k] for k in PRIO_DEFAULTS if k in raw})
+    st["managed"] = raw.get("managed", {}) if isinstance(raw.get("managed"), dict) else {}
+    st["history"] = raw.get("history", []) if isinstance(raw.get("history"), list) else []
+    return st
+
+
+def _is_2b2t(address):
+    host = str(address or "").strip().lower().rstrip(".").split(":")[0]
+    return host == "2b2t.org" or host.endswith(".2b2t.org")
+
+
+def _proxy_usable(snap):
+    host = str((snap or {}).get("host") or "").strip().lower()
+    if not host or host in ("localhost", "0.0.0.0", "::1") or host.startswith("127."):
+        return False
+    return bool(_port_int((snap or {}).get("port")))
+
+
+def _prio_snapshot(inst):
+    """{prio, server, proxy:{...}} from the bot's config, or None if it has no proxy field."""
+    text, _ = read_instance_config(inst)
+    if not text:
+        return None
+    data = json.loads(text)
+    snap = _proxy_snapshot(inst)
+    if snap is None:
+        return None
+    auth = data.get("authentication") if isinstance(data.get("authentication"), dict) else {}
+    client = data.get("client") if isinstance(data.get("client"), dict) else {}
+    server = (client.get("server") or {}).get("address") if isinstance(client.get("server"), dict) else None
+    return {"prio": auth.get("prio") is True, "server": server, "proxy": snap}
+
+
+def plan_prio_moves(bots, managed, seen, last_flip, now_mono, cooldown_s, exclude=()):
+    """Pure decision step. bots: [{name, running, connected, just_dropped, server, prio, proxy_enabled,
+    proxy_usable}] (connected: in a queue or in game right now; just_dropped: it lost its connection moments ago).
+    seen: {name: (prio_value, first_seen_mono, count)} — updated in place (a running bot needs two matching reads).
+    A running bot that is connected is never restarted for this (it would lose its place): it is switched once it
+    disconnects, gets dropped, or is next started — the operator's rule: an IP changes only after a kick.
+    Returns {direct, back, assign, pending, wait}: names to switch direct, names to put back on their own proxy,
+    names that need a new proxy, and [{name, why}] for the ones left for later."""
+    out = {"direct": [], "back": [], "assign": [], "pending": [], "wait": []}
+    names = set()
+    for b in bots:
+        name = b["name"]
+        names.add(name)
+        prev = seen.get(name)
+        seen[name] = (prev[0], prev[1], prev[2] + 1) if prev and prev[0] == b["prio"] else (b["prio"], now_mono, 1)
+        if name in exclude or not _is_2b2t(b["server"]):
+            continue
+        stable = seen[name][2] >= 2 or not b["running"]     # a stopped bot's flag can't change under us
+        busy = b["running"] and b.get("connected") and not b.get("just_dropped")
+        if b["prio"]:
+            if not b["proxy_enabled"]:
+                continue
+            if not stable:
+                out["wait"].append({"name": name, "why": "prio just seen — confirming on the next check"})
+            elif b["running"] and now_mono - last_flip.get(name, -1e12) < cooldown_s:
+                out["wait"].append({"name": name, "why": "switched recently (cooldown)"})
+            elif busy:
+                out["pending"].append({"name": name, "to": "direct",
+                                       "why": "connected through its proxy right now; goes direct when it next "
+                                              "disconnects or starts, so it keeps its place"})
+            else:
+                out["direct"].append(name)
+            continue
+        # not prio: must be on a working proxy
+        if b["proxy_enabled"] and b["proxy_usable"]:
+            continue
+        if not stable:
+            out["wait"].append({"name": name, "why": "prio loss just seen — confirming on the next check"})
+        elif busy:
+            out["pending"].append({"name": name, "to": "proxy",
+                                   "why": "connected right now; goes through a proxy when it next disconnects or "
+                                          "starts, so its queue place isn't lost"})
+        else:
+            out["back" if b["proxy_usable"] else "assign"].append(name)
+    for gone in [n for n in seen if n not in names]:
+        seen.pop(gone, None)
+    return out
+
+
+def _prio_persist(cfg_path, managed_set=None, managed_drop=(), events=()):
+    fresh = load_config(cfg_path)
+    pd = fresh["raw"].setdefault("settings", {}).setdefault("prio_direct", {})
+    m = pd.get("managed") if isinstance(pd.get("managed"), dict) else {}
+    for k, v in (managed_set or {}).items():
+        m[k] = v
+    for k in managed_drop:
+        m.pop(k, None)
+    pd["managed"] = m
+    if events:
+        hist = pd.get("history") if isinstance(pd.get("history"), list) else []
+        hist.extend(events)
+        del hist[:-PRIO_HISTORY_MAX]
+        pd["history"] = hist
+    save_config(fresh)
+
+
+def _free_webshare_proxies(cfg, fetch=None, list_plans=None):
+    """Valid proxies of the fixer's plan (of every active plan when the fixer pools them: mix_plans) that no instance
+    holds (enabled or not), best measured route to 2b2t first when route ranking is on (route_rank.order), otherwise
+    shuffled. Webshare API: 1-4 calls."""
+    return _webshare_pool(cfg, fetch=fetch, list_plans=list_plans)[1]
+
+
+def _stale_proxy(snap, listing, cfg):
+    """True when a bot's stored proxy is on none of the account's active Webshare plans (a cancelled plan's, another
+    provider's): turning it back on would hand the bot an IP nobody vouches for — it may refuse the login, or pass
+    every check and still cut the connection every few minutes. False when it is listed, and when not every active
+    plan can be seen (then it is kept, as before)."""
+    try:
+        key = (str(snap.get("host")), int(snap.get("port")))
+    except (TypeError, ValueError):
+        return False
+    if route_rank.is_own(cfg, key[0]):
+        return False                                     # the operator's own proxy: always "its own" to go back to
+    views = []
+    if listing and proxyfix_settings(cfg).get("mix_plans"):
+        views.append(listing)                            # one pool: every active plan
+    cached = list(route_rank._RT.get("listing") or [])   # route ranking's list: every active plan
+    if cached:
+        views.append(cached)
+    if not views:
+        return False
+    return all(key not in {(str(e.get("host")), _port_int(e.get("port"))) for e in v} for v in views)
+
+
+def _webshare_pool(cfg, fetch=None, list_plans=None):
+    """(the proxies listed: the fixer's plan, or every active plan with mix_plans; the free ones among them, best
+    measured route first — see _free_webshare_proxies). Webshare API: 1-4 calls."""
+    st = proxyfix_settings(cfg)
+    own = route_rank.own_entries(sys.modules[__name__], cfg)     # the operator's own proxies: handed out first
+    token = _webshare_token(cfg)
+    if not token:
+        if own:
+            return own, route_rank.order(sys.modules[__name__], cfg, own)
+        raise ValueError("no Webshare API token saved — can't give the bot a proxy")
+    held, bots = set(), []
+    for inst in cfg["instances"]:
+        try:
+            s = _proxy_snapshot(inst)
+        except Exception:
+            s = None
+        if s and s.get("host"):
+            held.add(s["host"])
+            bots.append({"host": s["host"]})
+    try:
+        if st.get("mix_plans"):
+            lst, _ = webshare_active_listing(token, fetch=fetch, list_plans=list_plans)
+        else:
+            plan_id, _ = proxyfix_resolve_plan(cfg, token, st, bots, fetch=fetch, list_plans=list_plans)
+            lst = (fetch or webshare_fetch)(token, valid_only=False, plan_id=plan_id)
+    except Exception:
+        if not own:
+            raise
+        lst = []                                              # Webshare unavailable: the own pool still works
+    free = [e for e in lst if e.get("valid") is not False and e.get("host") not in held and e.get("user")] + own
+    return lst + own, route_rank.order(sys.modules[__name__], cfg, free)      # own first; shuffled if ranking is off
+
+
+def _proxy_change_for(entry, snap):
+    ch = {"host": entry["host"], "port": entry["port"], "user": entry.get("user") or "",
+          "password": entry.get("password") or "", "enabled": True}
+    if entry.get("subtype") == "own":
+        ch["ptype"] = entry.get("type") or "SOCKS5"          # own pool (OVH3): SOCKS5 only, whatever the bot had
+    elif not (snap or {}).get("has_type"):
+        ch["ptype"] = "SOCKS5"
+    return ch
+
+
+def prio_direct_run(cfg, owner, now=None, fetch=None, list_plans=None):
+    """One policy check over every instance. Needs the fixer's ownership token (the two never change bots at once)."""
+    now = now or time.time()
+    st = prio_settings(cfg)
+    bots, snaps, problems = [], {}, []
+    for inst in cfg["instances"]:
+        try:
+            s = _prio_snapshot(inst)
+            if s is None:
+                continue
+            running = instance_status(inst) == "running"
+            b = {"name": inst["name"], "running": running, "server": s["server"], "prio": s["prio"],
+                 "proxy_enabled": s["proxy"].get("enabled") is not False, "proxy_usable": _proxy_usable(s["proxy"])}
+            wants_change = (s["prio"] and b["proxy_enabled"]) or \
+                           (not s["prio"] and not (b["proxy_enabled"] and b["proxy_usable"]))
+            if running and _is_2b2t(s["server"]) and wants_change:
+                b["connected"] = bot_connected_now(inst)
+                b["just_dropped"] = bool(b["connected"]) and route_rank.just_disconnected(sys.modules[__name__], inst)
+        except Exception as e:
+            problems.append({"name": inst["name"], "error": f"{type(e).__name__}: {e}"})
+            continue
+        snaps[inst["name"]] = s
+        bots.append(b)
+    plan = plan_prio_moves(bots, st["managed"], _PRIO_RT["seen"], _PRIO_RT["last_flip"], time.monotonic(),
+                           int(st["cooldown_min"]) * 60, exclude=set(st["exclude"] or []))
+    free, stale = None, set()
+    if plan["assign"] or plan["back"]:
+        try:
+            listed, free = _webshare_pool(cfg, fetch=fetch, list_plans=list_plans)
+        except Exception as e:
+            listed, free = None, []
+            if plan["assign"]:
+                problems.append({"name": ", ".join(plan["assign"]), "error": f"no proxy to give: {e}"})
+        # a stored proxy that isn't on the account any more is not "its own" to go back to: a fresh one instead (while
+        # there are spare free ones: with none left, going back to the old one beats staying without a proxy)
+        spare = len(free or []) - len(plan["assign"])
+        for name in list(plan["back"]):
+            if listed and _stale_proxy(snaps[name]["proxy"], listed, cfg) and len(stale) < spare:
+                plan["back"].remove(name)
+                plan["assign"].append(name)
+                stale.add(name)
+    jobs = [(n, "direct") for n in plan["direct"]] + [(n, "back") for n in plan["back"]] + \
+           [(n, "assign") for n in plan["assign"]]
+    done, events, add, drop = [], [], {}, []
+    for name, what in jobs:
+        inst = cfg["by_name"][name]
+        snap = snaps[name]["proxy"]
+        if what == "direct":
+            change = {"enabled": False}
+        elif what == "back":
+            change = {"enabled": True}
+        else:
+            if not free:
+                events.append({"t": int(now), "name": name, "to": "proxy", "error": "no free Webshare proxy"})
+                continue
+            change = _proxy_change_for(free.pop(0), snap)          # best route first (see _free_webshare_proxies)
+        row = {"t": int(now), "name": name, "to": "direct" if what == "direct" else "proxy",
+               "proxy": f"{change.get('host', snap.get('host'))}:{change.get('port', snap.get('port'))}",
+               "new_proxy": what == "assign"}
+        if name in stale:
+            row["old_proxy"] = f"{snap.get('host')}:{snap.get('port')}"
+            row["why"] = "its old proxy is not on the Webshare account any more"
+        try:
+            outcome, restarted, note = _pf_apply(cfg, inst, snap, change, True, owner)
+        except _ProxyfixTakenOver:
+            raise
+        except Exception as e:
+            outcome, restarted, note = "skipped", False, f"{type(e).__name__}: {e}"
+        row["restarted"] = restarted
+        if outcome != "changed":
+            row["error"] = note or outcome
+            events.append(row)
+            continue
+        _PRIO_RT["last_flip"][name] = time.monotonic()
+        _PRIO_RT["seen"].pop(name, None)
+        if what == "direct":
+            add[name] = {"since": int(now), "proxy": row["proxy"]}
+        else:
+            drop.append(name)
+            _PROXYFIX_RT["last_sweep"] = 0.0          # have the proxy fixer vouch for the proxy soon
+        events.append(row)
+        done.append(row)
+    # adopt prio bots that were already direct, so a later prio loss puts them on a proxy at once
+    for b in bots:
+        if (b["prio"] and not b["proxy_enabled"] and _is_2b2t(b["server"]) and b["name"] not in st["managed"]
+                and b["name"] not in add and b["name"] not in set(st["exclude"] or [])):
+            add[b["name"]] = {"since": int(now), "proxy": f"{snaps[b['name']]['proxy'].get('host')}:"
+                                                          f"{snaps[b['name']]['proxy'].get('port')}", "adopted": True}
+    if add or drop or events:
+        _prio_persist(cfg["path"], add, drop, events)
+    for row in done:
+        try:
+            if row["to"] == "direct":
+                notify_event(cfg, "watchdog", f"⭐ prio: {row['name']} now connects direct",
+                             f"{row['name']} has priority queue — proxy {row['proxy']} turned off (kept reserved)"
+                             + (", restarted" if row["restarted"] else ""), bot=row["name"])
+            else:
+                notify_event(cfg, "watchdog", f"🛡 {row['name']} now goes through a proxy",
+                             f"{row['name']} has no priority queue — {'new ' if row['new_proxy'] else ''}proxy "
+                             f"{row['proxy']} turned on" + (", restarted" if row["restarted"] else ""), bot=row["name"])
+        except Exception as e:
+            print(f"[prio] notify failed: {e}")
+    return {"moved": done, "failed": [e for e in events if e.get("error")], "wait": plan["wait"],
+            "pending": plan["pending"], "problems": problems}
+
+
+def prio_policy_prestart(inst):
+    """Before a start: make the bot's config obey the policy, so it never launches in breach of it (this is also
+    how a 'pending' bot gets switched). The bot is stopped here, so a plain config edit is safe. Never blocks."""
+    path = _MGR_CFG_PATH[0]
+    if not path:
+        return None
+    try:
+        cfg = load_config(path)
+        st = prio_settings(cfg)
+        name = inst.get("name")
+        me = cfg["by_name"].get(name)
+        if not st["enabled"] or not me or name in set(st["exclude"] or []) or instance_status(me) == "running":
+            return None
+        s = _prio_snapshot(me)
+        if s is None or not _is_2b2t(s["server"]):
+            return None
+        snap, on = s["proxy"], s["proxy"].get("enabled") is not False
+        now = int(time.time())
+        if s["prio"] and on:
+            set_proxy(me, enabled=False)
+            _prio_persist(path, {name: {"since": now, "proxy": f"{snap.get('host')}:{snap.get('port')}"}}, (),
+                          [{"t": now, "name": name, "to": "direct", "proxy": f"{snap.get('host')}:{snap.get('port')}",
+                            "at_start": True}])
+            return "direct"
+        if not s["prio"] and not (on and _proxy_usable(snap)):
+            fresh = None
+            if _proxy_usable(snap):
+                try:                             # its stored proxy isn't on the account any more: a fresh one
+                    listed, free = _webshare_pool(cfg)
+                    fresh = free[0] if free and _stale_proxy(snap, listed, cfg) else None
+                except Exception:
+                    fresh = None
+            if fresh is not None:
+                ch = _proxy_change_for(fresh, snap)
+                set_proxy(me, **ch)
+                where = f"{ch['host']}:{ch['port']}"
+            elif _proxy_usable(snap):
+                set_proxy(me, enabled=True)
+                where = f"{snap.get('host')}:{snap.get('port')}"
+            else:
+                free = _free_webshare_proxies(cfg)
+                if not free:
+                    print(f"[prio] {name}: needs a proxy but none is free — starting it as configured")
+                    return None
+                ch = _proxy_change_for(free[0], snap)
+                set_proxy(me, **ch)
+                where = f"{ch['host']}:{ch['port']}"
+            row = {"t": now, "name": name, "to": "proxy", "proxy": where, "at_start": True}
+            if fresh is not None:
+                row.update(old_proxy=f"{snap.get('host')}:{snap.get('port')}",
+                           why="its old proxy is not on the Webshare account any more")
+            _prio_persist(path, None, (name,), [row])
+            _PROXYFIX_RT["last_sweep"] = 0.0
+            return "proxy"
+        return None
+    except Exception as e:
+        print(f"[prio] {inst.get('name')}: pre-start policy skipped ({type(e).__name__}: {e})")
+        return None
+
+
+def prio_direct_tick(cfg_path):
+    """From proxyfix_tick (every ~30 s): a local check every `check_s`, only while the policy is on."""
+    rt = _PRIO_RT
+    cfg = load_config(cfg_path)
+    st = prio_settings(cfg)
+    if not st["enabled"]:
+        return
+    mono = time.monotonic()
+    if mono - rt["last"] < max(30, int(st["check_s"])):
+        return
+    owner = _pf_claim()
+    if owner is None:
+        return                                   # a fixer pass is changing bots right now; check next tick
+    rt["last"] = mono
+    try:
+        res = prio_direct_run(cfg, owner)
+        rt["last_error"] = ""
+        rt["last_result"] = {k: res[k] for k in ("wait", "pending", "problems")}
+        for r in res["moved"]:
+            print(f"[prio] {r['name']} → {r['to']}" + (" (restarted)" if r["restarted"] else ""))
+    except _ProxyfixTakenOver:
+        pass
+    except Exception as e:
+        rt["last_error"] = f"{type(e).__name__}: {e}"
+        print(f"[prio] check failed: {rt['last_error']}")
+    finally:
+        _pf_release(owner)
+
+
+def prio_status(cfg):
+    st = prio_settings(cfg)
+    lr = _PRIO_RT.get("last_result") or {}
+    return {"enabled": st["enabled"], "managed": st["managed"], "history": st["history"][-8:][::-1],
+            "wait": lr.get("wait", []), "pending": lr.get("pending", []), "warn": [],
+            "problems": lr.get("problems", []), "last_error": _PRIO_RT["last_error"]}
+
+
+def prio_configure(cfg, enabled=None, exclude=None):
+    pd = cfg["raw"].setdefault("settings", {}).setdefault("prio_direct", {})
+    if enabled is not None:
+        pd["enabled"] = bool(enabled)
+        _PRIO_RT["last"] = 0.0
+    if exclude is not None:
+        if not isinstance(exclude, list):
+            raise ValueError("exclude must be a list of bot names")
+        pd["exclude"] = [str(x) for x in exclude]
+    save_config(cfg)
+    return prio_status(cfg)
+
+
+def proxyfix_configure(cfg, **kw):
+    """Persist proxy-fixer settings (only known keys; values validated)."""
+    pa = cfg["raw"].setdefault("settings", {}).setdefault("proxy_autofix", {})
+    for k, v in kw.items():
+        if k not in PROXYFIX_DEFAULTS or v is None:
+            continue
+        if k in ("enabled", "restart", "mix_plans"):
+            v = bool(v)
+        elif k in ("sweep_min", "scan_min", "evidence_cooldown_min", "bot_cooldown_min", "max_per_run"):
+            v = int(v)
+            if v < 1:
+                raise ValueError(f"{k} must be at least 1")
+            if k == "sweep_min" and v < 10:
+                raise ValueError("sweep_min below 10 minutes would waste API calls; use 10 or more")
+        elif k == "plan_id":
+            v = int(v) if str(v).strip() else None
+        elif k == "auth" and v not in ("ip", "userpass"):
+            raise ValueError("auth must be 'ip' or 'userpass'")
+        pa[k] = v
+    save_config(cfg)
+    if kw.get("enabled"):                      # run the first sweep right away
+        _PROXYFIX_RT["last_sweep"] = 0.0
+    return proxyfix_status(cfg)
 
 
 # ---------------------------------------------------------------------------
@@ -1580,7 +3570,7 @@ def fs_mkdir(cfg, parent, name, is_file=False):
     if os.path.exists(target):
         raise ValueError("already exists")
     if is_file:
-        open(target, "w").close()
+        open(target, "w", encoding="utf-8").close()
     else:
         os.makedirs(target)
     return {"path": target}
@@ -1735,7 +3725,7 @@ def discover(basedir, out_path):
             "stop_timeout": 15,
         })
     data = {"instances": found}
-    with open(out_path, "w") as f:
+    with open(out_path, "w", encoding="utf-8") as f:
         json.dump(data, f, indent=2)
     print(f"Discovered {len(found)} instance(s) -> {out_path}")
     for i in found:
@@ -2351,7 +4341,7 @@ def place_aquarius_jar(directory, log):
     lc = {}
     if os.path.isfile(lc_path):
         try:
-            with open(lc_path) as f:
+            with open(lc_path, encoding="utf-8") as f:
                 lc = json.load(f)
         except (OSError, ValueError):
             lc = {}
@@ -2359,7 +4349,7 @@ def place_aquarius_jar(directory, log):
                "release_channel": AQUARIUS_JAVA_CHANNEL, "version": tag, "local_version": tag,
                "repo_owner": "aquariusnetwork9", "repo_name": "AquariusProxy"})
     ltmp = lc_path + ".tmp"
-    with open(ltmp, "w") as f:
+    with open(ltmp, "w", encoding="utf-8") as f:
         json.dump(lc, f, indent=2)
     os.replace(ltmp, lc_path)
     log(f"pinned launch_config.json -> {tag} (auto_update off)")
@@ -2378,7 +4368,7 @@ def _assigned_mc_ports(cfg):
     for inst in cfg.get("instances", []):
         path = os.path.join(inst.get("dir") or "", inst.get("config_file") or "config.json")
         try:
-            with open(path) as f:
+            with open(path, encoding="utf-8") as f:
                 data = json.load(f)
             bp = ((data.get("server") or {}).get("bind") or {}).get("port")
             if bp:
@@ -2391,13 +4381,7 @@ def _assigned_mc_ports(cfg):
 def _random_free_mc_port(cfg):
     """A random client-connect port for a new bot: not another bot's bind or viewer port and
     nothing already listening on it."""
-    used = _assigned_mc_ports(cfg) | _assigned_viewer_ports(cfg)
-    lo, hi = MC_PORT_RANGE
-    for _ in range(200):
-        p = random.randint(lo, hi)
-        if p not in used and not _port_open(p):
-            return p
-    raise ValueError(f"no free port found in {lo}-{hi}")
+    return pick_port(cfg, "bind")
 
 
 def seed_mc_port(directory, cfg, log):
@@ -2408,20 +4392,20 @@ def seed_mc_port(directory, cfg, log):
     data = {}
     if os.path.isfile(path):
         try:
-            with open(path) as f:
+            with open(path, encoding="utf-8") as f:
                 data = json.load(f)
         except (OSError, ValueError):
             data = {}
     bind = data.setdefault("server", {}).setdefault("bind", {})
     cur = bind.get("port")
     if isinstance(cur, int) and 1024 <= cur <= 65535 and cur != 25565 \
-            and cur not in _assigned_mc_ports(cfg) and not _port_open(cur):
+            and cur not in port_claims(cfg) and not _port_off_limits(cur) and cur not in _listeners():
         log(f"client connect port kept at {cur} (already customized, verified free)")
         return cur
     port = _random_free_mc_port(cfg)
     bind["port"] = port
     tmp = path + ".tmp"
-    with open(tmp, "w") as f:
+    with open(tmp, "w", encoding="utf-8") as f:
         json.dump(data, f, indent=1)
     os.replace(tmp, path)
     log(f"client connect port randomized -> {port} (proxy default 25565 collides between bots)")
@@ -2436,7 +4420,7 @@ def seed_viewer_config(directory, cfg, log, control=True):
     data = {}
     if os.path.isfile(path):
         try:
-            with open(path) as f:
+            with open(path, encoding="utf-8") as f:
                 data = json.load(f)
         except (OSError, ValueError):
             data = {}
@@ -2444,7 +4428,7 @@ def seed_viewer_config(directory, cfg, log, control=True):
     sv = data.setdefault("server", {}).setdefault("viewer", {})
     sv.update({"enabled": True, "control": bool(control), "port": port, "bindHost": "127.0.0.1"})
     tmp = path + ".tmp"
-    with open(tmp, "w") as f:
+    with open(tmp, "w", encoding="utf-8") as f:
         json.dump(data, f, indent=1)
     os.replace(tmp, path)
     log(f"viewer + control plane enabled on 127.0.0.1:{port} (live map / Mission Control ready)")
@@ -2465,14 +4449,6 @@ def deploy_proxy(cfg_path, name, directory, source, owner_repo=None, limits=None
     if name in cfg["by_name"]:
         raise ValueError(f"a bot named '{name}' already exists")
     repo = _resolve_repo(source, owner_repo)
-    if IS_WINDOWS and repo == DEPLOY_SOURCES["aquarius"]:
-        # AquariusProxy itself isn't Windows-ported yet (confirmed with the
-        # user) -- its launcher zip exists under the same windows-python
-        # naming convention as ZenithProxy's, but deploying it here would
-        # fetch a launcher for bot software that doesn't actually run on
-        # this OS. Fail loudly and early rather than let it download,
-        # extract, and silently produce a non-functional bot.
-        raise ValueError("AquariusProxy isn't available on Windows yet -- deploy ZenithProxy instead")
     directory = os.path.abspath(os.path.expanduser(
         directory.strip() if directory and directory.strip() else os.path.join(_base_dir(cfg), name)))
     clean_lim = _clean_limits(limits)
@@ -2621,13 +4597,13 @@ def migrate_to_aquarius(cfg_path, name):
         log(f"backed up -> {os.path.basename(bak)}  ({', '.join(backed)})")
         # 3) repoint launch_config.json -> our fork. We pin the jar ourselves in step 5 (place_aquarius_jar
         #    rewrites version + auto_update), because the launcher's update mirror won't serve our fork.
-        with open(lc_path) as f:
+        with open(lc_path, encoding="utf-8") as f:
             lc = json.load(f)
         lc["repo_owner"] = "aquariusnetwork9"
         lc["repo_name"] = "AquariusProxy"
         lc["auto_update_launcher"] = False     # we manage the launcher binary ourselves
         lc["auto_update"] = False              # mirror can't serve our fork — pinned jar instead
-        with open(lc_path, "w") as f:
+        with open(lc_path, "w", encoding="utf-8") as f:
             json.dump(lc, f, indent=2)
         log("repointed launch_config.json -> aquariusnetwork9/AquariusProxy")
         # 4) swap the launcher binary — the key step (repointing alone falls back to the old jar)
@@ -3035,7 +5011,7 @@ SYSTEM_COMMANDS_OVERRIDE = {}  # for testing without touching the box
 def _sysinfo_linux(info):
     try:
         mem = {}
-        with open("/proc/meminfo") as f:
+        with open("/proc/meminfo", encoding="utf-8") as f:
             for line in f:
                 k, v = line.split(":", 1)
                 mem[k.strip()] = int(v.strip().split()[0]) * 1024
@@ -3056,13 +5032,13 @@ def _sysinfo_linux(info):
     except Exception:
         info["load"] = None
     try:
-        with open("/proc/uptime") as f:
+        with open("/proc/uptime", encoding="utf-8") as f:
             info["uptime_sec"] = int(float(f.read().split()[0]))
     except Exception:
         info["uptime_sec"] = None
     info["os"] = None
     try:
-        with open("/etc/os-release") as f:
+        with open("/etc/os-release", encoding="utf-8") as f:
             for line in f:
                 if line.startswith("PRETTY_NAME="):
                     info["os"] = line.split("=", 1)[1].strip().strip('"')
@@ -3081,7 +5057,17 @@ def _sysinfo_win(info):
     info["disk_used"] = ((win["disk_total"] - win["disk_free"])
                           if win.get("disk_total") and win.get("disk_free") else None)
     # No Windows equivalent of load average -- omit rather than approximate.
+    # Windows has no load average: report real utilisation instead (psutil, BSD).
     info["load"] = None
+    try:
+        import psutil
+        per = psutil.cpu_percent(interval=None, percpu=True)   # since the previous call; no sleeping
+        if per:
+            info["cpu_per_core"] = [round(x, 1) for x in per]
+            info["cpu_pct"] = round(sum(per) / len(per), 1)
+        info["cpus_physical"] = psutil.cpu_count(logical=False)
+    except Exception:
+        pass
     info["uptime_sec"] = None
     try:
         info["uptime_sec"] = int(time.time() - psutil_boot_time())
@@ -3089,6 +5075,13 @@ def _sysinfo_win(info):
         pass
     info["os"] = win.get("os")
     info["tmux_sessions"] = platform_win.live_session_count()
+
+
+try:
+    import psutil as _ps0
+    _ps0.cpu_percent(interval=None, percpu=True)   # prime so the first dashboard read isn't 0
+except Exception:
+    pass
 
 
 def psutil_boot_time():
@@ -3549,6 +5542,7 @@ CONTROL_MODULES = [
 _MOD_BY_ID = {m[0]: {"id": m[0], "name": m[1], "raw": m[2], "cat": m[3]} for m in CONTROL_MODULES}
 # raw config key (lowercased) -> module id, used to identify the target of a command/config path
 _RAW2MOD = {m[2].lower(): m[0] for m in CONTROL_MODULES}
+_RAW2MOD.setdefault("trader", "trader")            # VillagerTrader switches with `trader on|off`
 _RAW2MOD.update({"liveviewer": "livemap", "pearlmanager": "pearl"})   # live-name aliases (control-live.js)
 _TOGGLE_RE = re.compile(r"^([A-Za-z0-9_]+)\s+(on|off)$", re.I)
 
@@ -4089,7 +6083,7 @@ def _explored_recorder(name, stop):
 
 def _explored_recording_set():
     try:
-        with open(_EXPLORED_STATE) as f:
+        with open(_EXPLORED_STATE, encoding="utf-8") as f:
             return set(json.load(f))
     except Exception:
         return set()
@@ -4099,7 +6093,7 @@ def _explored_save_recording(s):
     try:
         os.makedirs(EXPLORED_DIR, exist_ok=True)
         tmp = _EXPLORED_STATE + ".tmp"
-        with open(tmp, "w") as f:
+        with open(tmp, "w", encoding="utf-8") as f:
             json.dump(sorted(s), f)
         os.replace(tmp, _EXPLORED_STATE)
     except Exception:
@@ -4159,7 +6153,7 @@ def _waypoints_path(name):
 
 def waypoints_load(name):
     try:
-        with open(_waypoints_path(name)) as f:
+        with open(_waypoints_path(name), encoding="utf-8") as f:
             data = json.load(f)
         return data if isinstance(data, list) else []
     except Exception:
@@ -4169,7 +6163,7 @@ def waypoints_load(name):
 def waypoints_save(name, wps):
     os.makedirs(WAYPOINTS_DIR, exist_ok=True)
     tmp = _waypoints_path(name) + ".tmp"
-    with open(tmp, "w") as f:
+    with open(tmp, "w", encoding="utf-8") as f:
         json.dump(wps[:500], f)                        # hard cap so a runaway can't grow unbounded
     os.replace(tmp, _waypoints_path(name))
 
@@ -4263,7 +6257,7 @@ class _ProcTunnel:
         if not self.url_re:
             return None
         try:
-            with open(self.logfile, "r", errors="replace") as f:
+            with open(self.logfile, "r", errors="replace", encoding="utf-8") as f:
                 found = self.url_re.findall(f.read())
             return found[-1] if found else None
         except OSError:
@@ -4734,7 +6728,7 @@ class Tailscale:
     def _read_funnel_log(self):
         """Pull the 'enable Funnel' URL out of the funnel attempt's log, if the tailnet hasn't enabled it."""
         try:
-            with open(self._FLOG, "r", errors="replace") as f:
+            with open(self._FLOG, "r", errors="replace", encoding="utf-8") as f:
                 out = f.read()
         except OSError:
             return None
@@ -5067,7 +7061,7 @@ def _b64dec(s):
 def load_nodes(path=DEFAULT_NODES):
     if not os.path.exists(path):
         return {"_path": path, "nodes": [], "settings": {}}
-    with open(path) as f:
+    with open(path, encoding="utf-8") as f:
         raw = json.load(f)
     raw.setdefault("nodes", [])
     raw.setdefault("settings", {})
@@ -5091,13 +7085,13 @@ def make_backup(cfg):
     bundle = {"abm_backup": 1, "version": __version__, "created": time.time(),
               "host": socket.gethostname(), "files": {}}
     try:
-        with open(cfg["path"]) as f:
+        with open(cfg["path"], encoding="utf-8") as f:
             bundle["files"]["instances.json"] = json.load(f)
     except Exception:
         bundle["files"]["instances.json"] = cfg.get("raw")
     if os.path.exists(DEFAULT_NODES):
         try:
-            with open(DEFAULT_NODES) as f:
+            with open(DEFAULT_NODES, encoding="utf-8") as f:
                 bundle["files"]["nodes.json"] = json.load(f)
         except Exception:
             pass
@@ -5123,7 +7117,7 @@ def restore_backup(cfg, bundle):
             except Exception:
                 pass
         tmp = dest + ".tmp"
-        with open(tmp, "w") as f:
+        with open(tmp, "w", encoding="utf-8") as f:
             json.dump(files[fname], f, indent=2)
         os.replace(tmp, dest)
         try:
@@ -5138,7 +7132,7 @@ def save_nodes(reg):
     path = reg["_path"]
     out = {k: v for k, v in reg.items() if not k.startswith("_")}
     tmp = path + ".tmp"
-    with open(tmp, "w") as f:
+    with open(tmp, "w", encoding="utf-8") as f:
         json.dump(out, f, indent=2)
     os.replace(tmp, path)
     try:                          # creds at rest — restrict perms (best-effort; no-op on Windows)
@@ -5524,13 +7518,13 @@ def controller_ssh_pubkey():
     for name in ("id_ed25519", "id_rsa", "id_ecdsa"):
         pub, priv = os.path.join(sshdir, name + ".pub"), os.path.join(sshdir, name)
         if os.path.exists(pub) and os.path.exists(priv):
-            with open(pub) as f:
+            with open(pub, encoding="utf-8") as f:
                 return f.read().strip(), priv
     try:
         os.makedirs(sshdir, exist_ok=True)
         priv = os.path.join(sshdir, "id_ed25519")
         subprocess.run(["ssh-keygen", "-t", "ed25519", "-N", "", "-f", priv, "-q"], check=True)
-        with open(priv + ".pub") as f:
+        with open(priv + ".pub", encoding="utf-8") as f:
             return f.read().strip(), priv
     except Exception:
         return None, None
@@ -6175,7 +8169,7 @@ def bot_display_name(inst):
     different bots looks identical. Tolerant of a missing/corrupt/pre-login cache file - never
     raises, matching the rest of the notification path."""
     try:
-        with open(os.path.join(inst["dir"], "mc_auth_cache.json")) as f:
+        with open(os.path.join(inst["dir"], "mc_auth_cache.json"), encoding="utf-8") as f:
             name = (json.load(f).get("minecraftProfile") or {}).get("name")
         if name:
             return name
@@ -6602,6 +8596,18 @@ class Scheduler:
     def _tick(self):
         cfg = load_config(self.cfg_path)
         self._watch_status(cfg)
+        try:
+            proxyfix_tick(self.cfg_path)          # cheap unless the live proxy fixer is enabled and a scan/sweep is due
+        except Exception as e:
+            print(f"[proxyfix] tick error: {e}")
+        try:
+            route_rank.tick(sys.modules[__name__], self.cfg_path)   # route ping measuring rounds, when due
+        except Exception as e:
+            print(f"[route-rank] tick error: {e}")
+        try:
+            bot_api.public_tick(sys.modules[__name__], self.cfg_path)
+        except Exception as e:
+            print(f"[public-address] tick error: {e}")
         sched = validate_schedule(cfg["raw"].get("settings", {}).get("schedules", {}))
         now = time.time()
         ids = {j["id"] for j in sched["jobs"]}
@@ -7480,6 +9486,8 @@ class Handler(BaseHTTPRequestHandler):
                     port = p
             except (ValueError, TypeError, IndexError):
                 pass
+        if port and not q.get("port") and viewer_port_foreign(inst, port):
+            port = None                            # another bot holds this port: show offline, never the wrong bot
         if not port:                               # viewer not enabled on this bot — don't fall back to 2998
             return self._json({"offline": True})
         upstream = {"state": "state.json", "map": "map.png", "chunks": "chunks", "inventory": "inventory"}[sub]
@@ -7675,6 +9683,8 @@ class Handler(BaseHTTPRequestHandler):
                     port = p
             except (ValueError, TypeError, IndexError):
                 pass
+        if port and not q.get("port") and viewer_port_foreign(inst, port):
+            port = None                            # another bot holds this port: show offline, never the wrong bot
         if not port:                               # viewer not enabled on this bot — don't fall back to 2998
             return self._json({"offline": True})
         url = f"http://127.0.0.1:{port}/control/{sub}"
@@ -7743,6 +9753,8 @@ class Handler(BaseHTTPRequestHandler):
                         port = p
                 except (ValueError, TypeError, IndexError):
                     pass
+            if port and not q.get("port") and viewer_port_foreign(inst, port):
+                port = None                            # another bot holds this port: show offline, never the wrong bot
             if not port:                           # viewer not enabled — EventSource sees 503 and stops retrying hard
                 self.send_response(503)
                 self.send_header("Content-Length", "0")
@@ -7783,6 +9795,10 @@ class Handler(BaseHTTPRequestHandler):
         path = u.path
         q = parse_qs(u.query)
         cfg = self._cfg()
+
+        # Discord ticket bot API: its own bearer-token auth, loopback only (see bot_api.py)
+        if path.startswith("/api/bot/"):
+            return bot_api.handle(sys.modules[__name__], self, cfg, "GET", path)
 
         # whether auth is on, expose it so the login page can decide what to show
         if path == "/api/authstatus":
@@ -8079,7 +10095,9 @@ class Handler(BaseHTTPRequestHandler):
                     "autostart": bool(i.get("autostart")),
                     "limits": limits_view(i),
                     "proxy": proxy_info(i["dir"]),
+                    "mc_user": mc_username(i),                                     # the Minecraft account it plays as
                     "conn": connection_state(i, st),
+                    "route": route_rank.bot_route(sys.modules[__name__], cfg, i),   # measured ping to 2b2t
                 }
                 if st == "running":
                     try:
@@ -8170,6 +10188,10 @@ class Handler(BaseHTTPRequestHandler):
         path = urlparse(self.path).path
         cfg = self._cfg()
 
+        # Discord ticket bot API: its own bearer-token auth, loopback only (see bot_api.py)
+        if path.startswith("/api/bot/"):
+            return bot_api.handle(sys.modules[__name__], self, cfg, "POST", path)
+
         # First-run setup wizard: create the first login from the browser
         # (replaces `abm setpassword`). Only reachable while no auth exists,
         # so it can never be used to reset an existing password.
@@ -8196,19 +10218,6 @@ class Handler(BaseHTTPRequestHandler):
             cfg["raw"].setdefault("settings", {})["setup_skipped"] = True
             save_config(cfg)
             return self._json({"ok": True})
-
-        # Windows first-run wizard's Java-check step: runs platform_win.ensure_java()
-        # (installs a JRE via winget if none is found) and reports the result. A POST
-        # because it can have a real side effect (an install), unlike a plain status
-        # read -- the GUI wizard calls this once from a worker thread (see
-        # client_win.ApiClient.java_setup / gui_win.py's run_async) so a slow winget
-        # install never blocks its own UI thread, same reasoning as every other
-        # long-running call in gui_win.py.
-        if path == "/api/java_setup":
-            if not IS_WINDOWS:
-                return self._json({"error": "Windows-only"}, 400)
-            ok = platform_win.ensure_java()
-            return self._json({"ok": ok, "java_found": bool(shutil.which("java"))})
 
         # login is the one POST reachable without a session
         if path == "/api/login":
@@ -8272,6 +10281,31 @@ class Handler(BaseHTTPRequestHandler):
             return
         if node is not None and not self._is_switcher_path(path):
             return self._proxy_to_node(node)
+
+        # Windows host setup, driven from the browser wizard (no command line): Java + start-at-boot.
+        # Owner-only and behind the session check above -- both actions change the host. The setup
+        # wizard calls this right after creating the login, whose cookie it already carries.
+        # Body: {"action": "status" | "java" | "boot_on" | "boot_off"}. Java blocks while it downloads.
+        if path == "/api/win_setup":
+            if not IS_WINDOWS:
+                return self._json({"error": "Windows-only"}, 400)
+            if not self._is_owner(princ):
+                return self._json({"error": "owner only"}, 403)
+            try:
+                action = (json.loads(self._read_body() or b"{}").get("action") or "status")
+            except json.JSONDecodeError:
+                return self._json({"error": "bad request"}, 400)
+            msg = ""
+            ok = True
+            if action == "java":
+                ok = platform_win.ensure_java()
+                msg = "Java is ready." if ok else "Couldn't download Java -- check this PC's internet connection and try again."
+            elif action in ("boot_on", "boot_off"):
+                ok, msg = platform_win.set_boot_task(action == "boot_on", self.cfg_path, port=Handler.bind_port)
+            elif action != "status":
+                return self._json({"error": "unknown action"}, 400)
+            return self._json({"ok": ok, "message": msg, "java": bool(shutil.which("java")),
+                               "boot": platform_win.boot_task_state(), "admin": platform_win.is_admin()})
 
         # live control plane: POST a command to a bot, or write a config field (forwarded to its loopback /control/*)
         if path.startswith("/api/instances/") and (path.endswith("/control/command") or path.endswith("/control/config")):
@@ -9063,6 +11097,24 @@ class Handler(BaseHTTPRequestHandler):
             except json.JSONDecodeError as e:
                 return self._json({"error": f"invalid request: {e}"}, 400)
 
+        # list this account's Webshare plans (static residential vs datacenter, etc.)
+        if path == "/api/proxies/webshare/plans":
+            try:
+                p = json.loads(self._read_body() or b"{}")
+            except json.JSONDecodeError as e:
+                return self._json({"error": f"invalid request: {e}"}, 400)
+            token = _webshare_token(cfg, p.get("token"))
+            if p.get("save_token") and token:
+                save_webshare_token(cfg, token)
+            try:
+                plans = webshare_list_plans(token)
+                for pl in plans:
+                    pl["label"] = webshare_plan_label(pl["subtype"])
+                return self._json({"ok": True, "plans": plans,
+                                   "saved_token": bool(p.get("save_token") and token)})
+            except ValueError as e:
+                return self._json({"error": str(e)}, 400)
+
         # import proxies from a Webshare subscription via its API
         if path == "/api/proxies/webshare":
             try:
@@ -9110,6 +11162,61 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json({"error": str(e)}, 400)
             return self._json({"ok": True, "results": res,
                                "errored": [r["name"] for r in res if r["errored"]]})
+
+        # live proxy fixer: status / settings / run-now (owner only — it changes bots' proxies and restarts them)
+        if path == "/api/proxyfix":
+            if not self._is_owner(princ):
+                return self._json({"error": "owner only"}, 403)
+            try:
+                p = json.loads(self._read_body() or b"{}")
+            except json.JSONDecodeError as e:
+                return self._json({"error": f"invalid request: {e}"}, 400)
+            act = p.get("action", "status")
+            try:
+                if act == "status":
+                    return self._json({"ok": True, **proxyfix_status(cfg)})
+                if act in ("run", "dryrun"):
+                    s = proxyfix_run(cfg, reason="manual" if act == "run" else "manual dry run", dry_run=(act == "dryrun"))
+                    return self._json({"ok": True, "result": s, **proxyfix_status(load_config(self.cfg_path))})
+                if act == "prio_configure":
+                    prio_configure(cfg, enabled=p.get("enabled"), exclude=p.get("exclude"))
+                    return self._json({"ok": True, **proxyfix_status(load_config(self.cfg_path))})
+                if act == "configure":
+                    allowed = {k: p.get(k) for k in PROXYFIX_DEFAULTS if k in p}
+                    return self._json({"ok": True, **proxyfix_configure(cfg, **allowed)})
+            except ValueError as e:
+                return self._json({"error": str(e)}, 400)
+            except Exception as e:                # never a dead request: say what went wrong
+                return self._json({"error": f"proxy fixer: {type(e).__name__}: {e}"}, 500)
+            return self._json({"error": "unknown action"}, 400)
+
+        # route ping ranking: status / settings / measure now (owner only — it decides which proxy bots get)
+        if path == "/api/proxyrank":
+            if not self._is_owner(princ):
+                return self._json({"error": "owner only"}, 403)
+            try:
+                p = json.loads(self._read_body() or b"{}")
+            except json.JSONDecodeError as e:
+                return self._json({"error": f"invalid request: {e}"}, 400)
+            act = p.get("action", "status")
+            mod = sys.modules[__name__]
+            try:
+                if act == "status":
+                    return self._json({"ok": True, **route_rank.status(mod, cfg)})
+                if act == "run":
+                    kind = "full" if p.get("kind") == "full" else "quick"
+                    if not route_rank.settings(cfg)["enabled"]:
+                        return self._json({"error": "route ranking is off — turn it on first"}, 400)
+                    started = route_rank.start_round(mod, self.cfg_path, kind)
+                    return self._json({"ok": True, "started": started, **route_rank.status(mod, cfg)})
+                if act == "configure":
+                    allowed = {k: p.get(k) for k in route_rank.DEFAULTS if k in p}
+                    return self._json({"ok": True, **route_rank.configure(mod, cfg, **allowed)})
+            except ValueError as e:
+                return self._json({"error": str(e)}, 400)
+            except Exception as e:
+                return self._json({"error": f"route ranking: {type(e).__name__}: {e}"}, 500)
+            return self._json({"error": "unknown action"}, 400)
 
         # update the manager itself: git pull + restart (no full reinstall)
         if path == "/api/selfupdate":
@@ -9293,8 +11400,14 @@ class Handler(BaseHTTPRequestHandler):
 
 def serve(cfg_path, host, port):
     Handler.cfg_path = cfg_path
+    _MGR_CFG_PATH[0] = cfg_path
     Handler.bind_port = port
     cfg = load_config(cfg_path)  # validate early
+    try:                         # public hostnames/routes before boot() starts anything
+        for n in bot_api.public_sync(sys.modules[__name__], cfg):
+            print("[public-address] " + n)
+    except Exception as e:
+        print(f"[public-address] startup sync error: {e}")
     if IS_WINDOWS:
         platform_win.ensure_java()
         # Windows has no systemd-oneshot-at-boot idiom (the Linux deployment
@@ -9533,22 +11646,32 @@ def main():
                    help="comma-separated instance names, 'all' (default), or 'errored' (only bots with proxy errors)")
     p.add_argument("--list", dest="plist", required=True,
                    help="host:port[:user:pass] entries, comma- or newline-separated")
-    p.add_argument("--mode", choices=["roundrobin", "same", "random"], default="roundrobin")
+    p.add_argument("--mode", choices=["roundrobin", "same", "random", "best"], default="roundrobin")
     p.add_argument("--restart", action="store_true", help="restart each instance after assigning")
 
     p = sub.add_parser("proxyhealth", help="scan bot consoles for proxy errors (dead/removed IPs)")
     p.add_argument("--targets", default="all", help="instance names, or 'all' (default)")
     p.add_argument("--lines", type=int, default=200, help="console lines to scan per bot")
 
+    p = sub.add_parser("proxyfix", help="live proxy fixer: find dead proxy IPs on its own, swap in a healthy one, restart the bot")
+    p.add_argument("action", choices=["status", "run", "dryrun", "enable", "disable", "configure"],
+                   help="status = show settings + last result; run = check now and fix; dryrun = check now, change nothing; "
+                        "enable/disable = turn the automatic hourly checks on/off (runs inside `serve`)")
+    p.add_argument("--plan-id", type=int, default=None, help="pin the Webshare plan to draw replacements from (default: auto)")
+    p.add_argument("--sweep-min", type=int, default=None, help="Webshare list check interval in minutes (default 60, min 10)")
+    p.add_argument("--scan-min", type=int, default=None, help="local console scan interval in minutes (default 5; uses no network)")
+    p.add_argument("--no-restart", action="store_true", help="swap the proxy but leave a running bot alone")
+
     p = sub.add_parser("webshare", help="import proxies from a Webshare subscription via its API")
-    p.add_argument("action", choices=["import", "count"],
-                   help="'count' = fetch and report how many (no changes); 'import' = assign them")
+    p.add_argument("action", choices=["import", "count", "plans"],
+                   help="'plans' = list this account's plans (static residential vs datacenter); "
+                        "'count' = fetch and report how many (no changes); 'import' = assign them")
     p.add_argument("--token", default=None, help="Webshare API token (else WEBSHARE_TOKEN or saved)")
     p.add_argument("--auth", choices=["ip", "userpass"], default="userpass",
                    help="ip = host:port only (whitelist VPS in Webshare); userpass = per-proxy creds")
     p.add_argument("--targets", default="all",
                    help="instance names, 'all' (default), or 'errored' (only bots with proxy errors)")
-    p.add_argument("--mode", choices=["roundrobin", "same", "random"], default="roundrobin")
+    p.add_argument("--mode", choices=["roundrobin", "same", "random", "best"], default="roundrobin")
     p.add_argument("--list-mode", choices=["direct", "backbone"], default="direct",
                    help="Webshare proxy list mode")
     p.add_argument("--countries", default=None, help="comma-separated country codes, e.g. US,CA")
@@ -9798,6 +11921,52 @@ def main():
             print(f"\n{n} errored / {len(rows)} proxy bots"
                   + (" — fix with: abm webshare import --targets errored --mode random --restart"
                      if n else ""))
+    elif args.cmd == "proxyfix":
+        try:
+            if args.action in ("run", "dryrun"):
+                s = proxyfix_run(cfg, reason="cli" if args.action == "run" else "cli dry run", dry_run=(args.action == "dryrun"))
+                print(f"plan {s['plan_id']}: {s['listed']} proxies listed ({s['valid']} valid) · {s['checked']} proxy bots checked "
+                      f"· {s['api_calls']} API call(s)" + (" · DRY RUN, nothing changed" if s["dry_run"] else ""))
+                for d in s["dead"]:
+                    print(f"  dead   {d['name']:<20} {d['host']}:{d['port']}  — {d['reason']}")
+                for f in s["fixed"]:
+                    if f.get("error"):
+                        print(f"  FAILED {f['name']}: {f['error']}")
+                    else:
+                        print(f"  {'would use' if f.get('dry_run') else 'fixed  '} {f['name']:<20} {f['old']} -> {f['new']}"
+                              + (" (restarted)" if f.get("restarted") else ""))
+                for n in s["no_pool"]:
+                    print(f"  NO FREE PROXY for {n}: every valid IP in the plan is already in use")
+                if not s["dead"]:
+                    print("  all checked proxies look healthy")
+            elif args.action == "configure":
+                st = proxyfix_configure(cfg, plan_id=args.plan_id, sweep_min=args.sweep_min, scan_min=args.scan_min,
+                                        restart=(False if args.no_restart else None))
+                print(json.dumps({k: st[k] for k in ("enabled", "sweep_min", "scan_min", "plan_id", "restart")}))
+            elif args.action in ("enable", "disable"):
+                st = proxyfix_configure(cfg, enabled=(args.action == "enable"), plan_id=args.plan_id,
+                                        sweep_min=args.sweep_min, scan_min=args.scan_min,
+                                        restart=(False if args.no_restart else None))
+                print(f"live proxy fixer {'ENABLED' if st['enabled'] else 'disabled'} "
+                      f"(sweep every {st['sweep_min']} min, console scan every {st['scan_min']} min) — "
+                      "it runs inside `serve`, so the manager must be running")
+            else:
+                st = proxyfix_status(cfg)
+                print(f"enabled: {st['enabled']} · plan: {st['plan_id'] or 'auto (picked on first run)'}"
+                      f"{' (pinned)' if st['plan_pinned'] else ''} · sweep {st['sweep_min']} min · scan {st['scan_min']} min · "
+                      f"restart on fix: {st['restart']}")
+                if st["last"]:
+                    l = st["last"]
+                    print(f"last run: {time.strftime('%Y-%m-%d %H:%M:%S', time.localtime(l.get('t', 0)))} ({l.get('reason')}) — "
+                          f"{l.get('listed')} listed, {len(l.get('dead', []))} dead, {l.get('fixed_count', 0)} fixed, "
+                          f"{l.get('api_calls')} API call(s)")
+                else:
+                    print("last run: never")
+                for h in st["history"][:5]:
+                    for f in h.get("fixed", []):
+                        print(f"  {time.strftime('%m-%d %H:%M', time.localtime(h['t']))}  {f.get('name')}: {f.get('old')} -> {f.get('new', f.get('error'))}")
+        except ValueError as e:
+            die(str(e))
     elif args.cmd == "selfupdate":
         try:
             res = self_update(do_restart=not args.no_restart)
@@ -9836,7 +12005,17 @@ def main():
             save_webshare_token(cfg, token)
             print("saved Webshare token")
         try:
-            if args.action == "count":
+            if args.action == "plans":
+                plans = webshare_list_plans(token)
+                if not plans:
+                    print("no plans found on this account")
+                else:
+                    print(f"{'id':<12}{'subtype':<10}{'label':<20}{'status':<10}{'count':<8}")
+                    for pl in plans:
+                        print(f"{pl['id']:<12}{pl['subtype'] or '':<10}"
+                              f"{webshare_plan_label(pl['subtype']):<20}{pl['status'] or '':<10}"
+                              f"{pl['count']:<8}")
+            elif args.action == "count":
                 got = webshare_fetch(token, list_mode=args.list_mode,
                                      valid_only=not args.all_proxies, countries=countries or None,
                                      plan_id=args.plan_id)
@@ -10044,6 +12223,7 @@ button:disabled{opacity:.5;cursor:not-allowed}
 <body>
 <div class="card">
   <div class="brand"><span class="dot"></span>Aquarius Bot Manager</div>
+  <div id="step1">
   <div class="sub">Welcome — create your admin login to finish setup. This is the only account; you can change it later from Settings.</div>
   <label for="u">Choose a username</label>
   <input id="u" autocomplete="username" autofocus onkeydown="k(event)">
@@ -10053,6 +12233,14 @@ button:disabled{opacity:.5;cursor:not-allowed}
   <input id="p2" type="password" autocomplete="new-password" onkeydown="k(event)">
   <button id="btn" onclick="setup()">Create login &amp; continue</button>
   <button class="skip" onclick="skip()">Skip — run open on localhost only</button>
+  </div>
+  <div id="step2" style="display:none">
+    <div class="sub">Login created. Getting this PC ready to run your bots.</div>
+    <div class="msg" id="javamsg" style="color:var(--dim);text-align:left">Java: checking…</div>
+    <label style="display:flex;gap:.55rem;align-items:center;margin-top:1.1rem;cursor:pointer;color:var(--txt);font-size:.85rem">
+      <input id="bootchk" type="checkbox" checked style="width:auto"> Start the manager automatically when this PC boots</label>
+    <button id="finish" onclick="finish()" disabled>Finish setup</button>
+  </div>
   <div class="msg" id="msg"></div>
 </div>
 <script>
@@ -10068,10 +12256,38 @@ async function setup(){
     const r=await fetch('/api/setup',{method:'POST',headers:{'Content-Type':'application/json'},
       body:JSON.stringify({username,password})});
     const d=await r.json();
-    if(r.ok&&d.ok){ location.href='/'; return; }
+    if(r.ok&&d.ok){ await winStep(); return; }
     $('msg').style.color='var(--crash)'; $('msg').textContent='✗ '+(d.error||'setup failed');
   }catch(e){ $('msg').style.color='var(--crash)'; $('msg').textContent='✗ connection error'; }
   $('btn').disabled=false;
+}
+// Windows-only second step: the server answers 400 on Linux, which just means "go straight in".
+async function winApi(action){
+  const r=await fetch('/api/win_setup',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action})});
+  return {status:r.status, d:await r.json().catch(()=>({}))};
+}
+async function winStep(){
+  let st; try{ st=await winApi('status'); }catch(e){ location.href='/'; return; }
+  if(st.status!==200){ location.href='/'; return; }
+  $('step1').style.display='none'; $('step2').style.display=''; $('msg').textContent='';
+  if(!st.d.admin){ $('bootchk').checked=false; $('bootchk').disabled=true;
+    $('bootchk').parentNode.title='Needs administrator rights: reopen with the start file and click Yes on the Windows prompt'; }
+  $('javamsg').textContent=st.d.java?'Java: ready ✓':'Java: downloading (about 50 MB), this can take a minute…';
+  if(!st.d.java){
+    try{ const j=await winApi('java'); $('javamsg').style.color=j.d.ok?'var(--acc)':'var(--crash)';
+      $('javamsg').textContent='Java: '+(j.d.ok?'ready ✓':'✗ '+(j.d.message||'failed'));
+    }catch(e){ $('javamsg').textContent='Java: ✗ connection error'; }
+  }
+  $('finish').disabled=false;
+}
+async function finish(){
+  $('finish').disabled=true;
+  if($('bootchk').checked&&!$('bootchk').disabled){
+    $('msg').style.color='var(--dim)'; $('msg').textContent='setting up start-at-boot…';
+    try{ const b=await winApi('boot_on'); if(!b.d.ok){ $('msg').style.color='var(--crash)'; $('msg').textContent='✗ '+b.d.message;
+      $('finish').disabled=false; $('finish').textContent='Continue anyway'; $('bootchk').checked=false; return; } }catch(e){}
+  }
+  location.href='/';
 }
 async function skip(){
   if(!confirm('Run with no login? Only do this if the manager stays on localhost (e.g. reached over an SSH tunnel). Anyone who can reach the port will have full control.')) return;
@@ -10291,6 +12507,8 @@ main{padding:1.6rem;max-width:1200px;margin:0 auto}
 .card.crashed::before{background:var(--crash);box-shadow:0 0 18px var(--crash)}
 .card .top{display:flex;align-items:flex-start;justify-content:space-between;gap:.5rem}
 .name{font-weight:700;font-size:1.05rem;letter-spacing:-.01em;word-break:break-all}
+.card .mcuser{font-family:var(--mono);font-size:.74rem;color:var(--acc);margin-top:.18rem;word-break:break-all}
+.card .mcuser.none{color:var(--dim);font-style:italic}
 .badge{font-family:var(--mono);font-size:.66rem;text-transform:uppercase;letter-spacing:.08em;
   padding:.25rem .5rem;border-radius:6px;border:1px solid var(--line);white-space:nowrap}
 .badge.running{color:var(--run);border-color:var(--acc-dim)}
@@ -10309,8 +12527,15 @@ main{padding:1.6rem;max-width:1200px;margin:0 auto}
 .cstate.s-online{color:#30d158}       /* light green */
 .cstate.s-updating{color:#64d2ff}     /* light blue */
 .cstate.s-restarting{color:#d18aff}   /* light purple */
-.cstate.s-updating::before,.cstate.s-restarting::before{animation:cpulse 1.1s ease-in-out infinite}
+.cstate.s-reconnecting{color:#ff9f0a} /* orange */
+.cstate.s-updating::before,.cstate.s-restarting::before,.cstate.s-reconnecting::before{animation:cpulse 1.1s ease-in-out infinite}
 @keyframes cpulse{0%,100%{opacity:1}50%{opacity:.3}}
+/* measured route ping to 2b2t, after the connection state (route_rank) */
+.rping{margin-left:auto;font-weight:600;font-size:.68rem;color:var(--dim);white-space:nowrap}
+.rping.r-good{color:#30d158}.rping.r-ok{color:#ffd60a}.rping.r-bad{color:#ff3b30}
+.rgrid{display:grid;grid-template-columns:minmax(7rem,1.2fr) 4.6rem 4.4rem minmax(9rem,2.4fr);gap:.12rem .6rem;align-items:baseline}
+.rgrid .h{color:var(--dim);font-size:.7rem}
+.rgrid .ms{font-family:var(--mono);text-align:right}
 /* proxy fork + version chip on each bot card */
 .ptag{display:inline-flex;align-items:center;gap:.35rem;font-family:var(--mono);font-size:.66rem;font-weight:600;
   color:var(--dim);border:1px solid var(--line);border-radius:6px;padding:.12rem .45rem;margin:.1rem 0 .15rem}
@@ -11045,13 +13270,51 @@ body.tf-client #abmNodeBar{display:none}
         </div>
         <div style="display:flex;gap:.9rem;align-items:center;flex-wrap:wrap;font-size:.8rem">
           <span class="hint">Assign</span>
-          <label style="flex-direction:row;align-items:center;gap:.35rem;color:var(--txt);font-weight:400"><input type="radio" name="fixmode" value="random" checked style="width:auto"> Random</label>
+          <label style="flex-direction:row;align-items:center;gap:.35rem;color:var(--txt);font-weight:400" title="Free IPs no other bot holds, the best measured route to 2b2t first (Route ping card below)"><input type="radio" name="fixmode" value="best" checked style="width:auto"> Best ping</label>
+          <label style="flex-direction:row;align-items:center;gap:.35rem;color:var(--txt);font-weight:400"><input type="radio" name="fixmode" value="random" style="width:auto"> Random</label>
           <label style="flex-direction:row;align-items:center;gap:.35rem;color:var(--txt);font-weight:400"><input type="radio" name="fixmode" value="roundrobin" style="width:auto"> Round-robin</label>
           <span class="hint" style="flex-basis:100%;margin:0">Re-import uses the Webshare token + auth below (saved token reused if the field is blank). Restarts the fixed bots so the new IP takes effect.</span>
         </div>
         <div class="mbar"><span class="msg" id="healthMsg" style="color:var(--dim);flex:1"></span>
           <button onclick="scanHealth(this)">Scan</button>
           <button class="go" onclick="autoFix(this)">Re-import &amp; fix (Webshare)</button></div>
+      </div>
+    </div>
+
+    <div class="modcard open" id="fixerCard" style="margin-bottom:.4rem">
+      <div class="mhd" onclick="document.getElementById('fixerCard').classList.toggle('open')">
+        <span class="caret">▶</span><span class="mtitle">Live proxy fixer</span>
+        <span class="hint" id="fixerBadge" style="margin-left:auto"></span>
+      </div>
+      <div class="mbody" style="gap:.6rem">
+        <div class="hint">Watches for dead proxy IPs on its own and swaps in a healthy one from the same Webshare plan type — or from any of your plans, with the one-pool option below (never one another bot already holds), then restarts the bot. Cheap by design: a free console check every few minutes, and one small Webshare list request about once an hour — or sooner, but never more than every 10 minutes, when a bot actually reports a proxy error.</div>
+        <label style="flex-direction:row;align-items:center;gap:.5rem;color:var(--txt);font-weight:600"><input type="checkbox" id="fixerOn" style="width:auto" onchange="fixerToggle(this)"> Fix dead proxies automatically</label>
+        <label style="flex-direction:row;align-items:center;gap:.5rem;color:var(--txt);font-weight:400" title="Off: a bot always gets an IP of its own plan type. On: every active Webshare plan is one pool and the best free IP wins, Datacenter or Static Residential — here and in every other place ABM hands out a proxy."><input type="checkbox" id="fixerMix" style="width:auto" onchange="fixerSet(this,'mix_plans')"> Use every Webshare plan as one pool (best IP wins, any plan type)</label>
+        <div id="fixerInfo" class="hint" style="line-height:1.55"></div>
+        <div id="fixerHist" style="display:flex;flex-direction:column;gap:.2rem;font-size:.76rem"></div>
+        <label style="flex-direction:row;align-items:center;gap:.5rem;color:var(--txt);font-weight:600;margin-top:.4rem"><input type="checkbox" id="prioOn" style="width:auto" onchange="prioToggle(this)"> 2b2t proxy policy: prio direct, everyone else on a proxy</label>
+        <div id="prioInfo" class="hint" style="line-height:1.55"></div>
+        <div class="mbar"><span class="msg" id="fixerMsg" style="color:var(--dim);flex:1"></span>
+          <button onclick="fixerRun(this,true)">Check now (dry run)</button>
+          <button class="go" onclick="fixerRun(this,false)">Check &amp; fix now</button></div>
+      </div>
+    </div>
+
+    <div class="modcard open" id="rankCard" style="margin-bottom:.4rem">
+      <div class="mhd" onclick="document.getElementById('rankCard').classList.toggle('open')">
+        <span class="caret">▶</span><span class="mtitle">Route ping to 2b2t</span>
+        <span class="hint" id="rankBadge" style="margin-left:auto"></span>
+      </div>
+      <div class="mbody" style="gap:.6rem">
+        <div class="hint">Measures every proxy's real route to 2b2t — a server-list ping sent through the proxy, so it sees the ping and whether it gets through at all — and your direct line the same way. Then: the fastest reliable free proxy is always handed out first. A bot's IP is only changed when the IP is the problem and the bot has nothing to lose: before a start if its proxy is failing, or (if allowed below) right after it got dropped through its proxy again, at most once per queue session. Never while it is in a queue or in game, and never just for a better ping. All proxies are checked every few hours, the ones in use every 15 minutes (about 13 KB each).</div>
+        <label style="flex-direction:row;align-items:center;gap:.5rem;color:var(--txt);font-weight:600"><input type="checkbox" id="rankOn" style="width:auto" onchange="rankToggle(this,'enabled')"> Rank proxies by route ping &amp; reliability</label>
+        <label style="flex-direction:row;align-items:center;gap:.5rem;color:var(--txt);font-weight:600"><input type="checkbox" id="rankMove" style="width:auto" onchange="rankToggle(this,'auto_move')"> <span>Give a running bot a new proxy when it keeps getting dropped or can't connect <span class="hint" id="rankMoveHint" style="font-weight:400"></span></span></label>
+        <div id="rankInfo" class="hint" style="line-height:1.55"></div>
+        <div id="rankBots" class="rgrid" style="font-size:.76rem"></div>
+        <div id="rankMoves" style="display:flex;flex-direction:column;gap:.2rem;font-size:.76rem"></div>
+        <div class="mbar"><span class="msg" id="rankMsg" style="color:var(--dim);flex:1"></span>
+          <button onclick="rankRun(this,'quick')" title="the proxies bots use now, the best free ones, and your direct line">Re-check bots now</button>
+          <button class="go" onclick="rankRun(this,'full')" title="every proxy on the account (about half a minute)">Re-check all proxies</button></div>
       </div>
     </div>
 
@@ -11066,6 +13329,7 @@ body.tf-client #abmNodeBar{display:none}
           <label style="flex-direction:row;align-items:center;gap:.35rem;color:var(--txt);font-weight:400"><input type="radio" name="bulkmode" value="roundrobin" checked style="width:auto"> Round-robin</label>
           <label style="flex-direction:row;align-items:center;gap:.35rem;color:var(--txt);font-weight:400"><input type="radio" name="bulkmode" value="random" style="width:auto"> Random</label>
           <label style="flex-direction:row;align-items:center;gap:.35rem;color:var(--txt);font-weight:400" title="Each bot gets a distinct IP no other bot holds — never doubles up"><input type="radio" name="bulkmode" value="random_unique" style="width:auto"> Random · unique IP</label>
+          <label style="flex-direction:row;align-items:center;gap:.35rem;color:var(--txt);font-weight:400" title="Distinct IPs no other bot holds, the best measured route to 2b2t first"><input type="radio" name="bulkmode" value="best" style="width:auto"> Best ping · unique IP</label>
           <label style="flex-direction:row;align-items:center;gap:.35rem;color:var(--txt);font-weight:400"><input type="radio" name="bulkmode" value="same" style="width:auto"> Same to all</label>
           <label style="flex-direction:row;align-items:center;gap:.35rem;color:var(--txt);font-weight:400;margin-left:auto"><input type="checkbox" id="bulkRestart" style="width:auto"> Restart after</label>
         </div>
@@ -11078,6 +13342,27 @@ body.tf-client #abmNodeBar{display:none}
           <button onclick="bulkSelectErrored(this)" title="select only bots with proxy errors">Errored</button>
           <button onclick="randomizeUnique(this)" title="Give every selected bot a fresh, unique IP from the pool">🎲 Randomize unique</button>
           <button class="go" onclick="applyBulkProxies(this)">Apply</button></div>
+      </div>
+    </div>
+
+    <div class="modcard" id="wsPlanCard" style="margin-bottom:.4rem">
+      <div class="mhd" onclick="document.getElementById('wsPlanCard').classList.toggle('open')">
+        <span class="caret">▶</span><span class="mtitle">Plan type</span>
+      </div>
+      <div class="mbody" style="gap:.6rem">
+        <div class="hint">Webshare accounts can hold more than one plan at once — commonly a large shared <b>Datacenter</b> pool plus a smaller <b>Static Residential</b> one. A bare proxy fetch silently returns the datacenter pool with no warning, and datacenter-range IPs are exactly what anti-bot systems on game servers flag. Pick which plan to pull from before importing.</div>
+        <div style="display:flex;gap:.9rem;align-items:center;flex-wrap:wrap;font-size:.8rem">
+          <label style="flex-direction:row;align-items:center;gap:.35rem;color:var(--txt);font-weight:400"><input type="radio" name="wsplantype" value="isp" checked style="width:auto" onchange="wsPlanTypeChanged()"> Static Residential</label>
+          <label style="flex-direction:row;align-items:center;gap:.35rem;color:var(--txt);font-weight:400"><input type="radio" name="wsplantype" value="default" style="width:auto" onchange="wsPlanTypeChanged()"> Datacenter</label>
+          <label style="flex-direction:row;align-items:center;gap:.35rem;color:var(--txt);font-weight:400"><input type="radio" name="wsplantype" value="custom" style="width:auto" onchange="wsPlanTypeChanged()"> Custom plan ID</label>
+        </div>
+        <div id="wsPlanCustomWrap" style="display:none">
+          <label style="color:var(--dim)">Plan ID
+            <input id="wsPlanCustomId" placeholder="e.g. 12220387" style="width:10rem;font-family:var(--mono);font-size:.76rem;background:#06090c;color:#cdd9e2;border:1px solid var(--line);border-radius:7px;padding:.4rem .5rem"></label>
+        </div>
+        <div class="mbar"><span class="msg" id="wsPlanMsg" style="color:var(--dim);flex:1"></span>
+          <button onclick="wsRefreshPlans(this)">Refresh plans</button></div>
+        <div id="wsPlanList" style="display:flex;flex-direction:column;gap:.3rem;font-size:.78rem"></div>
       </div>
     </div>
 
@@ -11095,7 +13380,8 @@ body.tf-client #abmNodeBar{display:none}
           <span class="hint" style="flex-basis:100%;margin:0">IP mode writes host:port only — whitelist this VPS's IP in your Webshare dashboard first.</span>
         </div>
         <div style="display:flex;gap:.9rem;align-items:center;flex-wrap:wrap;font-size:.8rem">
-          <label style="flex-direction:row;align-items:center;gap:.35rem;color:var(--txt);font-weight:400"><input type="radio" name="wsmode" value="roundrobin" checked style="width:auto"> Round-robin</label>
+          <label style="flex-direction:row;align-items:center;gap:.35rem;color:var(--txt);font-weight:400" title="Free IPs no other bot holds, the best measured route to 2b2t first"><input type="radio" name="wsmode" value="best" checked style="width:auto"> Best ping</label>
+          <label style="flex-direction:row;align-items:center;gap:.35rem;color:var(--txt);font-weight:400"><input type="radio" name="wsmode" value="roundrobin" style="width:auto"> Round-robin</label>
           <label style="flex-direction:row;align-items:center;gap:.35rem;color:var(--txt);font-weight:400"><input type="radio" name="wsmode" value="random" style="width:auto"> Random</label>
           <label style="flex-direction:row;align-items:center;gap:.35rem;color:var(--txt);font-weight:400"><input type="radio" name="wsmode" value="same" style="width:auto"> Same to all</label>
           <label style="flex-direction:row;align-items:center;gap:.35rem;color:var(--txt);font-weight:400"><input type="checkbox" id="wsValid" checked style="width:auto"> Valid only</label>
@@ -11271,6 +13557,8 @@ body.tf-client #abmNodeBar{display:none}
       .vw-modules{max-height:214px;overflow-y:auto;display:grid;grid-template-columns:1fr 1fr;gap:0 1rem}
       @media(max-width:760px){.vw-modules{grid-template-columns:1fr}}
       .vw-mod{display:flex;align-items:center;justify-content:space-between;gap:.5rem;padding:.27rem .1rem;font-size:.72rem;border-bottom:1px solid #ffffff0a}
+      .modal label.vw-mod,label.vw-mod{display:flex;flex-direction:row;align-items:center;justify-content:space-between;gap:.5rem;margin:0;padding:.27rem .1rem;font-size:.72rem;font-weight:600;color:var(--txt)}
+      .vw-sw.na{opacity:.35;cursor:not-allowed}
       .vw-sw{width:32px;height:18px;border-radius:999px;background:#3a3f46;position:relative;cursor:pointer;flex:0 0 auto;transition:background .15s}
       .vw-sw.on{background:var(--acc)}
       .vw-sw i{position:absolute;top:2px;left:2px;width:14px;height:14px;border-radius:50%;background:#fff;transition:left .15s}
@@ -12473,10 +14761,20 @@ async function api(path,method='GET',body){
   return r.json();
 }
 function badge(s){return `<span class="badge ${s}">${s}</span>`;}
+// measured route ping to 2b2t: median of the recent checks (Proxies → Route ping to 2b2t)
+function rpClass(ms,state){ if(state==='failing') return 'r-bad'; if(ms==null) return ''; return ms<70?'r-good':(ms<120?'r-ok':'r-bad'); }
+function routeTag(r){
+  if(!r) return '';
+  if(r.state==='failing') return `<span class="rping r-bad" title="this bot's route to 2b2t failed its recent checks">⚠ route failing</span>`;
+  if(r.ms==null) return '';
+  const tip=`ping to 2b2t ${r.via==='direct'?'on the direct line':'through its proxy'} (median of recent checks`+(r.jitter?`, ±${Math.round(r.jitter)} ms`:'')+')'+(r.state==='flaky'?' — failed a recent check':'');
+  return `<span class="rping ${rpClass(r.ms,r.state)}" title="${esc(tip)}">${r.state==='flaky'?'⚠ ':''}${Math.round(r.ms)} ms${r.via==='direct'?' · direct':''}</span>`;
+}
 function connLabel(c){
   if(!c) return 'Offline';
   if(c.state==='in-queue') return 'In queue'+(c.queue!=null?(' · #'+c.queue):'');
-  return ({offline:'Offline',online:'Online',updating:'Updating…',restarting:'Restarting…'})[c.state]||c.state;
+  const label=({offline:'Offline',online:'Online',updating:'Updating…',restarting:'Restarting…',reconnecting:'Reconnecting…'})[c.state]||c.state;
+  return label+(c.detail?(' · '+c.detail):'');
 }
 async function toggleAuto(name,enabled){
   await api(`/api/instances/${encodeURIComponent(name)}/autostart`,'POST',{enabled});
@@ -12491,11 +14789,21 @@ function gauge(label,pct,valstr,t){
   pct=Math.max(0,Math.min(100,Math.round(pct||0)));
   return `<div class="gauge ${lvl(pct,t)}"><div class="k"><span>${label}</span><span>${pct}%</span></div><div class="v">${valstr}</div><div class="b"><i style="width:${pct}%"></i></div></div>`;
 }
+function hostCpu(h){
+  // -> {pct, txt}: real utilisation when the host reports it (Windows), else load average / cores (Linux)
+  const cores=(h&&h.cpus)||1;
+  if(h&&h.cpu_pct!=null){
+    const phys=h.cpus_physical?(' ('+h.cpus_physical+' physical)'):'';
+    return {pct:Math.min(100,Math.round(h.cpu_pct)), label:'CPU', txt:h.cpu_pct.toFixed(0)+'% of '+cores+' threads'+phys};
+  }
+  const l0=(h&&h.load)?h.load[0]:0;
+  return {pct:Math.min(100,Math.round(100*l0/cores)), label:'CPU load', txt:((h&&h.load)?h.load[0].toFixed(2):'?')+' / '+cores+' cores'};
+}
 function renderHost(){
   const el=$('hostStrip'); if(!el||!HOST)return;
-  const t=thr(), cores=HOST.cpus||1, load0=HOST.load?HOST.load[0]:0;
+  const t=thr(), hc=hostCpu(HOST);
   el.innerHTML=
-    gauge('CPU load',100*load0/cores,(HOST.load?HOST.load[0].toFixed(2):'?')+' / '+cores+' cores',t.cpu_pct)+
+    gauge(hc.label,hc.pct,hc.txt,t.cpu_pct)+
     gauge('Memory',HOST.mem_total?100*HOST.mem_used/HOST.mem_total:0,fmtGB(HOST.mem_used)+' / '+fmtGB(HOST.mem_total),t.mem_pct)+
     gauge('Disk',HOST.disk_total?100*HOST.disk_used/HOST.disk_total:0,fmtGB(HOST.disk_used)+' / '+fmtGB(HOST.disk_total),t.disk_pct);
 }
@@ -12821,7 +15129,14 @@ async function saveMyNotifications(){
   renderMyNotificationsView();
 }
 
+// One poll at a time: if a slow reply overlapped a newer one it could land last and repaint old states.
+let REFRESH_BUSY=false;
 async function refresh(){
+  if(REFRESH_BUSY) return;
+  REFRESH_BUSY=true;
+  try{ await refreshNow(); } finally { REFRESH_BUSY=false; }
+}
+async function refreshNow(){
   loadHost();
   let d;
   try{ d=await api('/api/instances'); }
@@ -12838,14 +15153,15 @@ async function refresh(){
   g.innerHTML=list.map(i=>`
     <div class="card ${i.status}">
       <div class="top">
-        <div class="name">${esc(i.name)}</div>
+        <div style="min-width:0"><div class="name">${esc(i.name)}</div>
+          ${i.mc_user?`<div class="mcuser" title="Minecraft account this bot plays as">⛏ ${esc(i.mc_user)}</div>`:(i.proxy?'<div class="mcuser none" title="This bot has not signed in to a Minecraft account yet">⛏ no account signed in</div>':'')}</div>
         <div style="display:flex;align-items:center;gap:.4rem">
           <span class="star cap-config ${i.autostart?'on':''}" title="${i.autostart?'Autostart on — launches on boot':'Autostart off'}" onclick="toggleAuto('${jsq(i.name)}',${!i.autostart})">${i.autostart?'★':'☆'}</span>
           ${badge(i.status)}
         </div>
       </div>
       ${i.proxy?`<div class="ptag ${i.proxy.fork==='AquariusProxy'?'aqua':(i.proxy.fork==='ZenithProxy'?'zenith':'')}" title="${esc(i.proxy.version_full||i.proxy.fork)}"><span class="pdot"></span>${esc(i.proxy.fork)}${i.proxy.version?(' v'+esc(i.proxy.version)):''}${i.proxy.platform?(' '+esc(i.proxy.platform)):''}</div>`:''}
-      <div class="cstate s-${i.conn?i.conn.state:'offline'}">${connLabel(i.conn)}</div>
+      <div class="cstate s-${i.conn?i.conn.state:'offline'}">${connLabel(i.conn)}${routeTag(i.route)}</div>
       ${i.status==='running'&&i.stats?statBars(i.stats,i.limits):''}
       <div class="row">
         <button class="go cap-operate" onclick="act('${jsq(i.name)}','start',this)"><i class="ic">▶</i><span class="lbl">Start</span></button>
@@ -13404,11 +15720,25 @@ function vwMiniClick(e){
   const wx=Math.round(vwRender.x+(px-W/2)/z), wz=Math.round(vwRender.z+(py-cv.height/2)/z);
   if($('vwFlX')) $('vwFlX').value=wx; if($('vwFlZ')) $('vwFlZ').value=wz;
 }
+// a module's name in the state feed isn't always its command: these switch with a differently named command
+const VW_MOD_CMD={CoordObfuscation:'coordObf',HandKeeperModule:'handKeeper',LitematicaBuilder:'litematica',VillagerTrader:'trader'};
+function vwModCmd(name){
+  const c=VW_MOD_CMD[name]||name.toLowerCase();
+  if(!vwCmdData) return c;                                   // command list not loaded yet: let it try
+  const lc=c.toLowerCase();
+  const hit=vwCmdData.find(x=>String(x.name).toLowerCase()===lc||(x.aliases||[]).some(a=>String(a).toLowerCase()===lc));
+  if(!hit) return null;
+  const u=Array.isArray(hit.usage)?hit.usage.join(' '):String(hit.usage||'');
+  return /\bon\/off\b/i.test(u)?c:null;                      // only commands that actually take on/off
+}
 function vwRenderModules(){
   const mods=(vwModData&&vwModData.modules)||[];
   const f=(($('vwModFilter')||{}).value||'').toLowerCase();
-  $('vwModules').innerHTML=mods.filter(m=>m.name.toLowerCase().includes(f)).map(m=>
-    '<label class="vw-mod"><span>'+esc(m.name)+'</span><span class="vw-sw'+(m.enabled?' on':'')+'" onclick="vwModToggle(\''+jsq(m.name)+'\','+(!m.enabled)+')"><i></i></span></label>').join('')
+  $('vwModules').innerHTML=mods.filter(m=>m.name.toLowerCase().includes(f)).map(m=>{
+    const c=vwModCmd(m.name);
+    return '<label class="vw-mod"><span>'+esc(m.name)+'</span><span class="vw-sw'+(m.enabled?' on':'')+(c?'':' na')+'"'
+      +(c?' onclick="vwModToggle(\''+jsq(m.name)+'\','+(!m.enabled)+')" title="'+esc(c)+' '+(m.enabled?'off':'on')+'"'
+         :' title="No on/off command for this module (internal, or set up another way). Use the command box."')+'><i></i></span></label>';}).join('')
     || '<div style="color:var(--dim);font-size:.7rem;padding:.3rem">no modules</div>';
 }
 function vwRenderPalette(){
@@ -13428,7 +15758,18 @@ function vwRunCommand(cmd,quiet){
      setTimeout(vwTickInv,500);
    }).catch(e=>{ if(!quiet&&$('vwCmdResult')) $('vwCmdResult').textContent='error: '+e; });
 }
-function vwModToggle(name,on){ vwRunCommand(name.toLowerCase()+' '+(on?'on':'off'),true); setTimeout(vwTickMod,700); setTimeout(vwTickMod,1700); }
+function vwModToggle(name,on){
+  const c=vwModCmd(name); if(!c||!VW) return;
+  const cmd=c+' '+(on?'on':'off');
+  fetch('/api/instances/'+encodeURIComponent(VW)+'/control/command',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({command:cmd})})
+   .then(r=>r.json().catch(()=>({error:'HTTP '+r.status}))).then(d=>{
+     const lines=(d&&d.lines)||[];
+     const bad=(d&&d.error)||(d&&d.title&&/invalid|unknown|error/i.test(d.title))||(lines[0]&&/^(invalid|unknown command)/i.test(lines[0]));
+     if(bad&&$('vwCmdResult')) $('vwCmdResult').innerHTML='<div class="vw-rcmd">› '+esc(cmd)+'</div><div style="color:var(--crash)">✗ '
+       +esc((d&&d.error)||(d&&d.title)||lines[0]||'failed')+(d&&d.error==='forbidden'?' (your role may not switch this module)':'')+'</div>';
+   }).catch(e=>{ if($('vwCmdResult')) $('vwCmdResult').textContent='✗ '+cmd+': '+e; });
+  setTimeout(vwTickMod,700); setTimeout(vwTickMod,1700);
+}
 async function vwTickInv(){
   if(!VW||vwTab!=='control') return;
   try{ const d=await(await fetch('/api/instances/'+encodeURIComponent(VW)+'/viewer/inventory')).json();
@@ -13444,7 +15785,7 @@ function vwCtlBanner(on){ const b=$('vwCtlBanner'); if(b) b.innerHTML = on ? '' 
 async function vwLoadCommands(){
   if(vwCmdLoaded||!VW) return;
   try{ const d=await(await fetch('/api/instances/'+encodeURIComponent(VW)+'/control/commands')).json();
-    if(Array.isArray(d)){ vwCmdData=d; vwCmdLoaded=true; vwRenderPalette(); } }catch(e){}
+    if(Array.isArray(d)){ vwCmdData=d; vwCmdLoaded=true; vwRenderPalette(); vwRenderModules(); } }catch(e){}
 }
 function vwControlStart(){
   const q=$('vwQuick'); if(q&&!q.dataset.init){ q.dataset.init='1';
@@ -14131,8 +16472,7 @@ function updateSidebarLive(){
   const run=list.filter(i=>i.status==='running').length;
   const v=$('sbVitals');
   if(v&&typeof HOST!=='undefined'&&HOST){
-    const t=thr(), cores=HOST.cpus||1, load0=HOST.load?HOST.load[0]:0;
-    const cpu=Math.min(100,Math.round(100*load0/cores));
+    const t=thr(), cpu=hostCpu(HOST).pct;
     const mem=HOST.mem_total?Math.round(100*HOST.mem_used/HOST.mem_total):0;
     const disk=HOST.disk_total?Math.round(100*HOST.disk_used/HOST.disk_total):0;
     const row=(k,p,lim)=>`<div class="svit ${p>=lim?'warn':''}"><div class="k"><span>${k}</span><span>${p}%</span></div><div class="b"><i style="width:${p}%"></i></div></div>`;
@@ -14185,15 +16525,14 @@ async function loadFleetView(){
   const g=(k,val,p)=>`<div class="gauge ${p>=85?'warn':''}"><div class="k"><span>${k}</span><span>${p}%</span></div><div class="v">${val}</div><div class="b"><i style="width:${p}%"></i></div></div>`;
   const cards=rows.map(r=>{
     const host=r.host||{};
-    const cores=host.cpus||1, load0=host.load?host.load[0]:0;
-    const cpu=Math.min(100,Math.round(100*load0/cores));
+    const hcpu=hostCpu(host), cpu=hcpu.pct;
     const mem=host.mem_total?Math.round(100*host.mem_used/host.mem_total):0;
     const off=!r.reachable;
     const name=(r.controller?'★ ':'')+esc(r.label||r.name);
     const sub=r.controller?'controller':esc((r.ssh_user||'')+'@'+(r.ssh_host||''));
     const stat=off?('<span style="color:var(--crash)">⚠ offline'+(r.error?(' — '+esc(r.error)):'')+'</span>')
       :`${r.running||0}/${r.bots||0} bots running`;
-    const gauges=(!off&&host.mem_total)?(g('CPU',(host.load?host.load[0].toFixed(2):'?')+' load',cpu)+'<div style="height:.5rem"></div>'+g('MEM',mem+'% used',mem)):'';
+    const gauges=(!off&&host.mem_total)?(g('CPU',(host.cpu_pct!=null?host.cpu_pct.toFixed(0)+'% of '+(host.cpus||'?')+' threads':(host.load?host.load[0].toFixed(2):'?')+' load'),cpu)+'<div style="height:.5rem"></div>'+g('MEM',mem+'% used',mem)):'';
     const actions=r.controller?'<button class="go" onclick="showView(\'dashboard\')">Open dashboard</button>':
       (off?`<button class="go" onclick="reconnectBox('${jsq(r.name)}',this)">↻ Reconnect</button> <button onclick="openBoxes()">Manage</button>`
           :`<button class="go" onclick="openNode('${jsq(r.name)}')">Open</button> <button onclick="openBoxes()">Manage</button>`);
@@ -14763,7 +17102,7 @@ function dlMulti(os){
   $('connMsg').style.color='var(--dim)'; $('connMsg').textContent='downloading all-boxes launcher…';
   window.location=`/api/connection/multiscript?os=${os}&ip=${ip}&port=${CONN.port||8765}&user=${encodeURIComponent(CONN.user||'')}`;
 }
-function openProxies(){ $('proxScrim').classList.add('open'); loadProxies(); loadWebshareHint(); }
+function openProxies(){ $('proxScrim').classList.add('open'); loadProxies(); loadWebshareHint(); wsRefreshPlans(); }
 function closeProxies(e){ if(e&&e.target!==$('proxScrim'))return; $('proxScrim').classList.remove('open'); }
 async function loadProxies(){
   $('proxMsg').textContent='';
@@ -14772,6 +17111,129 @@ async function loadProxies(){
   if(d.pool && $('bulkList') && !$('bulkList').value.trim()) $('bulkList').value=d.pool;   // prefill the remembered pool
   renderProxyList();
   renderBulkTargets();
+  loadFixer();
+  loadRank();
+}
+// --- live proxy fixer ---
+function _ago(t){ if(!t) return 'never'; const s=Math.max(0,Math.floor(Date.now()/1000-t)); return s<90?'just now':s<5400?Math.round(s/60)+' min ago':Math.round(s/3600)+' h ago'; }
+function renderFixer(d){
+  if(!$('fixerOn')) return;
+  $('fixerOn').checked=!!d.enabled;
+  if($('fixerMix')) $('fixerMix').checked=!!d.mix_plans;
+  $('fixerBadge').textContent=d.enabled?(d.running_now?'● checking…':'● on'):'off';
+  $('fixerBadge').style.color=d.enabled?'var(--acc)':'var(--dim)';
+  const l=d.last||{};
+  let info=`${d.mix_plans?('Plans: every active plan as one pool'+(d.plan_id?' (main #'+d.plan_id+')':'')):('Plan: '+(d.plan_id?('#'+d.plan_id+(d.plan_pinned?' (pinned)':' (auto-picked)')):'auto — chosen on the first check'))} · full check every ${d.sweep_min} min · console watch every ${d.scan_min} min · ${d.restart?'restarts a bot after fixing it':'does NOT restart bots'}`;
+  if(d.enabled&&d.next_sweep_in_s!=null) info+=`<br>Next scheduled check in ~${Math.max(1,Math.round(d.next_sweep_in_s/60))} min`;
+  if(l.t) info+=`<br>Last check ${_ago(l.t)} (${esc(l.reason||'')}): ${l.listed} proxies listed, ${l.valid} valid, ${(l.dead||[]).length} dead, ${l.fixed_count||0} fixed · ${l.api_calls} API call${l.api_calls===1?'':'s'}`;
+  if((l.creds_pending||[]).length) info+=`<br><span class="hint">Waiting, so no bot loses its place (it's still connected, or still working): ${l.creds_pending.map(p=>esc(p.name)+(p.kind==='credentials'?' (login update)':' (new proxy, once it disconnects)')).join(', ')}</span>`;
+  if((l.problems||[]).length) info+=`<br><span style="color:var(--warn)">Skipped (unreadable): ${l.problems.map(p=>esc(p.name)).join(', ')}</span>`;
+  if(d.last_error) info+=`<br><span style="color:var(--crash)">Last error: ${esc(d.last_error)}</span>`;
+  if((d.planned||[]).length) info+=`<br>Planned proxies (put on when it costs the bot nothing): ${d.planned.map(p=>'<b>'+esc(p.name)+'</b> → '+esc(p.proxy)+(p.label?' ('+esc(p.label)+')':'')+' <span class="hint">· '+esc(p.why||'')+'</span>').join(', ')}`;
+  info+=(d.planned_history||[]).map(e=>`<br><span class="hint">${_ago(e.t)} planned proxy ${e.error?'✗ '+esc(e.name)+': '+esc(e.error):'on: <b>'+esc(e.name)+'</b> '+esc(e.old||'')+' → '+esc(e.proxy||'')+(e.label?' ('+esc(e.label)+')':'')+(e.restarted?' · restarted':'')}</span>`).join('');
+  if(d.planned_error) info+=`<br><span style="color:var(--crash)">Planned proxies: ${esc(d.planned_error)}</span>`;
+  $('fixerInfo').innerHTML=info;
+  renderPrio(d.prio);
+  $('fixerHist').innerHTML=(d.history||[]).slice(0,6).flatMap(h=>(h.fixed||[]).map(f=>`<div><span class="hint">${_ago(h.t)}</span> <b>${esc(f.name)}</b> <span class="hint">${f.kind==='credentials'&&f.new?('🔑 login updated on '+esc(f.new)):(esc(f.old||'')+' → '+esc(f.new||f.error||''))}${f.restarted?' · restarted':''}</span></div>`)).join('')||'<span class="hint">No proxies fixed yet.</span>';
+}
+function renderPrio(p){
+  if(!$('prioOn')||!p) return;
+  $('prioOn').checked=!!p.enabled;
+  const m=Object.keys(p.managed||{});
+  let h=p.enabled?'Every 2b2t bot: priority queue = direct (lower ping), otherwise through a proxy (a free Webshare one if it has none, or if its old one is no longer on the account). Checked every minute and before every start; a bot that is connected is switched only once it disconnects, so it never loses its place.':'Off — bots keep whatever proxy setting they have.';
+  if(m.length) h+=`<br>Direct now (proxy kept reserved): ${m.map(esc).join(', ')}`;
+  if((p.wait||[]).length) h+=`<br>Waiting: ${p.wait.map(w=>esc(w.name)+' ('+esc(w.why)+')').join(', ')}`;
+  if((p.pending||[]).length) h+=`<br><span style="color:var(--warn)">Connected now, so it keeps its place — switched at its next disconnect or start: ${p.pending.map(w=>esc(w.name)+(w.to==='direct'?' (→ direct)':' (→ proxy)')).join(', ')}</span>`;
+  if((p.problems||[]).length) h+=`<br><span style="color:var(--crash)">Problems: ${p.problems.map(w=>esc(w.name)+': '+esc(w.error)).join(' · ')}</span>`;
+  if(p.last_error) h+=`<br><span style="color:var(--crash)">Last error: ${esc(p.last_error)}</span>`;
+  h+=(p.history||[]).slice(0,5).map(e=>`<br>${_ago(e.t)} <b>${esc(e.name)}</b> → ${e.to==='direct'?'direct ⭐':'proxy '+esc(e.proxy||'')}${e.why?' <span class="hint">('+esc(e.why)+')</span>':''}${e.restarted?' · restarted':''}${e.error?' <span style="color:var(--crash)">✗ '+esc(e.error)+'</span>':''}`).join('');
+  $('prioInfo').innerHTML=h;
+}
+async function prioToggle(cb){
+  const d=await api('/api/proxyfix','POST',{action:'prio_configure',enabled:cb.checked});
+  if(d.error){ cb.checked=!cb.checked; $('fixerMsg').style.color='var(--crash)'; $('fixerMsg').textContent='✗ '+d.error; return; }
+  renderFixer(d);
+}
+async function loadFixer(){ try{ const d=await api('/api/proxyfix','POST',{action:'status'}); if(!d.error) renderFixer(d); else if($('fixerInfo')) $('fixerInfo').textContent=d.error; }catch(e){} }
+async function fixerSet(cb,key){
+  $('fixerMsg').style.color='var(--dim)'; $('fixerMsg').textContent='saving…';
+  const d=await api('/api/proxyfix','POST',{action:'configure',[key]:cb.checked});
+  if(d.error){ cb.checked=!cb.checked; $('fixerMsg').style.color='var(--crash)'; $('fixerMsg').textContent='✗ '+d.error; return; }
+  $('fixerMsg').textContent='✓ saved'; renderFixer(d);
+}
+async function fixerToggle(cb){
+  $('fixerMsg').style.color='var(--dim)'; $('fixerMsg').textContent=cb.checked?'turning on — first check starts now…':'turning off…';
+  const d=await api('/api/proxyfix','POST',{action:'configure',enabled:cb.checked});
+  if(d.error){ cb.checked=!cb.checked; $('fixerMsg').style.color='var(--crash)'; $('fixerMsg').textContent='✗ '+d.error; return; }
+  $('fixerMsg').textContent=cb.checked?'✓ on':'✓ off'; renderFixer(d);
+}
+async function fixerRun(btn,dry){
+  btn.disabled=true; $('fixerMsg').style.color='var(--dim)'; $('fixerMsg').textContent=dry?'checking (nothing will be changed)…':'checking + fixing…';
+  const d=await api('/api/proxyfix','POST',{action:dry?'dryrun':'run'});
+  btn.disabled=false;
+  if(d.error){ $('fixerMsg').style.color='var(--crash)'; $('fixerMsg').textContent='✗ '+d.error; return; }
+  const r=d.result||{}, dead=(r.dead||[]).length, fx=(r.fixed||[]).filter(f=>f.new&&f.kind!=='credentials').length,
+        cr=(r.fixed||[]).filter(f=>f.new&&f.kind==='credentials').length, crp=(r.creds_pending||[]).length;
+  const logins=cr?(dry?' · would update '+cr+' login'+(cr===1?'':'s'):' · '+cr+' login'+(cr===1?'':'s')+' updated'):'';
+  const waits=crp?(' · '+crp+' change'+(crp===1?'':'s')+' waiting so no bot loses its place'):'';
+  $('fixerMsg').style.color=(dead||cr)?'var(--warn)':'var(--dim)';
+  $('fixerMsg').textContent=(!dead?('✓ all '+r.checked+' proxy bots checked, none dead'):(dry?('⚠ '+dead+' dead — would replace '+fx):('✓ '+dead+' dead, '+fx+' replaced'+((r.no_pool||[]).length?(' · '+r.no_pool.length+' had no free proxy'):''))))+logins+waits;
+  renderFixer(d); if(!dry&&(fx||cr)){ loadProxies(); refresh(); }
+}
+// --- route ping to 2b2t (route_rank) ---
+let RANK_POLL=null;
+function _ms(v){ return v==null?'—':Math.round(v)+' ms'; }
+async function loadRank(){ try{ const d=await api('/api/proxyrank','POST',{action:'status'}); if(!d.error) renderRank(d); else if($('rankInfo')) $('rankInfo').textContent=d.error; }catch(e){} }
+function renderRank(d){
+  if(!$('rankOn')) return;
+  const s=d.settings||{}, p=d.pool||{}, dr=d.direct||{}, lr=d.last_round||{};
+  $('rankOn').checked=!!d.enabled;
+  $('rankMove').checked=!!d.auto_move; $('rankMove').disabled=!d.enabled;
+  $('rankMoveHint').textContent=`(dropped ${s.drop_count||2}× through the same proxy within ${Math.round((s.drop_window_min||180)/60)} h: a new one right after the drop, at most once per ${s.drop_cooldown_min||60} min · or its route keeps failing while it can't connect · never while a player is on it${s.speed_swaps?` · also moves a bot whose route stays ${s.bad_ms||150} ms+ while a free one does under half`:''})`;
+  $('rankBadge').textContent=d.enabled?(d.running_now?('● measuring…'):'● on'):'off';
+  $('rankBadge').style.color=d.enabled?'var(--acc)':'var(--dim)';
+  let info='';
+  if(!d.enabled) info='Off — proxies are handed out at random, as before.';
+  else {
+    info=`Your direct line: <b>${_ms(dr.ms)}</b>${dr.jitter?(' ±'+Math.round(dr.jitter)):''}${dr.state==='failing'?' <span style="color:var(--crash)">(failing)</span>':''}`;
+    if(p.median_ms!=null) info+=` · proxies: best ${_ms(p.best_ms)}, typical ${_ms(p.median_ms)}, slowest 10% ${_ms(p.p90_ms)}+`;
+    const bf=p.best_free||{}, bfs=Object.keys(bf).map(k=>(k==='isp'?'Static Residential ':'Datacenter ')+_ms(bf[k]));
+    if(bfs.length) info+=`<br>Best free proxy right now: ${bfs.join(' · ')}`;
+    const c=p.states||{};
+    info+=`<br>${p.tracked||0} proxies tracked: ${c.good||0} good`+(c.new?`, ${c.new} still being measured`:'')+(c.unknown?`, ${c.unknown} not measured yet`:'')
+      +(c.flaky?`, ${c.flaky} failed a recent check`:'')+(c.failing?`, <span style="color:var(--crash)">${c.failing} failing</span>`:'');
+    info+=`<br>Last full check ${_ago(d.last_full)} · last bot check ${_ago(d.last_quick)}`
+      +(lr.t?` (${lr.probes} probes, ${lr.failed} failed, ${lr.secs} s${lr.discarded?' — thrown away: this host or 2b2t was down':''})`:'')
+      +(d.next_quick_in_s!=null&&!d.running_now?` · next in ~${Math.max(1,Math.round(d.next_quick_in_s/60))} min`:'');
+  }
+  if(d.last_error) info+=`<br><span style="color:var(--warn)">${esc(d.last_error)}</span>`;
+  $('rankInfo').innerHTML=info;
+  const bots=d.bots||[];
+  $('rankBots').innerHTML=(d.enabled&&bots.length)?(`<span class="h">2b2t bot</span><span class="h">route</span><span class="h ms">ping</span><span class="h"></span>`+bots.map(b=>{
+      const route=b.via==='direct'?'direct':(b.plan==='Static Residential'?'proxy · res.':'proxy');
+      const ms=b.state==='failing'?'<span style="color:var(--crash)">failing</span>':(b.ms==null?'—':`<span class="rping ${rpClass(b.ms,b.state)}" style="margin:0">${b.state==='flaky'?'⚠ ':''}${Math.round(b.ms)}</span>`);
+      return `<span>${esc(b.name)}${b.running?'':' <span class="hint">· stopped</span>'}</span><span class="hint">${route}</span><span class="ms">${ms}</span><span class="hint">${esc(b.note||'')}${(b.last_error&&b.state!=='good')?' · last error: '+esc(b.last_error):''}</span>`;
+    }).join('')):'';
+  $('rankMoves').innerHTML=(d.moves||[]).slice(0,6).map(m=>`<div><span class="hint">${_ago(m.t)}</span> <b>${esc(m.name)}</b> <span class="hint">${esc(m.old||'')} (${_ms(m.old_ms)}) → ${esc(m.new||'')} (${_ms(m.new_ms)}) · ${m.at==='start'?'before its start':(m.at==='drop'?'right after a drop':'while running')}${m.restarted?' · restarted':''} · ${esc(m.why||'')}${m.error?' <span style="color:var(--crash)">✗ '+esc(m.error)+'</span>':''}</span></div>`).join('');
+  if(d.running_now&&!RANK_POLL) RANK_POLL=setTimeout(()=>{ RANK_POLL=null; if($('proxScrim').classList.contains('open')) loadRank(); },3000);
+}
+async function rankToggle(cb,key){
+  $('rankMsg').style.color='var(--dim)';
+  $('rankMsg').textContent=key==='enabled'?(cb.checked?'turning on — the first full check starts within a minute…':'turning off…'):'saving…';
+  const body={action:'configure'}; body[key]=cb.checked;
+  const d=await api('/api/proxyrank','POST',body);
+  if(d.error){ cb.checked=!cb.checked; $('rankMsg').style.color='var(--crash)'; $('rankMsg').textContent='✗ '+d.error; return; }
+  $('rankMsg').textContent='✓ saved'; renderRank(d);
+  if(key==='enabled'&&cb.checked) setTimeout(loadRank,35000);
+}
+async function rankRun(btn,kind){
+  btn.disabled=true; $('rankMsg').style.color='var(--dim)';
+  $('rankMsg').textContent=kind==='full'?'checking every proxy (about half a minute)…':'checking…';
+  const d=await api('/api/proxyrank','POST',{action:'run',kind});
+  btn.disabled=false;
+  if(d.error){ $('rankMsg').style.color='var(--crash)'; $('rankMsg').textContent='✗ '+d.error; return; }
+  $('rankMsg').textContent=d.started?'✓ started — the numbers update here when it finishes':'a check is already running';
+  renderRank(d); setTimeout(loadRank,3000);
 }
 function renderProxyList(){
   const rows=PROXROWS, box=$('proxList');
@@ -14839,10 +17301,63 @@ function updateBulkCount(){
   const t='('+BULKSEL.size+' selected)';
   $('bulkCount').textContent=t; if($('wsCount'))$('wsCount').textContent=t;
 }
+let WSPLANS=[];
+function wsPlanTypeChanged(){
+  const v=document.querySelector('input[name=wsplantype]:checked').value;
+  $('wsPlanCustomWrap').style.display = v==='custom' ? '' : 'none';
+  wsRenderPlanList();
+}
+function wsSelectedPlanSubtype(){
+  return document.querySelector('input[name=wsplantype]:checked').value;
+}
+/** The active plan of a subtype, preferring the largest when more than one qualifies
+    (mirrors the proven pick logic: active status first, then proxy count as the tie-break). */
+function wsBestPlan(subtype){
+  const active=WSPLANS.filter(p=>p.subtype===subtype && p.status==='active');
+  if(!active.length) return null;
+  return active.reduce((a,b)=> (b.count||0)>(a.count||0) ? b : a);
+}
+/** Resolve the plan_id to send with Count/Import, from the Plan type card's current selection. */
+function wsResolvePlanId(){
+  const v=wsSelectedPlanSubtype();
+  if(v==='custom') return $('wsPlanCustomId').value.trim()||null;
+  const hit=wsBestPlan(v);
+  return hit ? String(hit.id) : null;
+}
+function wsRenderPlanList(){
+  const v=wsSelectedPlanSubtype();
+  if(!WSPLANS.length){ $('wsPlanList').innerHTML=''; return; }
+  const best = v!=='custom' ? wsBestPlan(v) : null;
+  $('wsPlanList').innerHTML = WSPLANS.map(p=>{
+    const match = best && p.id===best.id;
+    return `<div style="padding:.3rem .5rem;border-radius:6px;border:1px solid var(--line);${match?'background:rgba(90,200,120,.08);border-color:var(--ok,#5ac878)':''}">`
+      + `${match?'✓ ':''}<b>${p.label}</b> <span class="hint">(${p.subtype})</span> — id ${p.id} — ${p.count} proxies — ${p.status}`
+      + `</div>`;
+  }).join('');
+}
+async function wsRefreshPlans(btn){
+  const token=$('wsToken').value.trim();
+  if(btn){ btn.disabled=true; }
+  $('wsPlanMsg').style.color='var(--dim)'; $('wsPlanMsg').textContent='loading plans…';
+  const d=await api('/api/proxies/webshare/plans','POST',{token});
+  if(btn){ btn.disabled=false; }
+  if(d.error){ $('wsPlanMsg').style.color='var(--crash)'; $('wsPlanMsg').textContent='✗ '+d.error; return; }
+  WSPLANS=d.plans||[];
+  $('wsPlanMsg').style.color='var(--dim)';
+  $('wsPlanMsg').textContent = WSPLANS.length ? `✓ ${WSPLANS.length} plan(s) found` : 'no plans found';
+  wsRenderPlanList();
+}
+const WS_PLAN_TYPE_LABELS={isp:'Static Residential', default:'Datacenter'};
 async function webshareCount(btn){
   const token=$('wsToken').value.trim();
+  const plan_id=wsResolvePlanId();
+  if(wsSelectedPlanSubtype()!=='custom' && !plan_id){
+    $('wsMsg').style.color='var(--crash)';
+    $('wsMsg').textContent='✗ no '+(WS_PLAN_TYPE_LABELS[wsSelectedPlanSubtype()]||wsSelectedPlanSubtype())+' plan found — click "Refresh plans" above';
+    return;
+  }
   $('wsMsg').style.color='var(--dim)'; $('wsMsg').textContent='checking…'; btn.disabled=true;
-  const d=await api('/api/proxies/webshare','POST',{token,count_only:true,
+  const d=await api('/api/proxies/webshare','POST',{token,count_only:true, plan_id,
     valid_only:$('wsValid').checked, countries:$('wsCountries').value.trim()});
   btn.disabled=false;
   if(d.error){ $('wsMsg').style.color='var(--crash)'; $('wsMsg').textContent='✗ '+d.error; return; }
@@ -14852,7 +17367,13 @@ async function webshareCount(btn){
 async function webshareImport(btn){
   const targets=[...BULKSEL];
   if(!targets.length){ $('wsMsg').style.color='var(--crash)'; $('wsMsg').textContent='select at least one target'; return; }
-  const body={ targets, token:$('wsToken').value.trim(),
+  const plan_id=wsResolvePlanId();
+  if(wsSelectedPlanSubtype()!=='custom' && !plan_id){
+    $('wsMsg').style.color='var(--crash)';
+    $('wsMsg').textContent='✗ no '+(WS_PLAN_TYPE_LABELS[wsSelectedPlanSubtype()]||wsSelectedPlanSubtype())+' plan found — click "Refresh plans" above';
+    return;
+  }
+  const body={ targets, token:$('wsToken').value.trim(), plan_id,
     auth:document.querySelector('input[name=wsauth]:checked').value,
     mode:document.querySelector('input[name=wsmode]:checked').value,
     valid_only:$('wsValid').checked, countries:$('wsCountries').value.trim(),
@@ -15355,7 +17876,8 @@ async function loadSysInfo(){
   $('sysInfo').innerHTML=`
     <div class="s"><div class="k">OS</div><div class="v" style="font-size:.8rem">${esc(i.os||'?')}</div></div>
     <div class="s"><div class="k">CPU cores</div><div class="v">${i.cpus??'?'}</div></div>
-    <div class="s"><div class="k">Load avg</div><div class="v" style="font-size:.82rem">${load}</div></div>
+    <div class="s"><div class="k">${i.cpu_pct!=null?'CPU usage':'Load avg'}</div><div class="v" style="font-size:.82rem">${i.cpu_pct!=null?(i.cpu_pct.toFixed(0)+'%'+(i.cpus_physical?' · '+i.cpus_physical+' physical':'')):load}</div>${i.cpu_pct!=null?'<div class="b"><i style="width:'+Math.round(i.cpu_pct)+'%"></i></div>':''}</div>
+    ${i.cpu_per_core?'<div class="s" style="grid-column:1/-1"><div class="k">Per-core usage ('+i.cpu_per_core.length+' threads)</div><div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(38px,1fr));gap:3px;margin-top:.3rem">'+i.cpu_per_core.map((p,n)=>'<div title="thread '+n+': '+p+'%" style="position:relative;height:30px;background:var(--bg3,#0003);border-radius:3px;overflow:hidden"><i style="position:absolute;bottom:0;left:0;right:0;height:'+Math.max(2,p)+'%;background:var(--accent,#4aa)"></i><span style="position:absolute;top:1px;left:0;right:0;text-align:center;font-size:.6rem;opacity:.75">'+Math.round(p)+'</span></div>').join('')+'</div></div>':''}
     <div class="s"><div class="k">Memory</div><div class="v">${fmtGB(i.mem_used)} / ${fmtGB(i.mem_total)}</div><div class="b"><i style="width:${memPct}%"></i></div></div>
     <div class="s"><div class="k">Disk</div><div class="v">${fmtGB(i.disk_used)} / ${fmtGB(i.disk_total)}</div><div class="b"><i style="width:${diskPct}%"></i></div></div>
     <div class="s"><div class="k">Uptime</div><div class="v" style="font-size:.85rem">${fmtUp(i.uptime_sec)}</div></div>`;

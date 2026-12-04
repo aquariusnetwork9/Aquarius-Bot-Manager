@@ -267,7 +267,7 @@ class _JavaCheckPage(QWizardPage):
             self._checking = False
             self._done = True
             self.wizard().button(QWizard.NextButton).setEnabled(True)
-            if result.get("java_found"):
+            if result.get("java"):
                 self.status_label.setText("Java found -- ready to run bot instances.")
             else:
                 self.status_label.setText(

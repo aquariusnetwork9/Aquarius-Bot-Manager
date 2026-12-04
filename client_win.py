@@ -165,11 +165,11 @@ class ApiClient:
 
     def java_setup(self):
         """First-run wizard's Java-check step. Blocking -- can run a real
-        winget install server-side -- so the caller must run this off its
+        download Java server-side -- so the caller must run this off its
         own UI thread (see gui_win.py's run_async). Returns
-        {"ok", "java_found"}; "ok" is False only if an install was
+        {"ok", "java", ...}; "ok" is False only if an install was
         attempted and failed (see platform_win.ensure_java())."""
-        return self.post("/api/java_setup", timeout=300)
+        return self.post("/api/win_setup", {"action": "java"}, timeout=300)
 
     def logout(self):
         self._clear_session()

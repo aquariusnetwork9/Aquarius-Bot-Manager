@@ -2,7 +2,72 @@
 
 Release history for Aquarius Bot Manager. Downloads are on the [Releases page](https://github.com/aquariusnetwork9/Aquarius-Bot-Manager/releases); the version is also shown in the dashboard header and via `abm --version`.
 
-## v3.21.3 — *latest*
+## v4.0.12-test — *latest*
+
+- **Your own proxy pool, handed out before Webshare.** `settings.own_pool` lists your own proxies (host, port, login, label). ABM hands them out before any Webshare proxy: in live fixer replacements, the 2b2t prio policy, pre-start picks and ticket-bot deploys.
+  - A working own proxy beats even a faster Webshare one; a failing one goes last.
+  - They're written as SOCKS5 with their own login.
+  - They're never swapped away from a bot.
+  - They keep working when Webshare is down or empty.
+  - A proxy a bot already uses, under its pool name or as the server's raw address and port, isn't offered again, and neither is one a planned proxy points at.
+  - Several proxies on one server each get their own host name (for example through the hosts file), because ABM treats a host as one IP.
+
+## v4.0.11-test
+
+- **Your own proxies are never swapped.** List their hosts in `settings.route_rank.own_hosts`, for example a proxy server of your own. A bot on one of them is never moved to another proxy:
+  - the drop watch skips it;
+  - the live fixer leaves it alone, even if it looks dead;
+  - the prio policy always counts it as the bot's own proxy to go back to.
+
+  Instead, when such a bot keeps failing to connect through it, you get a `watchdog` alert. That means 3 failed attempts in 10 minutes while not connected, and not after a manual disconnect. The alert repeats at most hourly, and a second message says when the bot is connected again. The Route ping card shows "your own proxy — never swapped" on those bots.
+
+## v4.0.10-test
+
+- **Each bot card shows the Minecraft account it plays as** (⛏ under the bot's name), read from the bot's config. A bot that hasn't signed in yet says *no account signed in*.
+
+## v4.0.9-test
+
+- **Planned proxies.** A proxy can be planned for a bot (`settings.proxy_planned`), for example one of your own IPs. ABM puts it on at the first moment it costs the bot nothing:
+  - a stopped bot gets it written right away and uses it at its next start;
+  - a running bot that isn't connected is switched right away;
+  - a bot that was just dropped is switched while it's at the back of the queue anyway.
+
+  A bot in a queue or in game keeps waiting, and so does one you disconnected by hand. The **Live proxy fixer** card lists what's waiting and why, and what was switched. The drop watch leaves a bot with a planned proxy alone.
+
+## v4.0.8-test
+
+- **A bot's IP is only changed when it got kicked for something it couldn't avoid, and at most once per queue session.** ABM no longer restarts a bot that is connected (in a queue or in game) to change its proxy: the live fixer, the 2b2t prio policy and route ping now wait until it disconnects, so it never loses its place for a proxy change. A dead proxy still gets replaced as soon as the bot can't get back in.
+- **New: a new proxy right after a bot keeps getting dropped.** Some proxies pass every check (the login works, 2b2t answers, the ping is fine) and still cut the bot's connection every 15 to 45 minutes, so it never gets through the queue. ABM now reads each running 2b2t bot's console every minute, locally with no network. When a bot is dropped twice through the same proxy within 3 hours (connection reset, timed out or closed), it gets the best free proxy right after the drop, while it's at the back of the queue anyway. A drop that hit other bots at the same moment (2b2t or your internet) doesn't count, nor does one disconnect on its own, a disconnect by hand, a 2b2t restart, a rate limit or a refused proxy login. At most once an hour per bot, never while a player is on it. It's part of **Give a running bot a new proxy when it keeps getting dropped or can't connect** in **Proxies → Route ping to 2b2t**. See **[[Proxies]]** section 6.
+- **Route ping no longer changes a working IP just to get a better ping.** Bots still get the best free proxy whenever they need a new one, but a working proxy is no longer swapped at a start for being 25 ms slower, and a running bot is no longer restarted for a slow route. Both are still available with `settings.route_rank.speed_swaps`.
+- **2b2t prio policy: a stored proxy that is no longer on the Webshare account isn't turned back on.** When a bot loses prio, it goes back to its old proxy only if that proxy is still on one of the account's active plans. Otherwise it gets a fresh one, so it doesn't land on a cancelled plan's IP or another provider's.
+
+## v4.0.7-test
+
+- **One pool across Webshare plans (optional).** New switch in **Proxies → Live proxy fixer**: *Use every Webshare plan as one pool*. On, every active plan counts as one pool and a bot gets the best free IP of any plan type, Datacenter or Static Residential: in fixer replacements, the 2b2t prio policy, the pre-start route check, moves off a bad route and ticket-bot deploys. Off (the default), a bot only ever gets an IP of its own plan type, as before. See **[[Proxies]]** section 5.
+- **Route ping: new IPs are measured within the hour.** Each 15-minute check now also measures up to 8 never-measured IPs, so a new plan, or IPs Webshare just swapped, can be handed out on their real ping long before the next 6-hourly full check.
+
+## v4.0.6-test
+
+- **Route ping: every proxy's real route to 2b2t is measured, and bots get the best ones.** A Minecraft server-list ping is sent through each proxy (and over the direct line) and the round trip is timed, so ABM knows each proxy's ping to 2b2t and whether it gets through at all. Every proxy ABM hands out is now the best free one: live fixer replacements, the 2b2t prio policy, Webshare imports (**Best ping**, the new default), bulk assign (**Best ping · unique IP**) and ticket-bot deploys. A bot about to start is switched first if its proxy can't reach 2b2t, keeps failing, or is 25 ms+ slower than the best free one. A running bot is moved only off a clearly bad proxy (keeps failing while the bot can't connect, or 150 ms+ when a free one does under half), one bot per 15 minutes, never while a player is on it. A refused login where Webshare lists another one keeps the bot's IP and switches it to Webshare's login. Bot cards show their route ping; **Proxies → Route ping to 2b2t** shows the direct line, the pool and every bot's route. All proxies are checked every 6 hours and the ones in use every 15 minutes, about 13 KB each. See **[[Proxies]]** section 6.
+- **Live proxy fixer:** a replacement is never a proxy that another part of ABM handed out moments earlier.
+
+## v4.0.5-test
+
+- **Bots no longer drop out of the manager after a restart (Windows).** The old helper could exit a moment after its replacement started and delete the new helper's pid file, leaving a live bot shown as stopped or crashed, unreachable by Stop, and open to a second copy being started on top of it. Stop now waits for the helper to exit, a helper only removes its own pid file, a slow helper is no longer treated as dead, and a bot that has lost its pid file is found again automatically.
+- **Dashboard connection state now comes from the bot's real network connection.** Whether a bot is connected is read from the operating system's socket table, and the console is only used to tell queue from in-game. This fixes connected bots showing Offline, in-game bots stuck on an old queue position, and disconnected bots still showing Online. Bots retrying now show **Reconnecting…**, with the reason if their proxy is refusing them. Dashboard polls can no longer overlap and repaint older data.
+- **The live proxy fixer now tests the proxy login.** A proxy with an open port and a dead login used to count as healthy. Each active proxy now gets a real login attempt on every sweep, and a refused login gets the proxy replaced. All active Webshare plans are listed, and a replacement stays on the bot's plan type: Static Residential bots stay on Static Residential, and nothing moves onto it by itself.
+- **A restart no longer leaves a connected bot offline.** Bots with `autoConnect` off are told to `connect` again once the restart finishes, if they were connected before it.
+
+## v4.0.4-test
+
+- **Live proxy fixer.** Dead proxy IPs are now found and replaced automatically instead of waiting for someone to notice a bot sitting offline. A free console check every 5 minutes (no network) watches running bots for proxy errors; a Webshare list check runs about once an hour (roughly one small API request per 100 proxies in the plan) or sooner — never more than every 10 minutes — when a bot reports a *new* proxy error. A proxy is only replaced when it is actually dead (Webshare marks it invalid, or it is unreachable, or it is unlisted *and* erroring); the replacement is a valid proxy from the same plan that no other bot holds, preferring the old proxy's country, and a running bot is restarted so it comes back on the new IP. Dormant bots are never touched, a bot is never fixed twice within 15 minutes, and at most 10 are replaced per pass. Turn it on in **Proxies → Live proxy fixer**, or `abm proxyfix enable`; `abm proxyfix dryrun` shows what it would do without changing anything.
+- The proxy-error scan now works on any platform (it asked tmux directly before).
+
+## v4.0.3-test
+
+- **Webshare import now distinguishes Static Residential (ISP) plans from shared Datacenter plans.** A Webshare account can hold more than one plan at once, and the raw `/proxy/list/` API silently returns the shared datacenter pool if no plan is specified — no error, just the wrong IPs, which are exactly what anti-bot systems on most game servers flag. The **🌐 Proxies** dashboard's Import-from-Webshare panel gets a new **Plan type** card: toggle Static Residential / Datacenter / Custom plan ID, **Refresh plans** to pull the account's live plan list (id, subtype, proxy count, status) via Webshare's `/subscription/plan/` endpoint, and the matching active plan is auto-selected for both **Count** and **Import & assign**. New CLI: `abm webshare plans`.
+
+## v3.21.3
 
 - **Push notifications via ntfy, replacing Discord as the required alerting path.** A new **Settings → Notifications** tab: a generated, per-box ntfy topic (no account needed — scan the QR code or paste the topic into the app), per-event priority/tags for scheduled jobs, watchdog restarts, and a bot's process going offline/coming back, and an optional **Apprise** fanout (Telegram/Pushover/Slack/etc — installs on demand via a one-click button, never a hard dependency of the manager). The existing Discord webhook still works, now filed under "Legacy" in the same tab.
 - **Bots now notify on process offline/online even without a watchdog job configured.** Previously, crash detection only fired if you'd set up an `on_crash` watchdog job for that specific bot. The scheduler now diffs every instance's status each tick and fires the new offline/online events regardless.
