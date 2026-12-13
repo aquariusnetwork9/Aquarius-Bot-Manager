@@ -582,10 +582,10 @@ def setprio(n, v):
     json.dump(c, open(os.path.join(tmp3, n, "config.json"), "w", encoding="utf-8"))
 setprio("pp1", False); events.clear(); M._PROXYFIX_RT["last_sweep"] = 12345.0
 res = prio_check()
-check("prio loss is confirmed before acting", not res["moved"])
-res = prio_check()
-check("prio lost: proxy back on at once, restarted, despite the recent switch", cp3("pp1")["enabled"] is True
-      and "stop:pp1" in events and "start:pp1" in events, events)
+check("prio lost while in the queue: own IP on the FIRST read (restarted onto its reserved proxy), despite the recent switch",
+      cp3("pp1")["enabled"] is True and cp3("pp1")["host"] == "50.0.0.1" and "stop:pp1" in events and "start:pp1" in events
+      and [m["name"] for m in res["moved"]] == ["pp1"], (events, res))
+check("...and it is no longer recorded as a direct prio bot", "pp1" not in M.prio_settings(M.load_config(cfgp3))["managed"])
 check("...and the proxy fixer is asked to check it soon", M._PROXYFIX_RT["last_sweep"] == 0.0)
 setprio("pp1", True); events.clear()
 prio_check(); res = prio_check()
@@ -594,6 +594,29 @@ check("going direct again waits for the cooldown (no flapping)", not res["moved"
 M._PRIO_RT["last_flip"]["pp1"] = M.time.monotonic() - 16 * 60
 res = prio_check()
 check("after the cooldown it goes direct", [m["name"] for m in res["moved"]] == ["pp1"], res)
+# lapsed while IN GAME: never restarted (keeps playing); its reserved proxy is armed live for the next connect
+SENT = []
+_real_send, _real_cs = M.send_command, M.connection_state
+M.send_command = lambda i, c: SENT.append((i["name"], c)) or "sent"
+M.connection_state = lambda i, s=None: {"state": "online" if i["name"] == "pp1" else
+                                        ("in-queue" if LINK.get(i["name"]) else "offline")}
+setprio("pp1", False); events.clear()
+res = prio_check()
+check("prio lost in game: NOT restarted, proxy armed live through the console", "stop:pp1" not in events
+      and ("pp1", "clientConnection proxy on") in SENT and [m["name"] for m in res["moved"]] == ["pp1"]
+      and res["moved"][0].get("armed"), (events, SENT, res))
+check("...recorded and dropped from the direct list", "pp1" not in M.prio_settings(M.load_config(cfgp3))["managed"]
+      and any(h["name"] == "pp1" and h.get("armed") for h in M.prio_settings(M.load_config(cfgp3))["history"]))
+c = r3("pp1"); c["client"]["connectionProxy"]["enabled"] = True        # what the bot itself saves after the command
+json.dump(c, open(os.path.join(tmp3, "pp1", "config.json"), "w", encoding="utf-8"))
+SENT.clear(); events.clear()
+res = prio_check()
+check("armed bot left alone afterwards", not SENT and "stop:pp1" not in events and not res["moved"], (SENT, events, res))
+M.send_command, M.connection_state = _real_send, _real_cs
+M.connection_state = lambda i, s=None: {"state": "in-queue" if LINK.get(i["name"]) else "offline"}
+setprio("pp1", True); M._PRIO_RT["last_flip"]["pp1"] = M.time.monotonic() - 16 * 60
+prio_check(); res = prio_check()
+check("prio back: direct again", cp3("pp1")["enabled"] is False, (cp3("pp1"), res))
 # no free proxy: reported, nothing broken
 FREE[:] = []
 c = r3("local7"); c["client"]["connectionProxy"].update(enabled=False, host="127.0.0.1", user="", password="")

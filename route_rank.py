@@ -117,13 +117,45 @@ def settings(cfg):
     return st
 
 
-def is_own(cfg, host):
-    """Is this proxy host one of the operator's own (settings.route_rank.own_hosts, or a host of the own pool)?
-    A bot on one is never swapped."""
-    h = str(host or "").strip().lower()
+_RESOLVE_CACHE = {}           # pool host name -> (ip or None, looked up at)
+_RESOLVE_TTL_S = 600
+
+
+def _resolve(host):
+    """The IP a pool host name points at (hosts file / DNS), cached 10 min; None if it doesn't resolve."""
+    now = time.time()
+    hit = _RESOLVE_CACHE.get(host)
+    if hit and now - hit[1] < _RESOLVE_TTL_S:
+        return hit[0]
+    try:
+        ip = socket.gethostbyname(host).lower()
+    except (OSError, UnicodeError):
+        ip = None
+    _RESOLVE_CACHE[host] = (ip, now)
+    return ip
+
+
+def own_host_set(cfg):
+    """Every host string that means one of the operator's own proxy servers: settings.route_rank.own_hosts, the own
+    pool's host names, AND the addresses those names resolve to, so a bot configured with the raw address
+    (e.g. ovh4's tailnet IP instead of ovh4-1097) is still recognised as on an own proxy."""
     hosts = {str(x).strip().lower() for x in settings(cfg)["own_hosts"]}
-    hosts |= {str(p.get("host") or "").strip().lower() for p in own_pool(cfg)}
-    return bool(h) and h in hosts
+    names = {str(p.get("host") or "").strip().lower() for p in own_pool(cfg)}
+    names.discard("")
+    hosts |= names
+    for n in names:
+        ip = _resolve(n)
+        if ip and ip != n:
+            hosts.add(ip)
+    hosts.discard("")
+    return hosts
+
+
+def is_own(cfg, host):
+    """Is this proxy host one of the operator's own (settings.route_rank.own_hosts, a host of the own pool, or the
+    address one of those resolves to)? A bot on one is never swapped."""
+    h = str(host or "").strip().lower()
+    return bool(h) and h in own_host_set(cfg)
 
 
 # ---------------------------------------------------------------------------
@@ -145,7 +177,7 @@ def own_entries(mgr, cfg):
     pool = own_pool(cfg)
     if not pool:
         return []
-    own_hosts = {str(x).strip().lower() for x in settings(cfg)["own_hosts"]} | {str(p["host"]).lower() for p in pool}
+    own_hosts = own_host_set(cfg)
     used_hosts, used_ports = set(), set()
 
     def note(host, port):

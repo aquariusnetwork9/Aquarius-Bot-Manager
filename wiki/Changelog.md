@@ -12,6 +12,11 @@ Release history for Aquarius Bot Manager. Downloads are on the [Releases page](h
   - The block and item textures are baked once from your own 1.21.4 client jar with `mcassets_build.py` and are only served to logged-in users. Player skins are fetched once and cached.
 - **Fleet status for the Discord status board.** New read-only `GET /api/bot/fleet` lists every bot's process state, in-game or queue position, prio flag, account and Discord channel.
 - **Queue positions stay current for bots that don't log chat.** When a queued bot's only position is an old `status` snapshot, ABM asks it for a fresh `status` every 5 minutes.
+- **A bot that loses prio gets its own IP right away.** With "prio bots go direct" on, a bot that ABM put on a direct connection and that loses prio is moved back onto its reserved proxy straight away. Before, it waited until its next disconnect.
+  - **In the queue:** it is restarted onto its proxy at once. It has only just joined the normal queue, so it loses almost nothing.
+  - **In game:** its proxy is switched on live through the console. It keeps playing, and its next reconnect uses its own IP.
+  - **Faster checks:** the prio loss is acted on the first time it is seen, and the prio check runs every 30 seconds instead of 60.
+- **Your own proxies are recognised by their address too.** A bot set up with an own proxy server's raw address instead of its proxy name is now counted as using that IP. That IP is never handed to another bot, and the bot is never moved off it.
 
 ## v4.0.14-test
 

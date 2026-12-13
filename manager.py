@@ -2755,7 +2755,12 @@ def prestart_ports(inst):
 # policy before every launch, so nothing can start in breach of it). A running bot's flag must read the same on two
 # checks a minute apart, and going direct waits `cooldown_min` after its last switch; going back on a proxy never
 # waits (that's the safe direction). Bots on other servers are never touched; names in `exclude` are skipped.
-PRIO_DEFAULTS = {"enabled": False, "check_s": 60, "cooldown_min": 15, "exclude": []}
+# LAPSED prio (operator, 2026-12-13): a bot this policy put direct that loses prio must get its own IP at once, since
+# it can't hold a regular-queue place on a shared IP. The flag flips from the queue's tab footer (only seen while in
+# the queue), so it is trusted on the first read; in the queue it is switched right away (restarted onto its reserved
+# proxy: its regular-queue place is seconds old); in game its proxy is armed live through the console
+# (`clientConnection proxy on`, read at every connect), so it keeps playing and its next reconnect uses its own IP.
+PRIO_DEFAULTS = {"enabled": False, "check_s": 30, "cooldown_min": 15, "exclude": []}
 PRIO_HISTORY_MAX = 60
 _PRIO_RT = {"last": 0.0, "seen": {}, "last_flip": {}, "last_error": ""}
 _MGR_CFG_PATH = [None]                 # set by serve(): lets start() apply the policy/port checks before a launch
@@ -2805,7 +2810,7 @@ def plan_prio_moves(bots, managed, seen, last_flip, now_mono, cooldown_s, exclud
     disconnects, gets dropped, or is next started — the operator's rule: an IP changes only after a kick.
     Returns {direct, back, assign, pending, wait}: names to switch direct, names to put back on their own proxy,
     names that need a new proxy, and [{name, why}] for the ones left for later."""
-    out = {"direct": [], "back": [], "assign": [], "pending": [], "wait": []}
+    out = {"direct": [], "back": [], "assign": [], "pending": [], "wait": [], "arm": []}
     names = set()
     for b in bots:
         name = b["name"]
@@ -2833,7 +2838,19 @@ def plan_prio_moves(bots, managed, seen, last_flip, now_mono, cooldown_s, exclud
         # not prio: must be on a working proxy
         if b["proxy_enabled"] and b["proxy_usable"]:
             continue
-        if not stable:
+        lapsed = name in managed and not b["proxy_enabled"]      # had prio, the policy put it direct, lost prio
+        if lapsed and b["running"] and b.get("connected"):
+            if b.get("state") == "online" and not b.get("just_dropped"):
+                if b["proxy_usable"]:
+                    out["arm"].append(name)                       # keep playing; next connect goes through its IP
+                else:
+                    out["pending"].append({"name": name, "to": "proxy",
+                                           "why": "lost prio while in game, no reserved proxy to arm; gets a new "
+                                                  "proxy the moment it disconnects"})
+            else:
+                out["back" if b["proxy_usable"] else "assign"].append(name)   # in the regular queue: own IP now
+            continue
+        if not stable and not lapsed:
             out["wait"].append({"name": name, "why": "prio loss just seen — confirming on the next check"})
         elif busy:
             out["pending"].append({"name": name, "to": "proxy",
@@ -2951,7 +2968,8 @@ def prio_direct_run(cfg, owner, now=None, fetch=None, list_plans=None):
             wants_change = (s["prio"] and b["proxy_enabled"]) or \
                            (not s["prio"] and not (b["proxy_enabled"] and b["proxy_usable"]))
             if running and _is_2b2t(s["server"]) and wants_change:
-                b["connected"] = bot_connected_now(inst)
+                b["state"] = connection_state(inst, "running").get("state")
+                b["connected"] = b["state"] in ("online", "in-queue")
                 b["just_dropped"] = bool(b["connected"]) and route_rank.just_disconnected(sys.modules[__name__], inst)
         except Exception as e:
             problems.append({"name": inst["name"], "error": f"{type(e).__name__}: {e}"})
@@ -2976,6 +2994,21 @@ def prio_direct_run(cfg, owner, now=None, fetch=None, list_plans=None):
                 plan["back"].remove(name)
                 plan["assign"].append(name)
                 stale.add(name)
+    armed = []
+    for name in plan["arm"]:
+        inst = cfg["by_name"][name]
+        try:
+            send_command(inst, "clientConnection proxy on")
+            armed.append(name)
+            p = snaps[name]["proxy"]
+            row = {"t": int(now), "name": name, "to": "proxy", "proxy": f"{p.get('host')}:{p.get('port')}",
+                   "new_proxy": False, "restarted": False, "armed": True,
+                   "why": "lost prio while in game: proxy armed live, used from its next connect"}
+            _PRIO_RT["last_flip"][name] = time.monotonic()
+            _PRIO_RT["seen"].pop(name, None)
+        except Exception as e:
+            row = {"t": int(now), "name": name, "to": "proxy", "error": f"could not arm its proxy: {e}"}
+        plan.setdefault("armed_rows", []).append(row)
     jobs = [(n, "direct") for n in plan["direct"]] + [(n, "back") for n in plan["back"]] + \
            [(n, "assign") for n in plan["assign"]]
     done, events, add, drop = [], [], {}, []
@@ -3017,6 +3050,11 @@ def prio_direct_run(cfg, owner, now=None, fetch=None, list_plans=None):
             _PROXYFIX_RT["last_sweep"] = 0.0          # have the proxy fixer vouch for the proxy soon
         events.append(row)
         done.append(row)
+    for row in plan.get("armed_rows", []):
+        events.append(row)
+        if not row.get("error"):
+            drop.append(row["name"])
+            done.append(row)
     # adopt prio bots that were already direct, so a later prio loss puts them on a proxy at once
     for b in bots:
         if (b["prio"] and not b["proxy_enabled"] and _is_2b2t(b["server"]) and b["name"] not in st["managed"]
@@ -3034,7 +3072,9 @@ def prio_direct_run(cfg, owner, now=None, fetch=None, list_plans=None):
             else:
                 notify_event(cfg, "watchdog", f"🛡 {row['name']} now goes through a proxy",
                              f"{row['name']} has no priority queue — {'new ' if row['new_proxy'] else ''}proxy "
-                             f"{row['proxy']} turned on" + (", restarted" if row["restarted"] else ""), bot=row["name"])
+                             f"{row['proxy']} turned on" + (", restarted" if row["restarted"] else "")
+                             + (" (live: it stays in game, its next connect uses this IP)" if row.get("armed") else ""),
+                             bot=row["name"])
         except Exception as e:
             print(f"[prio] notify failed: {e}")
     return {"moved": done, "failed": [e for e in events if e.get("error")], "wait": plan["wait"],
