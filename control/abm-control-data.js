@@ -118,7 +118,7 @@ const MODULES = [
 { id:'pearl', name:'Pearl Stasis', raw:'PearlManager', icon:'🔮', cat:'control',
   tag:'Ender-pearl stasis loader', status:'idle', sdot:'warn', enabled:false,
   metric:'3 pearls stored · default “base” · player johannes', hint:'Pearl stasis chambers plotted below. Click one to load it.', pinKind:'pearl',
-  actions:[['go','▶ Load pearl'],['','⤓ Drop'],['','💾 Save']],
+  actions:[['go','▶ Load pearl']],
   list:{title:'Pearl locations', kind:'pearls', addLabel:'Add pearl', cols:['','NAME','COORDS','DEFAULT'], items:[
     {n:'base', c:'142, 64, -2048', tag:'Default', tk:'ov', mx:56,my:28, patch:{}},
     {n:'stasis', c:'0, 120, 0', tag:'', mx:50,my:50, patch:{}},

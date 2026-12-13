@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Textured 3D view</title>
+<style>
+  html,body{margin:0;height:100%;background:#000;color:#ddd;font:13px/1.4 ui-monospace,Consolas,monospace;overflow:hidden}
+  #cv{position:fixed;inset:0;width:100%;height:100%;display:block;cursor:grab}
+  #cv.drag{cursor:grabbing}
+  #hud{position:fixed;left:10px;top:10px;background:rgba(0,0,0,.55);padding:8px 10px;border-radius:8px;min-width:220px;pointer-events:none}
+  #hud b{color:#fff}
+  #bar{position:fixed;right:10px;top:10px;display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end}
+  #bar button{font:inherit;background:rgba(0,0,0,.6);color:#ddd;border:1px solid #555;border-radius:7px;padding:5px 9px;cursor:pointer}
+  #bar button.on{color:#7fd3ff;border-color:#7fd3ff}
+  #msg{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;font-size:15px;color:#aaa;pointer-events:none;text-align:center;padding:2rem}
+  #cross{position:fixed;left:50%;top:50%;width:14px;height:14px;margin:-7px 0 0 -7px;pointer-events:none;opacity:.7}
+  #cross:before,#cross:after{content:"";position:absolute;background:#fff;mix-blend-mode:difference}
+  #cross:before{left:6px;top:0;width:2px;height:14px}
+  #cross:after{top:6px;left:0;height:2px;width:14px}
+  body.embed{font-size:11px}
+  body.embed #hud{left:6px;top:auto;bottom:6px;padding:5px 7px;min-width:0;max-width:62%}
+  body.embed #bar{right:6px;top:6px;gap:4px;max-width:96%}
+  body.embed #bar button{padding:3px 6px;font-size:10.5px}
+  #full{display:none}
+  body.embed #full{display:inline-block}
+</style>
+</head>
+<body>
+<canvas id="cv"></canvas>
+<div id="cross"></div>
+<div id="hud">loading…</div>
+<div id="bar">
+  <button data-cam="1st" class="on">1st person</button>
+  <button data-cam="3rd">3rd person</button>
+  <button data-cam="orbit">Orbit</button>
+  <button data-r="32">r32</button>
+  <button data-r="48" class="on">r48</button>
+  <button data-r="64">r64</button>
+  <button data-r="96">r96</button>
+  <button id="ents" class="on">Entities</button>
+  <button id="full" title="Open in its own tab">⛶</button>
+</div>
+<div id="msg">Loading block models and textures…</div>
+<script src="/control/view3d.js"></script>
+</body>
+</html>

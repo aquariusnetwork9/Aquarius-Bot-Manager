@@ -2,7 +2,41 @@
 
 Release history for Aquarius Bot Manager. Downloads are on the [Releases page](https://github.com/aquariusnetwork9/Aquarius-Bot-Manager/releases); the version is also shown in the dashboard header and via `abm --version`.
 
-## v4.0.12-test — *latest*
+## v4.0.15-test — *latest*
+
+- **Textured 3D view of what the bot sees.** The POV tab now shows the bot's surroundings with real Minecraft block textures, as if you were logged in yourself. It needs a bot on AquariusProxy with the `/viewer/blocks` feed; other bots keep the old basic view.
+  - 1st person, 3rd person and a free orbit camera (drag to turn, scroll to zoom). The camera stops at walls instead of going inside them. **⛶** opens it full screen in a new tab.
+  - Mobs have their real models and skins: piglins, zombies, skeletons, creepers, endermen, spiders, farm animals, villagers, iron golems, ghasts, blazes, slimes and more. They show the armor and items they hold.
+  - The bot and other players wear their own skins, armor, elytra and held items. For older proxies, the bot's skin comes from Mojang and its gear from the inventory feed.
+  - Dropped items spin on the ground, XP orbs glow by size, and arrows, pearls and other projectiles fly. Chests, ender chests, shulker boxes, beds, signs and item frames are drawn too.
+  - The block and item textures are baked once from your own 1.21.4 client jar with `mcassets_build.py` and are only served to logged-in users. Player skins are fetched once and cached.
+- **Fleet status for the Discord status board.** New read-only `GET /api/bot/fleet` lists every bot's process state, in-game or queue position, prio flag, account and Discord channel.
+- **Queue positions stay current for bots that don't log chat.** When a queued bot's only position is an old `status` snapshot, ABM asks it for a fresh `status` every 5 minutes.
+
+## v4.0.14-test
+
+- **Two new text sizes: Bigger and HUGE.** The text size choice in Appearance now goes Compact · Normal · Large · **Bigger** · **HUGE**. It's in the users' 🎨 Appearance window and in the owner's Settings → Appearance.
+  - Bigger shows the whole dashboard at twice the normal size: text, buttons, cards and the top bar. HUGE shows it at three times the size.
+  - Pop-up windows keep their normal size, so the Appearance window always fits on screen and you can switch back.
+  - Large is unchanged, so nobody's current view changes.
+- **Pearl Stasis lists the bot's real pearls.** The Pearl Stasis page on the control surface now shows every pearl the bot keeps, grouped by player, with the coordinates and which pearl is each player's default.
+  - **▶ Load** pulls a pearl, **🗑** deletes one, and **＋** adds one. They use the bot's own `pp load`, `pp del` and `pp add` commands.
+  - The **▶ Load pearl** button at the top asks which player, then loads that player's default pearl (or their only pearl if they have no default).
+  - The **⤓ Drop** and **💾 Save** buttons were removed from Pearl Stasis. They never did anything.
+  - The header shows the real count, for example "10 pearls · 5 players · default “Base”".
+  - **Live configuration** now shows the bot's Auto load and Auto detect settings.
+  - Pearl coordinates are hidden too when you click 🙈 Mask coordinates.
+  - Bots without the per-player pearl list keep the old Pearl locations list.
+
+## v4.0.13-test
+
+- **Users pick their own look.** People who log in with a user account or a share link now get a **🎨 Appearance** button in the top bar. They can choose a theme, accent colour, font, text size and a background picture.
+  - It only changes their own view. The owner's look and other people's views stay the same.
+  - A user account keeps its choice on every device. A share link's choice is kept for everyone who uses that link.
+  - Until they pick something, they see the look the owner set in Settings → Appearance. Before this version they always saw the plain default look. **Reset to default** brings back the owner's look.
+  - The owner and admin users still set the shared look in Settings → Appearance.
+
+## v4.0.12-test
 
 - **Your own proxy pool, handed out before Webshare.** `settings.own_pool` lists your own proxies (host, port, login, label). ABM hands them out before any Webshare proxy: in live fixer replacements, the 2b2t prio policy, pre-start picks and ticket-bot deploys.
   - A working own proxy beats even a faster Webshare one; a failing one goes last.

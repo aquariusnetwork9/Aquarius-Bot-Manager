@@ -52,7 +52,7 @@ import zipfile
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlparse, parse_qs
 
-__version__ = "4.0.12-test"
+__version__ = "4.0.15-test"
 
 SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
 DEFAULT_CONFIG = (os.environ.get("ABM_CONFIG") or os.environ.get("ZP_CONFIG")
@@ -572,6 +572,49 @@ def set_viewer(inst, cfg, on=True, control=True):
     return port
 
 
+_MOJANG_SKIN_CACHE = {}                 # lowercased name -> (expires, {"skin": hash, "slim": bool, "uuid": id} or None)
+_MOJANG_SKIN_LOCK = threading.Lock()
+
+
+def mojang_skin(name):
+    """Skin texture hash + arm model for a Minecraft account name, from Mojang's public profile API (name -> UUID
+    -> textures property). Used by the 3D viewer for the bot itself when its proxy doesn't report a skin.
+    Cached 6 h (30 min after a failure). None when unknown."""
+    if not name or not re.match(r"^[A-Za-z0-9_]{1,16}$", name):
+        return None
+    key = name.lower()
+    now = time.time()
+    hit = _MOJANG_SKIN_CACHE.get(key)
+    if hit and hit[0] > now:
+        return hit[1]
+    with _MOJANG_SKIN_LOCK:
+        hit = _MOJANG_SKIN_CACHE.get(key)
+        if hit and hit[0] > now:
+            return hit[1]
+        out = None
+        try:
+            hdr = {"User-Agent": "aquarius-bot-manager"}
+            with urllib.request.urlopen(urllib.request.Request(
+                    "https://api.mojang.com/users/profiles/minecraft/" + name, headers=hdr), timeout=8) as r:
+                uid = json.loads(r.read(4096)).get("id")
+            if uid and re.match(r"^[0-9a-f]{32}$", uid):
+                with urllib.request.urlopen(urllib.request.Request(
+                        "https://sessionserver.mojang.com/session/minecraft/profile/" + uid, headers=hdr), timeout=8) as r:
+                    prof = json.loads(r.read(65536))
+                for prop in prof.get("properties") or []:
+                    if prop.get("name") != "textures":
+                        continue
+                    tex = json.loads(base64.b64decode(prop.get("value") or ""))
+                    sk = (tex.get("textures") or {}).get("SKIN") or {}
+                    h = str(sk.get("url") or "").rstrip("/").rsplit("/", 1)[-1]
+                    if re.match(r"^[0-9a-f]{32,80}$", h):
+                        out = {"skin": h, "slim": (sk.get("metadata") or {}).get("model") == "slim", "uuid": uid}
+        except Exception:
+            out = None
+        _MOJANG_SKIN_CACHE[key] = (now + (21600 if out else 1800), out)
+        return out
+
+
 _MC_USER_CACHE = {}
 
 
@@ -695,7 +738,13 @@ def _log_connection(inst):
         m = _QUEUE_RE.search(line)
         if m:
             pos = int(m.group(1))
-            return {"state": "in-queue", "queue": pos} if pos > 0 else {"state": "online", "queue": None}
+            if pos <= 0:
+                return {"state": "online", "queue": None}
+            # "In Queue [600 / 609]" is a `status` command snapshot (no time on it); bots that don't log chat never
+            # print the live "Position in queue: N" lines, so the snapshot goes stale -> connection_state re-probes
+            if ll.strip().startswith("in queue ["):
+                return {"state": "in-queue", "queue": pos, "src": "status"}
+            return {"state": "in-queue", "queue": pos}
         if "already queued" in ll or "queued for server" in ll:
             return {"state": "in-queue", "queue": None}
         if ll.strip() in ("online", "queue duration"):     # the "queue complete" notice
@@ -814,6 +863,24 @@ def bot_link(inst):
         return None
 
 
+_QUEUE_PROBE_AT = {}
+QUEUE_PROBE_EVERY_S = 300
+
+
+def _queue_probe(inst):
+    """A queued bot whose only position info is an old `status` snapshot (it doesn't log chat, so 2b2t's
+    "Position in queue" lines never reach its console): ask it for a fresh `status` every few minutes."""
+    name = inst.get("name")
+    now = time.time()
+    if now - _QUEUE_PROBE_AT.get(name, 0) < QUEUE_PROBE_EVERY_S:
+        return
+    _QUEUE_PROBE_AT[name] = now
+    try:
+        send_command(inst, "status")
+    except Exception:
+        pass
+
+
 def connection_state(inst, status=None):
     """In-game connection state of a bot: offline | reconnecting | in-queue (+position) | online |
     restarting | updating. Distinct from the OS-process status the badge shows. Whether it is
@@ -828,6 +895,8 @@ def connection_state(inst, status=None):
         return {"state": "offline", "queue": None}
     st = _log_connection(inst)
     link = bot_link(inst)
+    if st.get("src") == "status" and st["state"] == "in-queue" and link is not False:
+        _queue_probe(inst)
     if link is True:
         _RESTART_FLAG.pop(name, None)          # it's up — end any restart window
         return st if st["state"] in ("online", "in-queue") else {"state": "online", "queue": None}
@@ -4870,6 +4939,99 @@ def get_settings(cfg):
     }
 
 
+def clean_theme_into(t, theme):
+    """Validate the theme fields present in `theme` and write them into dict `t`. Shared by the
+    fleet-wide Settings -> Appearance and each person's own appearance (My appearance)."""
+    if not isinstance(theme, dict):
+        raise ValueError("theme must be an object")
+    if "preset" in theme:
+        p = theme["preset"]
+        if p not in THEME_PRESETS:
+            raise ValueError(f"unknown theme preset: {p}")
+        t["preset"] = p
+    if "accent" in theme:
+        a = (theme["accent"] or "").strip()
+        if a and not HEX_RE.match(a):
+            raise ValueError("accent must be a hex color like #3ddc97")
+        t["accent"] = a
+    if "bg_image" in theme:
+        img = (theme["bg_image"] or "").strip()
+        if img and not re.match(r"^https?://", img):
+            raise ValueError("background must be an http(s) image URL")
+        if len(img) > 2000:
+            raise ValueError("background URL is too long")
+        t["bg_image"] = img
+    if "bg_dim" in theme:
+        try:
+            t["bg_dim"] = max(0.0, min(0.95, float(theme["bg_dim"])))
+        except (TypeError, ValueError):
+            raise ValueError("bg_dim must be a number between 0 and 0.95")
+    if "density" in theme:
+        d = (theme["density"] or "").strip()
+        if d not in DENSITIES:
+            raise ValueError("text size must be one of: " + ", ".join(repr(x) for x in DENSITIES))
+        t["density"] = d
+    if "font" in theme:
+        fk = (theme["font"] or "").strip()
+        if fk not in FONT_PRESETS:
+            raise ValueError(f"unknown font: {fk}")
+        t["font"] = fk
+    return t
+
+
+# text sizes: '' normal, compact/spacious scale the root font, bigger/huge zoom the whole page 2x/3x
+DENSITIES = ("", "compact", "spacious", "bigger", "huge")
+THEME_KEYS = ("preset", "accent", "bg_image", "bg_dim", "density", "font")
+
+
+def _appearance_container(cfg, princ):
+    """The record that holds a person's own appearance: the user account for a named user, the
+    share grant for a guest link. None for the owner (and admins), whose look IS the fleet-wide
+    Settings -> Appearance."""
+    if not princ:
+        return None
+    if princ.get("type") == "user" and princ.get("role") != "admin":
+        return find_user_by_id(cfg, princ.get("uid"))
+    if princ.get("type") == "guest":
+        return find_share_by_id(cfg, princ.get("grant_id"))
+    return None
+
+
+def my_appearance(cfg, princ):
+    """What the dashboard needs to paint this person's look: the fleet default (the owner's theme),
+    their own overrides, and the merged result. Overrides only ever change how THEIR browser draws
+    the dashboard - nothing here touches other people or the fleet settings."""
+    fleet = get_settings(cfg)["theme"]
+    c = _appearance_container(cfg, princ)
+    mine = {}
+    if c is not None:
+        stored = (c.get("appearance") or {}).get("theme") or {}
+        if isinstance(stored, dict):
+            try:   # re-validate on read: drop anything a removed preset/font made invalid
+                mine = clean_theme_into({}, {k: stored[k] for k in THEME_KEYS if k in stored})
+            except ValueError:
+                mine = {}
+    return {"personal": c is not None, "default": fleet, "mine": mine,
+            "theme": {**fleet, **mine}, "presets": THEME_PRESETS, "fonts": FONT_PRESETS}
+
+
+def save_my_appearance(cfg, princ, theme=None, reset=False):
+    """Save (or with reset=True clear) this person's own appearance. Validates into a scratch dict
+    first, so a bad field rejects the whole save instead of half-writing it."""
+    c = _appearance_container(cfg, princ)
+    if c is None:
+        raise ValueError("the owner's look is set in Settings -> Appearance")
+    if reset:
+        c.pop("appearance", None)
+    else:
+        if not isinstance(theme, dict):
+            raise ValueError("theme must be an object")
+        clean = clean_theme_into({}, {k: theme[k] for k in THEME_KEYS if k in theme})
+        c["appearance"] = {"theme": clean, "updated": int(time.time())}
+    save_config(cfg)
+    return my_appearance(cfg, princ)
+
+
 def save_settings(cfg, theme=None, system_actions_enabled=None, console_presets=None,
                   thresholds=None, ui=None, schedules=None, box_name=None, notifications=None,
                   bots_autostart_enabled=None):
@@ -4877,39 +5039,7 @@ def save_settings(cfg, theme=None, system_actions_enabled=None, console_presets=
     if box_name is not None:
         s["box_name"] = clean_box_label(box_name, default="Controller")
     if theme is not None:
-        t = s.setdefault("theme", {})
-        if "preset" in theme:
-            p = theme["preset"]
-            if p not in THEME_PRESETS:
-                raise ValueError(f"unknown theme preset: {p}")
-            t["preset"] = p
-        if "accent" in theme:
-            a = (theme["accent"] or "").strip()
-            if a and not HEX_RE.match(a):
-                raise ValueError("accent must be a hex color like #3ddc97")
-            t["accent"] = a
-        if "bg_image" in theme:
-            img = (theme["bg_image"] or "").strip()
-            if img and not re.match(r"^https?://", img):
-                raise ValueError("background must be an http(s) image URL")
-            if len(img) > 2000:
-                raise ValueError("background URL is too long")
-            t["bg_image"] = img
-        if "bg_dim" in theme:
-            try:
-                t["bg_dim"] = max(0.0, min(0.95, float(theme["bg_dim"])))
-            except (TypeError, ValueError):
-                raise ValueError("bg_dim must be a number between 0 and 0.95")
-        if "density" in theme:
-            d = (theme["density"] or "").strip()
-            if d not in ("", "compact", "spacious"):
-                raise ValueError("density must be '', 'compact' or 'spacious'")
-            t["density"] = d
-        if "font" in theme:
-            fk = (theme["font"] or "").strip()
-            if fk not in FONT_PRESETS:
-                raise ValueError(f"unknown font: {fk}")
-            t["font"] = fk
+        clean_theme_into(s.setdefault("theme", {}), theme)
     if system_actions_enabled is not None:
         s["system_actions_enabled"] = bool(system_actions_enabled)
     if bots_autostart_enabled is not None:
@@ -9050,7 +9180,7 @@ class Handler(BaseHTTPRequestHandler):
         """Classify a guest request: ('open',) allowed non-instance; ('inst', name, tier) instance-scoped;
         None = deny (owner-only / unknown). Default-deny is the safe posture."""
         if path in ("/", "/index.html", "/logout", "/api/authstatus", "/api/instances",
-                    "/api/notify_prefs"):
+                    "/api/notify_prefs", "/api/my_appearance"):
             return ("open",)
         if path in ("/control", "/control/"):
             name = (q.get("inst", [""])[0] or "").strip()
@@ -9058,6 +9188,8 @@ class Handler(BaseHTTPRequestHandler):
         if path.startswith("/control/"):        # static js/html asset, no bot data
             return ("open",)
         if path.startswith("/api/map/"):         # public satellite tiles, no bot data
+            return ("open",)
+        if path.startswith("/mcassets/"):        # baked block models/textures for the 3D view, no bot data
             return ("open",)
         m = self._INST_RE.match(path)
         if m:
@@ -9413,7 +9545,74 @@ class Handler(BaseHTTPRequestHandler):
     CONTROL_ASSETS = {"abm-control-data.js", "abm-item-catalog.js", "control-live.js",
                       "index.html", "v2.html", "v3.html",
                       "control-v4-spatial-map.html",
-                      "leaflet.js", "leaflet.css"}
+                      "leaflet.js", "leaflet.css", "view3d.html", "view3d.js"}
+    MCASSET_FILES = {"models.json", "textures.json"}
+
+    def _serve_mcasset(self, path):
+        """Baked Minecraft block models/textures for the textured 3D viewer (control/view3d.html). Generated locally
+        from the user's own 1.21.4 client jar by mcassets_build.py; served only behind the dashboard login."""
+        parts = path.split("/")                 # ['', 'mcassets', '<ver>', '<file>']
+        if len(parts) == 4 and parts[2] == "skin":
+            return self._serve_skin(parts[3])
+        if len(parts) != 4 or not re.match(r"^\d+\.\d+(\.\d+)?$", parts[2]) or parts[3] not in self.MCASSET_FILES:
+            return self._json({"error": "not found"}, 404)
+        base = os.path.join(os.path.dirname(os.path.abspath(__file__)), "mcassets", parts[2], parts[3])
+        gz = "gzip" in (self.headers.get("Accept-Encoding") or "") and os.path.isfile(base + ".gz")
+        fp = base + ".gz" if gz else base
+        if not os.path.isfile(fp):
+            return self._json({"error": "3D assets not built on this box (run mcassets_build.py)"}, 404)
+        with open(fp, "rb") as f:
+            body = f.read()
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json")
+        if gz:
+            self.send_header("Content-Encoding", "gzip")
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "private, max-age=86400")
+        self.end_headers()
+        if self.command != "HEAD":
+            self.wfile.write(body)
+
+    _SKIN_LOCK = threading.Lock()
+
+    def _serve_skin(self, fname):
+        """A player's skin PNG for the 3D viewer, by its textures.minecraft.net hash (from the bot's viewer state).
+        Fetched server-side once (the browser can't read cross-origin images into WebGL) and cached on disk."""
+        m = re.match(r"^([0-9a-f]{32,80})\.png$", fname or "")
+        if not m:
+            return self._json({"error": "not found"}, 404)
+        h = m.group(1)
+        d = os.path.join(os.path.dirname(os.path.abspath(__file__)), "mcassets", "skins")
+        fp = os.path.join(d, h + ".png")
+        body = None
+        if os.path.isfile(fp):
+            with open(fp, "rb") as f:
+                body = f.read()
+        else:
+            with self._SKIN_LOCK:
+                try:
+                    req = urllib.request.Request("https://textures.minecraft.net/texture/" + h,
+                                                 headers={"User-Agent": "aquarius-bot-manager"})
+                    with urllib.request.urlopen(req, timeout=8) as r:
+                        data = r.read(200001)
+                    if data[:8] == b"\x89PNG\r\n\x1a\n" and len(data) <= 200000:
+                        os.makedirs(d, exist_ok=True)
+                        tmp = fp + ".tmp"
+                        with open(tmp, "wb") as f:
+                            f.write(data)
+                        os.replace(tmp, fp)
+                        body = data
+                except Exception:
+                    body = None
+        if body is None:
+            return self._json({"error": "skin unavailable"}, 404)
+        self.send_response(200)
+        self.send_header("Content-Type", "image/png")
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "private, max-age=604800")
+        self.end_headers()
+        if self.command != "HEAD":
+            self.wfile.write(body)
 
     def _control_dir(self):
         return os.path.join(os.path.dirname(os.path.abspath(__file__)), "control")
@@ -9473,11 +9672,13 @@ class Handler(BaseHTTPRequestHandler):
         `viewer_port`, else the bot's own config.json `server.viewer.port`, else 2998); ?port= overrides."""
         parts = path.split("/")
         # ['', 'api', 'instances', '<name>', 'viewer', 'state'|'map'|'chunks'|'inventory']
-        if len(parts) < 6 or parts[4] != "viewer" or parts[5] not in ("state", "map", "chunks", "inventory"):
+        if len(parts) < 6 or parts[4] != "viewer" or parts[5] not in ("state", "map", "chunks", "blocks", "inventory", "skin"):
             return self._json({"error": "not found"}, 404)
         sub = parts[5]
         name = urllib.parse.unquote(parts[3])
         inst = self._cfg()["by_name"].get(name) or {}
+        if sub == "skin":                          # the bot account's own skin, from Mojang (no proxy support needed)
+            return self._json(mojang_skin(mc_username(inst)) or {})
         port = viewer_port_for(inst)
         if q.get("port"):                          # explicit override (ad-hoc / testing)
             try:
@@ -9490,7 +9691,8 @@ class Handler(BaseHTTPRequestHandler):
             port = None                            # another bot holds this port: show offline, never the wrong bot
         if not port:                               # viewer not enabled on this bot — don't fall back to 2998
             return self._json({"offline": True})
-        upstream = {"state": "state.json", "map": "map.png", "chunks": "chunks", "inventory": "inventory"}[sub]
+        upstream = {"state": "state.json", "map": "map.png", "chunks": "chunks", "blocks": "blocks",
+                    "inventory": "inventory"}[sub]
         url = f"http://127.0.0.1:{port}/viewer/{upstream}"
         if sub == "map":
             try:
@@ -9505,8 +9707,23 @@ class Handler(BaseHTTPRequestHandler):
                 url += f"?r={r}&yb={yb}&ya={ya}"
             except (ValueError, TypeError, IndexError):
                 pass
+        elif sub == "blocks":                      # textured 3D feed (AquariusProxy /viewer/blocks)
+            try:
+                r = max(16, min(96, int(q.get('r', ['48'])[0])))
+                yb = max(16, min(96, int(q.get('yb', ['32'])[0])))
+                ya = max(16, min(96, int(q.get('ya', ['32'])[0])))
+                h = re.sub(r"[^0-9a-f]", "", (q.get('h', [''])[0] or "").lower())[:16]
+                url += f"?r={r}&yb={yb}&ya={ya}&h={h}"
+            except (ValueError, TypeError, IndexError):
+                pass
         try:
             resp = urllib.request.urlopen(url, timeout=5)
+            if sub == "blocks" and resp.status == 204:   # world unchanged since the client's hash
+                self.send_response(204)
+                self.send_header("X-Hash", resp.headers.get("X-Hash") or "")
+                self.send_header("Cache-Control", "no-store")
+                self.end_headers()
+                return
             body = resp.read()
             ctype = resp.headers.get("Content-Type") or ("application/json" if sub in ("state", "inventory") else "image/png")
         except Exception as e:
@@ -9518,7 +9735,7 @@ class Handler(BaseHTTPRequestHandler):
             return
         self.send_response(200)
         self.send_header("Content-Type", ctype)
-        for hk in ("X-Center-X", "X-Center-Z", "X-Size", "X-Encoding"):  # map pan precision + chunk encoding
+        for hk in ("X-Center-X", "X-Center-Z", "X-Size", "X-Encoding", "X-Hash"):  # map pan precision + chunk encoding
             hv = resp.headers.get(hk)
             if hv:
                 self.send_header(hk, hv)
@@ -9870,6 +10087,8 @@ class Handler(BaseHTTPRequestHandler):
 
         if path.startswith("/api/instances/") and "/viewer/" in path:
             return self._viewer_relay(path, q)
+        if path.startswith("/mcassets/"):
+            return self._serve_mcasset(path)
 
         # explored-chunk map tiles + per-bot record state + waypoints (local; a selected remote
         # node was already proxied above, and serves these from its own disk the same way).
@@ -9941,6 +10160,10 @@ class Handler(BaseHTTPRequestHandler):
 
         if path == "/api/settings":
             return self._json(get_settings(self._cfg()))
+
+        # this person's own look (named users + guest links; the owner gets the fleet theme)
+        if path == "/api/my_appearance":
+            return self._json(my_appearance(self._cfg(), princ))
 
         # is the manager behind its upstream branch? (cached quiet git fetch; no pull)
         if path == "/api/update/check":
@@ -10582,6 +10805,15 @@ class Handler(BaseHTTPRequestHandler):
             action = {"start": start, "stop": stop, "restart": restart}[m.group(1)]
             results = {i["name"]: action(i) for i in cfg["instances"]}
             return self._json({"results": results})
+
+        # save this person's own look (only ever their own record; see save_my_appearance)
+        if path == "/api/my_appearance":
+            try:
+                p = json.loads(self._read_body() or b"{}")
+                return self._json({"ok": True, **save_my_appearance(cfg, princ, p.get("theme"),
+                                                                     reset=bool(p.get("reset")))})
+            except ValueError as e:
+                return self._json({"error": str(e)}, 400)
 
         # save settings (theme / system toggle)
         if path == "/api/settings":
@@ -12821,6 +13053,7 @@ table.tbl tr:hover td{background:#ffffff05}
 .guest-badge{display:inline-flex;align-items:center;gap:.3rem;font-size:.72rem;font-weight:700;color:var(--acc);
   border:1px solid var(--acc);border-radius:8px;padding:.2rem .5rem;background:color-mix(in srgb,var(--acc) 12%,transparent)}
 body.guest .owner-only{display:none!important}
+body:not(.guest) .scoped-only{display:none!important}
 /* hide per-card controls above the guest's tier (server enforces regardless) */
 body.guest-view .cap-operate,body.guest-view .cap-config,body.guest-operate .cap-config{display:none!important}
 .shbots{display:flex;flex-direction:column;gap:.1rem;max-height:230px;overflow:auto;border:1px solid var(--line);border-radius:9px;padding:.3rem;background:#06090c}
@@ -12980,6 +13213,7 @@ body.tf-client #abmNodeBar{display:none}
   <div class="bulk">
     <button onclick="manualRefresh(this)" title="Refresh now">🔄 Refresh</button>
     <span id="guestBadge" class="guest-badge" style="display:none"></span>
+    <button class="scoped-only" onclick="openMyAppearance()" title="Change how the dashboard looks for you">🎨 Appearance</button>
     <button class="owner-only" onclick="openSettings()">⚙ Settings</button>
     <button class="owner-only" onclick="openConnection()">🔗 Connect</button>
     <button class="owner-only" onclick="openBoxes()">🖥 Boxes</button>
@@ -13010,6 +13244,44 @@ body.tf-client #abmNodeBar{display:none}
   <div id="viewNotifications" style="display:none"></div>
 </main>
 </div></div>
+
+<div class="scrim" id="myApScrim" onclick="closeMyAppearance(event)">
+  <div class="modal" style="width:min(560px,94vw)" onclick="event.stopPropagation()">
+    <div class="mhead">🎨 Appearance</div>
+    <div class="hint" style="margin:-.3rem 0 .8rem" id="maIntro">Pick how the dashboard looks for you. Only you see this; it doesn't change anyone else's view.</div>
+    <div class="hint" style="margin-bottom:.5rem">Theme</div>
+    <div id="maPresetRow" style="display:flex;gap:.5rem;flex-wrap:wrap;margin-bottom:.9rem"></div>
+    <label>Accent colour <span class="hint">blank = the theme's own colour</span>
+      <div style="display:flex;gap:.5rem;align-items:center">
+        <input type="color" id="maAccentPick" style="width:48px;height:38px;padding:2px;background:#06090c;border:1px solid var(--line);border-radius:9px">
+        <input id="maAccentHex" placeholder="#3ddc97" style="flex:1" autocomplete="off">
+        <button onclick="maPickAccent('')">Clear</button>
+      </div>
+    </label>
+    <div id="maSwatches" style="display:flex;gap:.4rem;flex-wrap:wrap;margin:.45rem 0 .9rem"></div>
+    <label>Font
+      <select id="maFont" onchange="MA.font=this.value;maPreview()" style="font-size:.84rem;padding:.5rem .6rem;width:100%"></select>
+    </label>
+    <div class="hint" style="margin:.8rem 0 .4rem">Text size</div>
+    <div id="maDensity" style="display:flex;flex-wrap:wrap;gap:.6rem 1rem;margin-bottom:.9rem;font-size:.84rem">
+      <label style="flex-direction:row;align-items:center;gap:.35rem;color:var(--txt);font-weight:400"><input type="radio" name="maDensity" value="compact" style="width:auto" onchange="MA.density='compact';maPreview()"> Compact</label>
+      <label style="flex-direction:row;align-items:center;gap:.35rem;color:var(--txt);font-weight:400"><input type="radio" name="maDensity" value="" style="width:auto" onchange="MA.density='';maPreview()"> Normal</label>
+      <label style="flex-direction:row;align-items:center;gap:.35rem;color:var(--txt);font-weight:400"><input type="radio" name="maDensity" value="spacious" style="width:auto" onchange="MA.density='spacious';maPreview()"> Large</label>
+      <label style="flex-direction:row;align-items:center;gap:.35rem;color:var(--txt);font-weight:400"><input type="radio" name="maDensity" value="bigger" style="width:auto" onchange="MA.density='bigger';maPreview()"> Bigger</label>
+      <label style="flex-direction:row;align-items:center;gap:.35rem;color:var(--txt);font-weight:400"><input type="radio" name="maDensity" value="huge" style="width:auto" onchange="MA.density='huge';maPreview()"> HUGE</label>
+    </div>
+    <label>Background picture link <span class="hint">blank = plain theme colour</span>
+      <input id="maBg" placeholder="https://…/wallpaper.jpg" autocomplete="off" oninput="MA.bg_image=this.value.trim();maPreview()"></label>
+    <label style="margin-top:.5rem">Darken the picture <span class="hint" id="maDimVal"></span>
+      <input type="range" id="maDim" min="0" max="95" value="60" style="width:100%" oninput="MA.bg_dim=this.value/100;$('maDimVal').textContent=this.value+'%';maPreview()"></label>
+    <div class="mbar" style="margin-top:.9rem">
+      <span class="msg" id="maMsg" style="color:var(--dim)"></span>
+      <button onclick="resetMyAppearance()" title="Go back to the look the owner picked">Reset to default</button>
+      <button onclick="closeMyAppearance()">Cancel</button>
+      <button class="go" onclick="saveMyAppearance()">Save</button>
+    </div>
+  </div>
+</div>
 
 <div class="scrim" id="shareScrim" onclick="closeShares(event)">
   <div class="modal" style="width:min(640px,94vw)" onclick="event.stopPropagation()">
@@ -13583,12 +13855,13 @@ body.tf-client #abmNodeBar{display:none}
     </style>
     <div id="vwPovWrap" style="display:none;position:relative;width:100%;max-width:600px;margin:0 auto;aspect-ratio:1;background:#06090c;border:1px solid var(--line);border-radius:10px;overflow:hidden">
       <canvas id="vwPov" style="position:absolute;inset:0;width:100%;height:100%"></canvas>
+      <iframe id="vwPov3d" title="3D view" allow="fullscreen" style="display:none;position:absolute;inset:0;width:100%;height:100%;border:0;z-index:4;background:#000"></iframe>
       <div id="vwPovMsg" style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;text-align:center;color:var(--dim);font-family:var(--mono);font-size:.74rem;padding:1rem">loading 3D…</div>
       <div style="position:absolute;top:.4rem;right:.4rem;display:flex;gap:.3rem">
         <button id="vwCam1" onclick="vwSetCam('1st')" style="font-size:.62rem;padding:.2rem .45rem;border:1px solid var(--acc-dim);background:var(--panel);color:var(--acc);border-radius:6px;cursor:pointer">1st</button>
         <button id="vwCam3" onclick="vwSetCam('3rd')" style="font-size:.62rem;padding:.2rem .45rem;border:1px solid var(--line);background:var(--panel);color:var(--txt);border-radius:6px;cursor:pointer">3rd</button>
       </div>
-      <div style="position:absolute;top:.4rem;left:.5rem;font-family:var(--mono);font-size:.6rem;color:#cdd9e2cc;text-shadow:0 1px 2px #000">fullbright</div>
+      <div style="position:absolute;top:.4rem;left:.5rem;font-family:var(--mono);font-size:.6rem;color:#cdd9e2cc;text-shadow:0 1px 2px #000">basic view (this bot's proxy has no textured feed)</div>
       <div style="position:absolute;bottom:.4rem;right:.4rem;display:flex;gap:.3rem;align-items:center">
         <span style="font-family:var(--mono);font-size:.55rem;color:#cdd9e2aa;text-shadow:0 1px 2px #000">range</span>
         <button id="vwD32" onclick="vwSetDist(32)" style="font-size:.6rem;padding:.15rem .4rem;border:1px solid var(--line);background:var(--panel);color:var(--txt);border-radius:6px;cursor:pointer">32</button>
@@ -13703,10 +13976,12 @@ body.tf-client #abmNodeBar{display:none}
         <div class="hint" style="margin-bottom:.5rem">Theme preset</div>
         <div id="presetRow" style="display:flex;gap:.5rem;flex-wrap:wrap;margin-bottom:.9rem"></div>
         <div class="hint" style="margin-bottom:.4rem">Density</div>
-        <div id="densityRow" style="display:flex;gap:1rem;margin-bottom:.9rem;font-size:.84rem">
+        <div id="densityRow" style="display:flex;flex-wrap:wrap;gap:.6rem 1rem;margin-bottom:.9rem;font-size:.84rem">
           <label style="flex-direction:row;align-items:center;gap:.35rem;color:var(--txt);font-weight:400"><input type="radio" name="density" value="" style="width:auto" onchange="SELDENSITY='';previewTheme()"> Comfortable</label>
           <label style="flex-direction:row;align-items:center;gap:.35rem;color:var(--txt);font-weight:400"><input type="radio" name="density" value="compact" style="width:auto" onchange="SELDENSITY='compact';previewTheme()"> Compact</label>
           <label style="flex-direction:row;align-items:center;gap:.35rem;color:var(--txt);font-weight:400"><input type="radio" name="density" value="spacious" style="width:auto" onchange="SELDENSITY='spacious';previewTheme()"> Spacious</label>
+          <label style="flex-direction:row;align-items:center;gap:.35rem;color:var(--txt);font-weight:400"><input type="radio" name="density" value="bigger" style="width:auto" onchange="SELDENSITY='bigger';previewTheme()"> Bigger</label>
+          <label style="flex-direction:row;align-items:center;gap:.35rem;color:var(--txt);font-weight:400"><input type="radio" name="density" value="huge" style="width:auto" onchange="SELDENSITY='huge';previewTheme()"> HUGE</label>
         </div>
       </div>
 
@@ -15304,7 +15579,7 @@ function closeViewer(e){
   $('vwScrim').classList.remove('open');
   clearInterval(vwStateT); vwStateT=null;
   clearTimeout(vwStreamRetry); vwStreamRetry=null;
-  vwCloseStream(); vwControlStop();
+  vwCloseStream(); vwControlStop(); vwPov3dStop();
   if(vwRAF){ cancelAnimationFrame(vwRAF); vwRAF=null; }
   VW=null;
 }
@@ -15489,9 +15764,37 @@ function vwSetTab(t){
   $('vwPovWrap').style.display = t==='pov'?'block':'none';
   $('vwControlWrap').style.display = t==='control'?'block':'none';
   const md=$('vwModal'); if(md) md.style.width = (t==='control'?'min(1040px,96vw)':'min(760px,96vw)');
-  if(t==='pov'){ vwInitPov(); vwControlStop(); }
+  if(t!=='pov') vwPov3dStop();
+  if(t==='pov'){ vwPovOpen(); vwControlStop(); }
   else if(t==='control'){ vwControlStart(); }
   else { vwControlStop(); }
+}
+// POV: the textured 3D view (control/view3d.html) is the default whenever the bot's proxy serves /viewer/blocks;
+// bots without it (stock ZenithProxy, older AquariusProxy) fall back to the basic voxel view below.
+let vwPov3dFor=null, vwPov3dOk={};
+async function vwPovOpen(){
+  const name=VW; if(!name) return;
+  let ok=vwPov3dOk[name];
+  if(ok===undefined){
+    try{
+      const r=await fetch('/api/instances/'+encodeURIComponent(name)+'/viewer/blocks?r=16&yb=16&ya=16',{cache:'no-store'});
+      ok=r.ok && (r.headers.get('Content-Type')||'').indexOf('octet-stream')>=0;
+    }catch(_){ ok=false; }
+    if(ok) vwPov3dOk[name]=true;          // a "no" isn't cached: the bot may just be offline right now
+  }
+  if(VW!==name || vwTab!=='pov') return;
+  const fr=$('vwPov3d');
+  if(ok){
+    fr.style.display='block';
+    if(vwPov3dFor!==name){ fr.src='/control/view3d.html?embed=1&inst='+encodeURIComponent(name); vwPov3dFor=name; }
+  } else {
+    vwPov3dStop(); vwInitPov();
+  }
+}
+function vwPov3dStop(){
+  const fr=$('vwPov3d'); if(!fr) return;
+  if(vwPov3dFor!==null){ fr.src='about:blank'; vwPov3dFor=null; }   // unload: stops its world/stream polling
+  fr.style.display='none';
 }
 function vwSetCam(m){
   vwCam3rd=(m==='3rd');
@@ -16233,6 +16536,10 @@ function applyTheme(s){
   // density scales rem-based sizing via the root font-size
   document.documentElement.style.fontSize =
     (s.theme.density==='compact')?'14px':((s.theme.density==='spacious')?'17.5px':'');
+  // Bigger / HUGE zoom the page itself (header + cards) 2x / 3x. Pop-up windows are outside
+  // #app and keep their normal size, so the Appearance window can always be reached to undo it.
+  const appEl=document.getElementById('app');
+  if(appEl) appEl.style.zoom=(s.theme.density==='huge')?'3':((s.theme.density==='bigger')?'2':'');
   // font pairing → --sans / --mono (lazily fetch the Google Fonts stylesheet)
   const fonts=s.fonts||{};
   const fkey=(s.theme.font&&fonts[s.theme.font])?s.theme.font:'aquarius';
@@ -16251,6 +16558,7 @@ function applyTheme(s){
 }
 async function loadSettings(){
   SETTINGS=await api('/api/settings');
+  if(!SETTINGS||SETTINGS.error||!SETTINGS.theme) return SETTINGS;   // scoped users: their look comes from /api/my_appearance
   applyTheme(SETTINGS);
   renderSidebar();
   return SETTINGS;
@@ -18522,6 +18830,70 @@ async function resetPerms(){
   $('permsScrim').classList.remove('open'); loadUsers();
 }
 
+/* ---- My appearance (named users + guest links): a personal theme on top of the owner's ---- */
+let MYAP=null, MA={};
+function maApply(theme){ if(MYAP) applyTheme({presets:MYAP.presets,fonts:MYAP.fonts,theme}); }
+async function loadMyAppearance(){
+  let d; try{ d=await api('/api/my_appearance'); }catch(e){ return; }
+  if(!d||d.error||!d.theme) return;
+  MYAP=d; maApply(d.theme);
+}
+function maPreview(){ maApply({...MA}); }
+function maPickAccent(c){ MA.accent=c; $('maAccentHex').value=c; $('maAccentPick').value=c||((MYAP.presets[MA.preset]||{}).accent||'#3ddc97'); maPreview(); }
+function maPickPreset(k){
+  MA.preset=k;
+  document.querySelectorAll('#maPresetRow .chip').forEach(c=>c.classList.toggle('sel',c.dataset.k===k));
+  if(!MA.accent) $('maAccentPick').value=(MYAP.presets[k]||{}).accent||'#3ddc97';
+  maPreview();
+}
+function maFill(){
+  MA={...MYAP.theme};
+  const presets=MYAP.presets||{}, fonts=MYAP.fonts||{};
+  if(!presets[MA.preset]) MA.preset='midnight';
+  if(!fonts[MA.font]) MA.font='aquarius';
+  $('maPresetRow').innerHTML=Object.keys(presets).map(k=>`
+    <div class="chip ${k===MA.preset?'sel':''}" data-k="${esc(k)}" onclick="maPickPreset('${esc(k)}')">
+      <span class="sw" style="background:${esc(presets[k].accent)}"></span>${esc(k)}</div>`).join('');
+  $('maAccentHex').value=MA.accent||'';
+  $('maAccentPick').value=MA.accent||(presets[MA.preset]||{}).accent||'#3ddc97';
+  $('maAccentHex').oninput=()=>{ MA.accent=$('maAccentHex').value.trim(); if(/^#([0-9a-f]{3}|[0-9a-f]{6})$/i.test(MA.accent)) $('maAccentPick').value=MA.accent; maPreview(); };
+  $('maAccentPick').oninput=()=>{ MA.accent=$('maAccentPick').value; $('maAccentHex').value=MA.accent; maPreview(); };
+  $('maSwatches').innerHTML=ACCENT_SWATCHES.map(c=>`<span title="${c}" onclick="maPickAccent('${c}')" style="width:22px;height:22px;border-radius:6px;cursor:pointer;background:${c};border:1px solid var(--line)"></span>`).join('');
+  $('maFont').innerHTML=Object.keys(fonts).map(k=>`<option value="${esc(k)}"${k===MA.font?' selected':''}>${esc(fonts[k].label||k)}</option>`).join('');
+  document.querySelectorAll('#maDensity input[name=maDensity]').forEach(r=>{ r.checked=(r.value===(MA.density||'')); });
+  $('maBg').value=MA.bg_image||'';
+  const dim=Math.round(((MA.bg_dim==null)?0.6:MA.bg_dim)*100);
+  $('maDim').value=dim; $('maDimVal').textContent=dim+'%';
+  const custom=Object.keys(MYAP.mine||{}).length>0;
+  $('maMsg').style.color='var(--dim)';
+  $('maMsg').textContent=MYAP.personal?(custom?'using your own look':'using the default look'):'';
+}
+async function openMyAppearance(){
+  if(!MYAP) await loadMyAppearance();
+  if(!MYAP){ alert('Could not load appearance settings. Try again in a moment.'); return; }
+  if(!MYAP.personal) $('maIntro').textContent='This changes the look for everyone. Save it from Settings → Appearance.';
+  maFill();
+  $('myApScrim').classList.add('open');
+}
+function closeMyAppearance(e){
+  if(e&&e.target.id!=='myApScrim') return;
+  $('myApScrim').classList.remove('open');
+  if(MYAP) maApply(MYAP.theme);          // drop any unsaved preview
+}
+async function saveMyAppearance(){
+  $('maMsg').style.color='var(--dim)'; $('maMsg').textContent='saving…';
+  const theme={preset:MA.preset,accent:MA.accent||'',font:MA.font,density:MA.density||'',bg_image:MA.bg_image||'',bg_dim:(MA.bg_dim==null?0.6:MA.bg_dim)};
+  let d; try{ d=await api('/api/my_appearance','POST',{theme}); }catch(e){ d={error:'could not reach the manager'}; }
+  if(!d||d.error){ $('maMsg').style.color='var(--crash)'; $('maMsg').textContent='✗ '+((d&&d.error)||'failed'); return; }
+  MYAP=d; maApply(d.theme); $('myApScrim').classList.remove('open');
+}
+async function resetMyAppearance(){
+  $('maMsg').style.color='var(--dim)'; $('maMsg').textContent='resetting…';
+  let d; try{ d=await api('/api/my_appearance','POST',{reset:true}); }catch(e){ d={error:'could not reach the manager'}; }
+  if(!d||d.error){ $('maMsg').style.color='var(--crash)'; $('maMsg').textContent='✗ '+((d&&d.error)||'failed'); return; }
+  MYAP=d; maApply(d.theme); maFill(); $('maMsg').textContent='✓ back to the default look';
+}
+
 /* ---- principal gating (owner vs scoped guest) ---- */
 async function applyPrincipal(){
   let d; try{ d=await (await fetch('/api/authstatus')).json(); }catch(e){ return; }
@@ -18533,6 +18905,7 @@ async function applyPrincipal(){
   if(scoped){
     const cap=d.capability||'view';
     document.body.classList.add('guest','guest-'+cap);
+    loadMyAppearance();                  // their own look (or the owner's, until they pick one)
     if(b){ b.style.display='inline-flex'; b.textContent=(p==='user')?(d.username+' · '+(d.role||cap)):('Guest · '+cap); }
     // belt-and-suspenders: hide any owner-only control the layout built without the class
     document.querySelectorAll('button[onclick]').forEach(el=>{

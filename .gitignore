@@ -33,3 +33,7 @@ manager-stderr.log
 .abm-state/
 # local test bot instance (its own config, logs, private Python)
 /testbot/
+mcassets/
+
+# Hand-made backups next to live files (e.g. manager.py.bak-pre-<change>-<date>)
+*.bak-pre-*

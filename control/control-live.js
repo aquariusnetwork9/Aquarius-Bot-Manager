@@ -234,6 +234,7 @@
         if(/fullscreen/i.test(label)){ openFullscreenMap(); return; }
         if(SAVE_RE.test(label)){ toast('saved locally — live config save arrives in v3.1','ok',3000); return; }
         if(cur==='elytra' && /fly/i.test(label)){ elytraFly(); return; }
+        if(cur==='pearl' && /load/i.test(label) && ppCfg()){ ppLoadDefault(); return; }   // load a player's default pearl
         if(STOP_RE.test(label)) setEnabled(cur, false);
         else setEnabled(cur, true);
       });
@@ -409,12 +410,14 @@
 
   /* ---------------- live config (v3.1) ---------------- */
   /* modules not under client.extra.<lcfirst(raw)> get an explicit root */
-  var CFG_ROOT_OVERRIDE = { account:'authentication', discord:'discord', livemap:'server.viewer' };
+  var CFG_ROOT_OVERRIDE = { account:'authentication', discord:'discord', livemap:'server.viewer', pearl:'client.extra.pearlPlus' };
 
   function fetchConfig(){
     return fetch(api('/control/config'), {cache:'no-store'})
       .then(function(r){ if(!r.ok) throw 0; return r.json(); })
-      .then(function(d){ LIVE.config = (d && !d.offline) ? d : null; return LIVE.config; })
+      .then(function(d){ LIVE.config = (d && !d.offline) ? d : null;
+        if(MAP['pearl'] && ppCfg()) MAP['pearl'].metric = ppMetric();   // real pearl count instead of the mockup's
+        return LIVE.config; })
       .catch(function(){ LIVE.config = null; });
   }
   function getPath(obj, path){ var o=obj, ps=path.split('.'); for(var i=0;i<ps.length;i++){ if(o==null) return undefined; o=o[ps[i]]; } return o; }
@@ -432,7 +435,8 @@
     'client.extra.kitMaker.kits':'saved kit',
     'client.extra.kitMaker.captured':'detected slot',
     'client.extra.elytraPilot.tripRoutes':'trip',
-    'client.extra.pearlLoader.pearls':'pearl'
+    'client.extra.pearlLoader.pearls':'pearl',
+    'client.extra.pearlPlus.players':'player'
   };
 
   /* collapsible panels — state persisted per panel key so a re-render keeps your choice */
@@ -475,7 +479,7 @@
       var path=base+'.'+k, t=typeof v;
       if(t==='boolean'||t==='number'||t==='string') html+=cfgFieldHtml(path, prettyKey(k), v);
       else if(LIST_CONTAINER_PATHS[path]){ var noun=LIST_CONTAINER_PATHS[path], cn=Array.isArray(v)?v.length:Object.keys(v).length;
-        html+='<div class="lcRow"><span class="lcLbl">'+esc(prettyKey(k))+'</span><span class="lcCtl lcRO">'+cn+' '+noun+(cn===1?'':'s')+' · edit in the list above</span></div>'; }
+        html+='<div class="lcRow"><span class="lcLbl">'+esc(prettyKey(k))+'</span><span class="lcCtl lcRO">'+cn+' '+noun+(cn===1?'':'s')+(noun==='player'?' · pearls are listed under Pearl locations':' · edit in the list above')+'</span></div>'; }
       else if(Array.isArray(v)) html+='<div class="lcRow"><span class="lcLbl">'+esc(prettyKey(k))+'</span><span class="lcCtl lcRO">'+v.length+' item'+(v.length===1?'':'s')+' · edit via console</span></div>';
       else if(t==='object' && depth<2) html+='<div class="lcSub">'+esc(prettyKey(k))+'</div>'+cfgNodeHtml(v, path, depth+1);
     }
@@ -905,6 +909,139 @@
       rowText:function(i,p){ return { title:(p.id||('#'+i)), sub:p.x+', '+p.y+', '+p.z }; },
       form:pearlFormHtml, collect:pearlCollect }
   };
+
+  /* ===================== Pearl Stasis — the bot's real PearlPlus pearls =====================
+     AquariusProxy keeps stasis pearls PER PLAYER under client.extra.pearlPlus.players
+     ({uuid:{playerName, defaultPearlId, pearls:{id:{pearlId,x,y,z}}}}); the old pearlLoader list
+     is empty on these bots. The Pearl Stasis page lists those pearls grouped by player and drives
+     them with the bot's own `pp` console commands (load / add / del), which save to the config
+     themselves. Bots without PearlPlus keep the old pearlLoader list editor. */
+  var PP_PATH='client.extra.pearlPlus';
+  var PP_NAME_RE=/^[A-Za-z0-9_]{1,16}$/, PP_ID_RE=/^[A-Za-z0-9_.\-]{1,32}$/;
+  function ppCfg(){ var p=LIVE.config?getPath(LIVE.config, PP_PATH):null;
+    return (p && typeof p==='object' && p.players && typeof p.players==='object') ? p : null; }
+  function ppPlayers(){
+    var p=ppCfg(); if(!p) return [];
+    return Object.keys(p.players).map(function(uuid){
+      var pl=p.players[uuid]||{}, pe=(pl.pearls && typeof pl.pearls==='object')?pl.pearls:{};
+      var def=pl.defaultPearlId||p.defaultPearlId||'';
+      var pearls=Object.keys(pe).map(function(k){ var v=pe[k]||{}, id=v.pearlId||k;
+        return { id:id, x:v.x, y:v.y, z:v.z, isDef:id===def }; })
+        .sort(function(a,b){ return a.id.localeCompare(b.id); });
+      return { uuid:uuid, name:pl.playerName||uuid.slice(0,8), def:def, pearls:pearls };
+    }).sort(function(a,b){ return a.name.toLowerCase().localeCompare(b.name.toLowerCase()); });
+  }
+  function ppMetric(){
+    var ps=ppPlayers(), n=0, p=ppCfg(); ps.forEach(function(pl){ n+=pl.pearls.length; });
+    return n+' pearl'+(n===1?'':'s')+' · '+ps.length+' player'+(ps.length===1?'':'s')+
+      (p && p.defaultPearlId ? ' · default “'+p.defaultPearlId+'”' : '');
+  }
+  /* run a pp command, then re-read the config so the list shows what the bot really saved */
+  function ppRun(cmd){
+    return runCommand(cmd, {label:cmd.split(' ').slice(0,2).join(' ')})
+      .then(function(d){ setTimeout(refreshAfterMutate, 500); return d; });
+  }
+  function ppFormHtml(val){ var v=val||{};
+    return leHint('Save a stasis pearl for a player. The coordinates are the block the bot uses to pull the pearl (trapdoor, button, lever…). Tip: aim the bot at it and hit 📍.')+
+      leTextRow('Player name','ppPlayer','Minecraft name', v.player||'', false)+
+      leTextRow('Pearl name','ppId','e.g. Base', '', false)+
+      leCoordRow('Pull block','pp', undefined);
+  }
+  function ppCollect(ov){
+    var pl=leVal(ov,'ppPlayer').trim(), id=leVal(ov,'ppId').trim();
+    if(!PP_NAME_RE.test(pl)) throw new Error('Enter the player’s Minecraft name (letters, numbers, _).');
+    if(!PP_ID_RE.test(id)) throw new Error('Give the pearl a one-word name (letters, numbers, _ . -).');
+    var c=leCoord(ov,'pp','the pull block');
+    return ppRun('pp add '+pl+' '+id+' '+c.x+' '+c.y+' '+c.z);
+  }
+  /* the header's "▶ Load pearl": pick a player, load THEIR default pearl (falls back to their only pearl) */
+  function ppDefaultFor(pl){
+    for(var i=0;i<pl.pearls.length;i++) if(pl.pearls[i].isDef) return pl.pearls[i];
+    return pl.pearls.length===1 ? pl.pearls[0] : null;
+  }
+  function ppLoadFormHtml(){
+    var opts=ppPlayers().filter(function(pl){ return ppDefaultFor(pl); }).map(function(pl){
+      var d=ppDefaultFor(pl); return [pl.name, pl.name+' — '+d.id]; });
+    if(!opts.length) return leHint('No player has a default pearl yet. Load a pearl from the list instead.');
+    return leHint('Pick the player. The bot pulls their default pearl, which teleports them to it.')+
+      leSelectRow('Player','ppLoadPl', opts, opts[0][0]);
+  }
+  function ppLoadCollect(ov){
+    var name=leVal(ov,'ppLoadPl'); if(!name) throw new Error('No player has a default pearl yet.');
+    var pl=ppPlayers().filter(function(p){ return p.name===name; })[0], d=pl?ppDefaultFor(pl):null;
+    if(!d) throw new Error(name+' has no default pearl.');
+    return ppRun('pp load '+pl.name+' '+d.id);
+  }
+  var PP_LOAD_SPEC={ title:'Load pearl', addLabel:'Load default pearl', noun:'pearl', kind:'list', form:ppLoadFormHtml, collect:ppLoadCollect,
+    wire:function(ov){ var b=ov.querySelector('.leSaveBtn'); if(b) b.textContent='▶ Load';
+      var t=ov.querySelector('.leTitle'); if(t && t.firstChild && t.firstChild.nodeType===3) t.firstChild.nodeValue='▶ Load default pearl'; } };
+  function ppLoadDefault(){
+    if(!ppCfg()){ toast('this bot has no saved pearls','err',3200); return; }
+    openForm(PP_LOAD_SPEC,'add',null,null);
+  }
+  var PP_SPEC={ title:'Pearl locations', addLabel:'Add pearl', noun:'pearl', kind:'list', form:ppFormHtml, collect:ppCollect };
+
+  function injectPpCss(){
+    if(document.getElementById('ppCss')) return;
+    var st=document.createElement('style'); st.id='ppCss';
+    st.textContent=
+      '.ppList{max-height:none}'+
+      '.ppPl{margin-bottom:.55rem}'+
+      '.ppPlHead{display:flex;align-items:center;gap:.45rem;padding:.15rem .15rem .3rem}'+
+      '.ppPlName{font-weight:700;font-size:.82rem}'+
+      '.ppPlSub{flex:1;font-family:var(--mono,monospace);font-size:.6rem;color:var(--dim,#7b8a98)}'+
+      '.ppIt{cursor:default}.ppIt+.ppIt{margin-top:.35rem}'+
+      '.ppDef{font-family:var(--mono,monospace);font-size:.56rem;color:var(--acc,#3ddc97);border:1px solid var(--acc-dim,#1f7a55);border-radius:5px;padding:.02rem .3rem;margin-left:.3rem;vertical-align:middle}'+
+      '.ppBtn{flex:none;font:inherit;font-size:.7rem;font-weight:700;background:#06090c;color:#cdd9e2;border:1px solid var(--line,#1d2730);border-radius:7px;padding:.25rem .5rem;cursor:pointer}'+
+      '.ppBtn:hover{border-color:var(--acc-dim,#1f7a55)}'+
+      '.ppLoad{color:var(--acc,#3ddc97);border-color:var(--acc-dim,#1f7a55)}'+
+      '.ppDel:hover{border-color:var(--crash,#ff5d5d)}'+
+      'body.maskcoords .ppIt .c{filter:blur(5px);user-select:none}';   // pearl coords hide with 🙈 Mask coordinates
+    document.head.appendChild(st);
+  }
+  function buildPearlPanel(){
+    if(!ppCfg()) return false;                              // no PearlPlus on this bot → caller uses the old list
+    injectPpCss();
+    var players=ppPlayers(), total=0; players.forEach(function(p){ total+=p.pearls.length; });
+    var canEdit=moduleConfig('pearl'), canLoad=moduleUse('pearl');
+    var body=players.map(function(pl){
+      var rows=pl.pearls.map(function(pe){
+        var acts=(canLoad?'<button class="ppBtn ppLoad" title="Load this pearl (pulls '+esc(pl.name)+' to it)" data-pl="'+esc(pl.name)+'" data-id="'+esc(pe.id)+'">▶ Load</button>':'')+
+                 (canEdit?'<button class="ppBtn ppDel" title="Delete this pearl" data-pl="'+esc(pl.name)+'" data-id="'+esc(pe.id)+'">🗑</button>':'');
+        return '<div class="it ppIt"><span class="it-ic">🔮</span><div class="it-bd"><div class="n">'+esc(pe.id)+
+          (pe.isDef?' <span class="ppDef">default</span>':'')+'</div><div class="c">'+esc(pe.x+', '+pe.y+', '+pe.z)+'</div></div>'+acts+'</div>';
+      }).join('') || '<div class="leEmpty">No pearls saved.</div>';
+      return '<div class="ppPl"><div class="ppPlHead"><span class="ppPlName">'+esc(pl.name)+'</span>'+
+        '<span class="ppPlSub">'+pl.pearls.length+' pearl'+(pl.pearls.length===1?'':'s')+'</span>'+
+        (canEdit?'<button class="ppBtn ppAddFor" title="Add a pearl for '+esc(pl.name)+'" data-pl="'+esc(pl.name)+'">＋</button>':'')+
+        '</div>'+rows+'</div>';
+    }).join('');
+    var html='<h3>Pearl locations<span class="sub">'+total+'</span></h3>'+
+      '<div class="list ppList">'+(body||'<div class="leEmpty">No pearls yet. Players get one when the bot sees them throw a pearl into a stasis chamber, or add one below.</div>')+'</div>'+
+      (canEdit?'<div class="addrow ppAddRow">＋ Add pearl</div>':'');
+    var pane=document.getElementById('listPane');           // v1: the left panel
+    if(pane){ pane.innerHTML=html; }
+    else {                                                   // v2/v3: a panel at the top of the config column
+      var cont=$(LO.cfg); if(!cont) return true;
+      var old=document.getElementById('ppPanel'); if(old) old.remove();
+      pane=document.createElement('div'); pane.id='ppPanel'; pane.className='lePanel'; pane.innerHTML=html;
+      cont.insertBefore(pane, cont.firstChild);
+    }
+    makeCollapsible(pane, pane.querySelector('h3'), 'pp:'+cur, false);
+    var mt=$(LO.metric); if(mt) mt.textContent=ppMetric();
+    [].forEach.call(pane.querySelectorAll('.ppLoad'), function(b){ b.onclick=function(ev){ ev.stopPropagation();
+      var pl=this.dataset.pl, id=this.dataset.id;
+      if(!window.confirm('Load pearl “'+id+'” for '+pl+'?\nThe bot pulls the pearl, which teleports '+pl+' to it.')) return;
+      ppRun('pp load '+pl+' '+id); }; });
+    [].forEach.call(pane.querySelectorAll('.ppDel'), function(b){ b.onclick=function(ev){ ev.stopPropagation();
+      var pl=this.dataset.pl, id=this.dataset.id;
+      if(!window.confirm('Delete pearl “'+id+'” for '+pl+'?\nThe pearl stays in the chamber; the bot just forgets it.')) return;
+      ppRun('pp del '+pl+' '+id); }; });
+    [].forEach.call(pane.querySelectorAll('.ppAddFor'), function(b){ b.onclick=function(ev){ ev.stopPropagation();
+      openForm(PP_SPEC,'add',null,{player:this.dataset.pl}); }; });
+    var add=pane.querySelector('.ppAddRow'); if(add){ add.style.cursor='pointer'; add.onclick=function(){ openForm(PP_SPEC,'add',null,null); }; }
+    return true;
+  }
 
   function leMutate(op, path, body){
     var payload={ op:op, path:path };
@@ -1743,6 +1880,7 @@
     wireLivePickers();                                             // make the chip+dropdown pickers live + persistent
     if(cur==='trader'){ buildListEditor(); buildGroupsPanel(); }   // trader: trades editor (right) + groups (left)
     else if(cur==='kitmaker'){ buildKitMaker(); }                 // kit maker: live grid (left) + setup/status (right)
+    else if(cur==='pearl' && buildPearlPanel()){}                 // pearl: the bot's real PearlPlus pearls, per player
     else if(LIST_EDITORS[cur]){ buildLeftLiveList(LIST_EDITORS[cur]); }  // elytra/pearl: live list in the nice left panel
     wireAddRows();
     if(MAP[cur] && MAP[cur].signature==='liveMap') bindMap();

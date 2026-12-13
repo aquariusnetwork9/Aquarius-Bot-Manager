@@ -454,6 +454,34 @@ def _instance_info(cfg, name):
             "hostname": _hostname(cfg, name)}
 
 
+def fleet_status(mgr, cfg):
+    """Read-only status of EVERY instance for the Discord status board: process state, server connection (in game /
+    in queue + position / offline), prio, the Minecraft account, the server and the bot's own Discord channel (so a
+    board can show only the bots of its Discord server). No proxies, logins, tokens or paths."""
+    out = []
+    for inst in cfg["instances"]:
+        row = {"name": inst["name"], "status": "unknown", "state": "offline", "queue": None, "prio": None,
+               "account": None, "server": None, "autostart": bool(inst.get("autostart"))}
+        try:
+            st = mgr.instance_status(inst)
+            row["status"] = st
+            cs = mgr.connection_state(inst, st) if st == "running" else {"state": "offline", "queue": None}
+            row["state"], row["queue"] = cs.get("state"), cs.get("queue")
+            row["account"] = mgr.mc_username(inst)
+            text, _ = mgr.read_instance_config(inst)
+            data = json.loads(text) if text else {}
+            auth = data.get("authentication") if isinstance(data.get("authentication"), dict) else {}
+            row["prio"] = auth.get("prio") is True
+            srv = ((data.get("client") or {}).get("server") or {}) if isinstance(data.get("client"), dict) else {}
+            row["server"] = srv.get("address") if isinstance(srv, dict) else None
+            disc = data.get("discord") if isinstance(data.get("discord"), dict) else {}
+            row["discord_channel"] = str(disc.get("channelId") or "") if disc.get("enable") else ""   # which server it lives in
+        except Exception as e:
+            row["error"] = type(e).__name__
+        out.append(row)
+    return out
+
+
 def handle(mgr, handler, cfg, method, path):
     """Serve one /api/bot/* request. Always responds; returns None."""
     ip = handler.client_address[0] if handler.client_address else "?"
@@ -490,6 +518,8 @@ def handle(mgr, handler, cfg, method, path):
             return handler._json(dict(ok=True, **_deploy(mgr, cfg, body.get("name", ""), body.get("type", ""))))
         if path == "/api/bot/deploy" and method == "GET":
             return handler._json(mgr.DEPLOY_JOB.snapshot(60))
+        if path == "/api/bot/fleet" and method == "GET":
+            return handler._json({"ok": True, "t": int(time.time()), "bots": fleet_status(mgr, cfg)})
         if path == "/api/bot/route/sync" and method == "POST":
             name = body.get("name", "")
             if name not in _managed(cfg):
