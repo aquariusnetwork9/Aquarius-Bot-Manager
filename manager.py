@@ -863,22 +863,105 @@ def bot_link(inst):
         return None
 
 
-_QUEUE_PROBE_AT = {}
-QUEUE_PROBE_EVERY_S = 300
+# Queue position WITHOUT the console. A bot that doesn't log chat never prints 2b2t's "Position in queue: N" lines;
+# ABM used to type `status` into its console every 5 min for it (a 40-line dump each time). Instead, ask the bot's own
+# Minecraft server for its server-list entry (what a player's multiplayer screen shows): ZenithProxy/AquariusProxy put
+# "In Queue [pos / total]" + ETA in that MOTD. No command, no login, ~1 ms on localhost. If the bot has
+# server.ping.logPings on it prints ONE "[Ping] Request from 127.0.0.1" line per ask, so those bots are asked rarely.
+_MOTD_QUEUE_RE = re.compile(r"In Queue\s*\[\s*(\d+)\s*/\s*(\d+)\s*\]", re.I)
+_MOTD_CACHE = {}                       # name -> (time, result or None)
+MOTD_EVERY_S = 30                      # bots with logPings off: nothing reaches their console
+MOTD_EVERY_LOGGED_S = 300              # bots with logPings on: one console line per ask, so same pace as the old probe
 
 
-def _queue_probe(inst):
-    """A queued bot whose only position info is an old `status` snapshot (it doesn't log chat, so 2b2t's
-    "Position in queue" lines never reach its console): ask it for a fresh `status` every few minutes."""
+def _varint_bytes(n):
+    out = b""
+    while True:
+        b, n = n & 0x7F, n >> 7
+        out += bytes([b | (0x80 if n else 0)])
+        if not n:
+            return out
+
+
+def _read_varint(sock):
+    n = shift = 0
+    for _ in range(5):
+        b = sock.recv(1)
+        if not b:
+            raise OSError("closed")
+        n |= (b[0] & 0x7F) << shift
+        shift += 7
+        if not b[0] & 0x80:
+            return n
+    raise ValueError("bad varint")
+
+
+def server_list_ping(host, port, timeout=1.5):
+    """Minecraft server-list ping (status only, never logs in). Returns the status JSON as a dict."""
+    with socket.create_connection((host, int(port)), timeout) as s:
+        s.settimeout(timeout)
+        hb = host.encode()
+        hs = b"\x00" + _varint_bytes(769) + _varint_bytes(len(hb)) + hb + int(port).to_bytes(2, "big") + b"\x01"
+        s.sendall(_varint_bytes(len(hs)) + hs + b"\x01\x00")
+        _read_varint(s)                                    # packet length
+        _read_varint(s)                                    # packet id 0
+        size = _read_varint(s)
+        if size > 1 << 20:
+            raise ValueError("status too big")
+        data = b""
+        while len(data) < size:
+            chunk = s.recv(size - len(data))
+            if not chunk:
+                raise OSError("closed")
+            data += chunk
+    return json.loads(data.decode("utf-8", "replace"))
+
+
+def _chat_text(c):
+    """Plain text of a Minecraft chat component (str | dict with text/extra | list)."""
+    if isinstance(c, str):
+        return c
+    if isinstance(c, list):
+        return "".join(_chat_text(x) for x in c)
+    if isinstance(c, dict):
+        return str(c.get("text", "")) + "".join(_chat_text(x) for x in c.get("extra", []) or [])
+    return ""
+
+
+def motd_queue(inst, now=None, ping_fn=None):
+    """{"queue": pos, "queue_total": total} or {"ingame": True} read from the bot's own server-list MOTD, or None
+    (disconnected, server list off, unreachable). Cached per bot (MOTD_EVERY_S, or MOTD_EVERY_LOGGED_S if the bot logs pings)."""
     name = inst.get("name")
-    now = time.time()
-    if now - _QUEUE_PROBE_AT.get(name, 0) < QUEUE_PROBE_EVERY_S:
-        return
-    _QUEUE_PROBE_AT[name] = now
+    now = time.time() if now is None else now
     try:
-        send_command(inst, "status")
+        text, _ = read_instance_config(inst)
+        server = (json.loads(text) if text else {}).get("server") or {}
     except Exception:
-        pass
+        return None
+    ping = server.get("ping") if isinstance(server.get("ping"), dict) else {}
+    bind = server.get("bind") if isinstance(server.get("bind"), dict) else {}
+    port = _port_int(bind.get("port"))
+    if ping.get("enabled") is False or not port:
+        return None
+    every = MOTD_EVERY_LOGGED_S if ping.get("logPings", True) else MOTD_EVERY_S
+    hit = _MOTD_CACHE.get(name)
+    if hit and now - hit[0] < every:
+        return hit[1]
+    host = str(bind.get("address") or "").strip()
+    if not host or host in ("0.0.0.0", "::", "*"):
+        host = "127.0.0.1"
+    res = None
+    try:
+        text = _chat_text((ping_fn or server_list_ping)(host, port).get("description"))
+        m = _MOTD_QUEUE_RE.search(text)
+        if m:
+            res = {"queue": int(m.group(1)), "queue_total": int(m.group(2))}
+        elif re.search(r"\bIn Game\b", text, re.I):
+            res = {"ingame": True}
+    except Exception:
+        res = None
+    _MOTD_CACHE[name] = (now, res)
+    return res
 
 
 def connection_state(inst, status=None):
@@ -895,8 +978,12 @@ def connection_state(inst, status=None):
         return {"state": "offline", "queue": None}
     st = _log_connection(inst)
     link = bot_link(inst)
-    if st.get("src") == "status" and st["state"] == "in-queue" and link is not False:
-        _queue_probe(inst)
+    if st["state"] == "in-queue" and (st.get("src") == "status" or st.get("queue") is None) and link is not False:
+        q = motd_queue(inst)           # no live "Position in queue" line: read it from the bot's server list instead
+        if q and q.get("queue"):
+            st = {"state": "in-queue", "queue": q["queue"], "queue_total": q["queue_total"], "src": "motd"}
+        elif q and q.get("ingame") and st.get("src") == "status":
+            st = {"state": "online", "queue": None, "src": "motd"}   # the old snapshot is stale: it's past the queue
     if link is True:
         _RESTART_FLAG.pop(name, None)          # it's up — end any restart window
         return st if st["state"] in ("online", "in-queue") else {"state": "online", "queue": None}
@@ -4956,6 +5043,8 @@ def get_settings(cfg):
             "theme_family": s.get("ui", {}).get("theme_family", "graphite"),
             "console_style": s.get("ui", {}).get("console_style", "feed"),
         },
+        "user_default_taken": (s.get("user_default_appearance") or {}).get("taken")
+        if isinstance(s.get("user_default_appearance"), dict) else None,
         "box_name": s.get("box_name") or "Controller",
         "system_actions_enabled": bool(s.get("system_actions_enabled", False)),
         # Master override for boot()'s per-instance autostart pass (each
@@ -5022,6 +5111,73 @@ def clean_theme_into(t, theme):
 # text sizes: '' normal, compact/spacious scale the root font, bigger/huge zoom the whole page 2x/3x
 DENSITIES = ("", "compact", "spacious", "bigger", "huge")
 THEME_KEYS = ("preset", "accent", "bg_image", "bg_dim", "density", "font")
+UI_KEYS = ("sidebar", "sidebar_side", "theme_family", "console_style")
+UI_DEFAULTS = {"sidebar": "full", "sidebar_side": "left", "theme_family": "graphite", "console_style": "feed"}
+
+
+def clean_ui_into(u, ui):
+    """Validate the layout fields present in `ui` (sidebar style + side, theme family, console style) and write
+    them into dict `u`. Shared by the fleet-wide Settings -> Appearance and each person's own appearance."""
+    if not isinstance(ui, dict):
+        raise ValueError("ui must be an object")
+    if "sidebar" in ui:
+        sb = (ui["sidebar"] or "").strip()
+        if sb not in ("off", "rail", "full", "cmd"):
+            raise ValueError("sidebar must be off, rail, full or cmd")
+        u["sidebar"] = sb
+    if "sidebar_side" in ui:
+        sd = (ui["sidebar_side"] or "").strip()
+        if sd not in ("left", "right"):
+            raise ValueError("sidebar_side must be left or right")
+        u["sidebar_side"] = sd
+    if "theme_family" in ui:
+        tf = (ui["theme_family"] or "").strip()
+        if tf not in ("graphite", "client"):
+            raise ValueError("theme_family must be graphite or client")
+        u["theme_family"] = tf
+    if "console_style" in ui:
+        cs = (ui["console_style"] or "").strip()
+        if cs not in ("threaded", "feed", "deck"):
+            raise ValueError("console_style must be threaded, feed or deck")
+        u["console_style"] = cs
+    return u
+
+
+def _valid_part(cleaner, keys, stored):
+    """Re-validate a stored theme/ui dict on read, dropping whatever a removed preset/font/style made invalid."""
+    if not isinstance(stored, dict):
+        return {}
+    out = {}
+    for k in keys:
+        if k in stored:
+            try:
+                cleaner(out, {k: stored[k]})
+            except ValueError:
+                pass
+    return out
+
+
+def snapshot_user_default_appearance(cfg, save=True):
+    """Take a snapshot of the owner's current look (theme + layout) as the default every user and guest link
+    starts from and goes back to with "Reset to default". A snapshot, not a live link: the owner changing their
+    own look later doesn't change other people's default until they take a new snapshot."""
+    st = get_settings(cfg)
+    snap = {"theme": dict(st["theme"]), "ui": dict(st["ui"]), "taken": int(time.time())}
+    cfg["raw"].setdefault("settings", {})["user_default_appearance"] = snap
+    if save:
+        save_config(cfg)
+    return snap
+
+
+def user_default_appearance(cfg):
+    """{theme, ui, taken} every scoped person starts from: the stored snapshot, else the owner's current look."""
+    st = get_settings(cfg)
+    snap = (cfg["raw"].get("settings", {}) or {}).get("user_default_appearance")
+    if not isinstance(snap, dict):
+        return {"theme": st["theme"], "ui": st["ui"], "taken": None}
+    return {"theme": {**st["theme"], **_valid_part(clean_theme_into, THEME_KEYS, snap.get("theme"))},
+            "ui": {**UI_DEFAULTS, **_valid_part(clean_ui_into, UI_KEYS, snap.get("ui"))},
+            "taken": snap.get("taken")}
 
 
 def _appearance_container(cfg, princ):
@@ -5038,26 +5194,25 @@ def _appearance_container(cfg, princ):
 
 
 def my_appearance(cfg, princ):
-    """What the dashboard needs to paint this person's look: the fleet default (the owner's theme),
-    their own overrides, and the merged result. Overrides only ever change how THEIR browser draws
-    the dashboard - nothing here touches other people or the fleet settings."""
-    fleet = get_settings(cfg)["theme"]
+    """What the dashboard needs to paint this person's look: the default (the snapshot of the owner's look), their
+    own overrides, and the merged result, for both the theme (colours, font, size, background) and the layout
+    (sidebar, theme family, console style). Overrides only change how THEIR browser draws the dashboard."""
+    dflt = user_default_appearance(cfg)
     c = _appearance_container(cfg, princ)
-    mine = {}
+    mine, mine_ui = {}, {}
     if c is not None:
-        stored = (c.get("appearance") or {}).get("theme") or {}
-        if isinstance(stored, dict):
-            try:   # re-validate on read: drop anything a removed preset/font made invalid
-                mine = clean_theme_into({}, {k: stored[k] for k in THEME_KEYS if k in stored})
-            except ValueError:
-                mine = {}
-    return {"personal": c is not None, "default": fleet, "mine": mine,
-            "theme": {**fleet, **mine}, "presets": THEME_PRESETS, "fonts": FONT_PRESETS}
+        ap = c.get("appearance") or {}
+        mine = _valid_part(clean_theme_into, THEME_KEYS, ap.get("theme"))
+        mine_ui = _valid_part(clean_ui_into, UI_KEYS, ap.get("ui"))
+    return {"personal": c is not None, "default": dflt["theme"], "default_ui": dflt["ui"],
+            "default_taken": dflt["taken"], "mine": mine, "mine_ui": mine_ui,
+            "theme": {**dflt["theme"], **mine}, "ui": {**dflt["ui"], **mine_ui},
+            "presets": THEME_PRESETS, "fonts": FONT_PRESETS}
 
 
-def save_my_appearance(cfg, princ, theme=None, reset=False):
-    """Save (or with reset=True clear) this person's own appearance. Validates into a scratch dict
-    first, so a bad field rejects the whole save instead of half-writing it."""
+def save_my_appearance(cfg, princ, theme=None, reset=False, ui=None):
+    """Save (or with reset=True clear) this person's own appearance. Validates into scratch dicts first, so a
+    bad field rejects the whole save instead of half-writing it."""
     c = _appearance_container(cfg, princ)
     if c is None:
         raise ValueError("the owner's look is set in Settings -> Appearance")
@@ -5067,14 +5222,23 @@ def save_my_appearance(cfg, princ, theme=None, reset=False):
         if not isinstance(theme, dict):
             raise ValueError("theme must be an object")
         clean = clean_theme_into({}, {k: theme[k] for k in THEME_KEYS if k in theme})
-        c["appearance"] = {"theme": clean, "updated": int(time.time())}
+        rec = {"theme": clean, "updated": int(time.time())}
+        if ui is not None:
+            if not isinstance(ui, dict):
+                raise ValueError("ui must be an object")
+            rec["ui"] = clean_ui_into({}, {k: ui[k] for k in UI_KEYS if k in ui})
+        else:
+            old_ui = (c.get("appearance") or {}).get("ui")
+            if isinstance(old_ui, dict):
+                rec["ui"] = old_ui            # a theme-only save (older page) keeps their layout
+        c["appearance"] = rec
     save_config(cfg)
     return my_appearance(cfg, princ)
 
 
 def save_settings(cfg, theme=None, system_actions_enabled=None, console_presets=None,
                   thresholds=None, ui=None, schedules=None, box_name=None, notifications=None,
-                  bots_autostart_enabled=None):
+                  bots_autostart_enabled=None, snapshot_user_default=None):
     s = cfg["raw"].setdefault("settings", {})
     if box_name is not None:
         s["box_name"] = clean_box_label(box_name, default="Controller")
@@ -5109,29 +5273,9 @@ def save_settings(cfg, theme=None, system_actions_enabled=None, console_presets=
                 cur[k] = max(1, min(100, v))
         s["thresholds"] = cur
     if ui is not None:
-        if not isinstance(ui, dict):
-            raise ValueError("ui must be an object")
-        u = s.setdefault("ui", {})
-        if "sidebar" in ui:
-            sb = (ui["sidebar"] or "").strip()
-            if sb not in ("off", "rail", "full", "cmd"):
-                raise ValueError("sidebar must be off, rail, full or cmd")
-            u["sidebar"] = sb
-        if "sidebar_side" in ui:
-            sd = (ui["sidebar_side"] or "").strip()
-            if sd not in ("left", "right"):
-                raise ValueError("sidebar_side must be left or right")
-            u["sidebar_side"] = sd
-        if "theme_family" in ui:
-            tf = (ui["theme_family"] or "").strip()
-            if tf not in ("graphite", "client"):
-                raise ValueError("theme_family must be graphite or client")
-            u["theme_family"] = tf
-        if "console_style" in ui:
-            cs = (ui["console_style"] or "").strip()
-            if cs not in ("threaded", "feed", "deck"):
-                raise ValueError("console_style must be threaded, feed or deck")
-            u["console_style"] = cs
+        clean_ui_into(s.setdefault("ui", {}), ui)
+    if snapshot_user_default:
+        snapshot_user_default_appearance(cfg, save=False)
     if schedules is not None:
         s["schedules"] = validate_schedule(schedules)
     if notifications is not None:
@@ -10851,7 +10995,8 @@ class Handler(BaseHTTPRequestHandler):
             try:
                 p = json.loads(self._read_body() or b"{}")
                 return self._json({"ok": True, **save_my_appearance(cfg, princ, p.get("theme"),
-                                                                     reset=bool(p.get("reset")))})
+                                                                     reset=bool(p.get("reset")),
+                                                                     ui=p.get("ui"))})
             except ValueError as e:
                 return self._json({"error": str(e)}, 400)
 
@@ -10867,7 +11012,8 @@ class Handler(BaseHTTPRequestHandler):
                                     schedules=p.get("schedules"),
                                     box_name=p.get("box_name"),
                                     notifications=p.get("notifications"),
-                                    bots_autostart_enabled=p.get("bots_autostart_enabled"))
+                                    bots_autostart_enabled=p.get("bots_autostart_enabled"),
+                                    snapshot_user_default=bool(p.get("snapshot_user_default")))
                 if p.get("theme") is not None or p.get("ui") is not None:
                     propagate_appearance(out.get("theme"), out.get("ui"))
                 return self._json({"ok": True, "settings": out})
@@ -11675,6 +11821,12 @@ def serve(cfg_path, host, port):
     _MGR_CFG_PATH[0] = cfg_path
     Handler.bind_port = port
     cfg = load_config(cfg_path)  # validate early
+    try:                         # users' default look: a snapshot of the owner's, taken once (re-taken from Settings)
+        if not isinstance(cfg["raw"].get("settings", {}).get("user_default_appearance"), dict):
+            snapshot_user_default_appearance(cfg)
+            print("[appearance] users' default look = a snapshot of the owner's current look")
+    except Exception as e:
+        print(f"[appearance] snapshot failed: {e}")
     try:                         # public hostnames/routes before boot() starts anything
         for n in bot_api.public_sync(sys.modules[__name__], cfg):
             print("[public-address] " + n)
@@ -12768,8 +12920,27 @@ select{font-family:var(--sans);font-size:.82rem;cursor:pointer;border:1px solid 
 select:hover{border-color:var(--acc-dim)}
 select:focus{outline:none;border-color:var(--acc-dim)}
 select option{background:var(--panel-2);color:var(--txt)}
-main{padding:1.6rem;max-width:1200px;margin:0 auto}
+main{padding:1.6rem;max-width:1200px;margin:0 auto;width:100%;box-sizing:border-box}
+body.guest #hostStrip{display:none}
 .meta{font-family:var(--mono);font-size:.72rem;color:var(--dim);margin-bottom:1rem}
+.meta.inhdr{margin:.15rem 0 0;font-size:.66rem;font-weight:400;letter-spacing:0;white-space:nowrap}
+#metaSlotClient .meta.inhdr{margin:0 0 0 .4rem}
+.botbar{display:flex;flex-wrap:wrap;gap:.45rem;align-items:center;margin:0 0 .9rem}
+#bfQ,.botbar select{width:auto;padding:.35rem .5rem;font-size:.8rem}
+#bfQ{flex:1 1 200px;min-width:160px;background:transparent;color:var(--txt);border:1px solid var(--line);border-radius:6px}
+.botbar .bsort{display:flex;align-items:center;gap:.3rem;margin-left:auto;font-size:.78rem;color:var(--dim)}
+.botbar select.on,.botbar input.on,.botbar button.on{border-color:var(--acc)}
+.bfdd{position:relative}
+.bfpanel{display:none;position:absolute;top:calc(100% + .35rem);right:0;z-index:30;width:min(520px,92vw);max-height:70vh;overflow:auto;background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:.6rem .75rem;box-shadow:0 12px 30px #000a}
+.bfpanel.open{display:grid;grid-template-columns:1fr 1fr;column-gap:1.2rem}
+.bfpanel .bfg{margin-bottom:.55rem}
+.bfpanel .bfh{display:flex;justify-content:space-between;font-size:.68rem;text-transform:uppercase;letter-spacing:.06em;color:var(--dim);margin-bottom:.25rem}
+.bfpanel .bfh a{cursor:pointer;text-transform:none;letter-spacing:0;color:var(--acc)}
+.bfpanel label{display:flex;flex-direction:row;justify-content:flex-start;text-align:left;align-items:center;gap:.45rem;font-size:.82rem;color:var(--txt);padding:.12rem 0;cursor:pointer;font-weight:400}
+.bfpanel label input{width:auto;flex:none;min-width:0;margin:0;padding:0}
+.bfpanel label .n{margin-left:auto;color:var(--dim);font-family:var(--mono);font-size:.7rem}
+.bfpanel label .t{flex:1;text-align:left}
+.bfpanel .bff{grid-column:1/-1;display:flex;justify-content:space-between;border-top:1px solid var(--line);padding-top:.5rem;margin-top:.2rem}
 .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(330px,1fr));gap:1rem}
 .card{background:linear-gradient(180deg,var(--panel),var(--panel-2));
   border:1px solid var(--line);border-radius:14px;padding:1.05rem 1.1rem;
@@ -12777,6 +12948,12 @@ main{padding:1.6rem;max-width:1200px;margin:0 auto}
 .card::before{content:"";position:absolute;inset:0 auto 0 0;width:3px;background:var(--stop)}
 .card.running::before{background:var(--run);box-shadow:0 0 18px var(--run)}
 .card.crashed::before{background:var(--crash);box-shadow:0 0 18px var(--crash)}
+/* accent bar = connection state: green in game, yellow queue/transition, orange reconnecting, red disconnected, grey not running or no account */
+.card.acc-on::before{background:var(--run);box-shadow:0 0 18px var(--run)}
+.card.acc-q::before{background:#ffd60a;box-shadow:0 0 18px #ffd60a}
+.card.acc-rc::before{background:#ff8a1f;box-shadow:0 0 18px #ff8a1f}
+.card.acc-off::before{background:var(--crash);box-shadow:0 0 18px var(--crash)}
+.card.acc-idle::before{background:var(--stop);box-shadow:none}
 .card .top{display:flex;align-items:flex-start;justify-content:space-between;gap:.5rem}
 .name{font-weight:700;font-size:1.05rem;letter-spacing:-.01em;word-break:break-all}
 .card .mcuser{font-family:var(--mono);font-size:.74rem;color:var(--acc);margin-top:.18rem;word-break:break-all}
@@ -13075,6 +13252,20 @@ table.tbl tr:hover td{background:#ffffff05}
 .filters{display:flex;gap:.4rem;flex-wrap:wrap;margin:.7rem 0 .4rem}
 .previewbanner{display:flex;align-items:center;gap:.6rem;border:1px dashed #5a3b1f;background:#ffb4540d;color:var(--warn);border-radius:10px;padding:.6rem .8rem;margin:.8rem 0;font-size:.82rem}
 /* command palette (⌘K search) */
+/* custom right-click menu (ctxMenu) */
+.ctxm{position:fixed;z-index:200;min-width:170px;background:var(--panel);border:1px solid var(--line);border-radius:9px;padding:.3rem;box-shadow:0 12px 30px #000b;font-size:.82rem}
+.ctxm .ch{padding:.25rem .55rem .35rem;color:var(--dim);font-size:.7rem;font-family:var(--mono);border-bottom:1px solid var(--line);margin-bottom:.2rem}
+.ctxm button{display:block;width:100%;text-align:left;background:none;border:0;color:var(--txt);padding:.38rem .55rem;border-radius:6px;cursor:pointer;font:inherit}
+.ctxm button:hover{background:#ffffff10}
+.ctxm button.dz{color:var(--crash)}
+/* console autocomplete */
+.acbox{position:fixed;z-index:190;background:var(--panel);border:1px solid var(--line);border-radius:8px;box-shadow:0 12px 30px #000b;max-height:240px;overflow:auto;font-family:var(--mono);font-size:.76rem;display:none}
+.acbox .ar{display:flex;gap:.7rem;padding:.3rem .6rem;cursor:pointer;white-space:nowrap}
+.acbox .ar.sel,.acbox .ar:hover{background:#ffffff12}
+.acbox .ar b{color:var(--acc);font-weight:600}
+.acbox .ar span{color:var(--dim);overflow:hidden;text-overflow:ellipsis}
+.acbox .ar.hint{cursor:default;color:var(--dim)}
+.acbox .af{padding:.25rem .6rem;color:var(--dim);border-top:1px solid var(--line);font-size:.66rem}
 .palscrim{position:fixed;inset:0;background:#000a;backdrop-filter:blur(3px);display:none;z-index:40}
 .palscrim.open{display:block}
 .palbox{position:fixed;left:50%;top:13vh;transform:translateX(-50%);width:min(640px,94vw);background:linear-gradient(180deg,var(--panel),var(--panel-2));border:1px solid var(--line);border-radius:14px;box-shadow:0 24px 60px #000b;z-index:41;overflow:hidden}
@@ -13249,7 +13440,7 @@ body.tf-client #abmNodeBar{display:none}
 <body>
 <div class="app" id="app"><aside class="side" id="sidebar" style="display:none"></aside><div class="content" id="content">
 <header id="classicHeader">
-  <div class="brand"><span class="dot"></span>Aquarius Bot Manager <small class="ver">v__ABM_VERSION__</small> <small id="clock"></small></div>
+  <div class="brand"><span class="dot"></span>Aquarius Bot Manager <small class="ver">v__ABM_VERSION__</small> <small id="clock"></small><div id="metaSlotClassic"></div></div>
   <div class="bulk">
     <button onclick="manualRefresh(this)" title="Refresh now">🔄 Refresh</button>
     <span id="guestBadge" class="guest-badge" style="display:none"></span>
@@ -13275,6 +13466,15 @@ body.tf-client #abmNodeBar{display:none}
   <div id="viewDashboard">
     <div class="meta" id="meta"><span id="metaText">loading…</span> <span id="syncState" class="hint" style="opacity:.6"></span></div>
     <div class="hoststrip" id="hostStrip"></div>
+    <div class="botbar" id="botbar">
+      <input id="bfQ" type="search" placeholder="Search name, account, version…" oninput="bfChange()">
+      <span class="bfdd" id="bfDD"><button class="mini" id="bfBtn" onclick="bfToggle(event)">⛃ Filter <span id="bfN"></span> ▾</button>
+        <div class="bfpanel" id="bfPanel" onclick="event.stopPropagation()"></div></span>
+      <span class="bsort"><label for="bsKey">Sort</label>
+        <select id="bsKey" onchange="bfChange()"><option value="status">Status</option><option value="queue">Queue position</option><option value="ping">Ping</option><option value="name">Name</option><option value="account">Account</option><option value="fork">Software</option><option value="cpu">CPU</option><option value="mem">Memory</option><option value="autostart">Autostart</option></select>
+        <button class="mini" id="bsDir" onclick="bsFlip()" title="Reverse the order">↑</button></span>
+      <button class="mini" id="bfClear" onclick="bfReset()" style="display:none">✕ Clear</button>
+    </div>
     <div class="grid" id="grid"></div>
   </div>
   <div id="viewFleet" style="display:none"></div>
@@ -13286,9 +13486,28 @@ body.tf-client #abmNodeBar{display:none}
 </div></div>
 
 <div class="scrim" id="myApScrim" onclick="closeMyAppearance(event)">
-  <div class="modal" style="width:min(560px,94vw)" onclick="event.stopPropagation()">
+  <div class="modal" style="width:min(640px,94vw)" onclick="event.stopPropagation()">
     <div class="mhead">🎨 Appearance</div>
     <div class="hint" style="margin:-.3rem 0 .8rem" id="maIntro">Pick how the dashboard looks for you. Only you see this; it doesn't change anyone else's view.</div>
+    <div class="hint" style="margin-bottom:.5rem">Layout</div>
+    <div class="themecards" id="maFamilyCards"></div>
+    <div id="maGraphite">
+      <div class="hint" style="margin-bottom:.4rem">Sidebar &amp; navigation</div>
+      <div id="maSidebarRow" style="display:flex;gap:.5rem;flex-wrap:wrap;margin-bottom:.55rem">
+        <div class="chip" data-sb="off" onclick="maPickSidebar('off')">Off · classic header</div>
+        <div class="chip" data-sb="rail" onclick="maPickSidebar('rail')">Icon rail</div>
+        <div class="chip" data-sb="full" onclick="maPickSidebar('full')">Full</div>
+        <div class="chip" data-sb="cmd" onclick="maPickSidebar('cmd')">Command center</div>
+      </div>
+      <div id="maSideRow" style="display:flex;gap:1rem;margin-bottom:.95rem;font-size:.84rem">
+        <label style="flex-direction:row;align-items:center;gap:.35rem;color:var(--txt);font-weight:400"><input type="radio" name="maSide" value="left" style="width:auto" onchange="maPickSide('left')"> Left</label>
+        <label style="flex-direction:row;align-items:center;gap:.35rem;color:var(--txt);font-weight:400"><input type="radio" name="maSide" value="right" style="width:auto" onchange="maPickSide('right')"> Right</label>
+      </div>
+    </div>
+    <div id="maClient" style="display:none">
+      <div class="hint" style="margin-bottom:.4rem">Console style</div>
+      <div class="stylecards" id="maStyleCards"></div>
+    </div>
     <div class="hint" style="margin-bottom:.5rem">Theme</div>
     <div id="maPresetRow" style="display:flex;gap:.5rem;flex-wrap:wrap;margin-bottom:.9rem"></div>
     <label>Accent colour <span class="hint">blank = the theme's own colour</span>
@@ -13316,7 +13535,7 @@ body.tf-client #abmNodeBar{display:none}
       <input type="range" id="maDim" min="0" max="95" value="60" style="width:100%" oninput="MA.bg_dim=this.value/100;$('maDimVal').textContent=this.value+'%';maPreview()"></label>
     <div class="mbar" style="margin-top:.9rem">
       <span class="msg" id="maMsg" style="color:var(--dim)"></span>
-      <button onclick="resetMyAppearance()" title="Go back to the look the owner picked">Reset to default</button>
+      <button onclick="resetMyAppearance()" title="Go back to the default look the owner set for everyone">Reset to default</button>
       <button onclick="closeMyAppearance()">Cancel</button>
       <button class="go" onclick="saveMyAppearance()">Save</button>
     </div>
@@ -13858,6 +14077,13 @@ body.tf-client #abmNodeBar{display:none}
       .vw-eq .vw-slot{width:100%}
       .vw-slot.vw-ench{box-shadow:inset 0 0 0 1px #a371f7aa,0 0 8px #a371f74d;border-color:#a371f7aa;background:#a371f714}
       .vw-ic{position:absolute;inset:13%;width:74%;height:74%;image-rendering:pixelated;object-fit:contain;z-index:1}
+      .vw-ic.vw-trim{z-index:2}
+      /* enchantment glint: the real glint texture scrolled across the icon's own shape */
+      .vw-glint{position:absolute;inset:13%;z-index:3;pointer-events:none;background:url("https://raw.githubusercontent.com/InventivetalentDev/minecraft-assets/1.21.4/assets/minecraft/textures/misc/enchanted_glint_item.png") repeat;background-size:96px 96px;image-rendering:pixelated;
+        mix-blend-mode:screen;opacity:.5;-webkit-mask-size:contain;mask-size:contain;-webkit-mask-repeat:no-repeat;mask-repeat:no-repeat;-webkit-mask-position:center;mask-position:center;animation:vwGlint 7s linear infinite}
+      @keyframes vwGlint{from{background-position:0 0}to{background-position:384px 192px}}
+      .vw-slot.vw-can{cursor:pointer}
+      .vw-slot.vw-can:hover{border-color:var(--acc)}
       .vw-lbl{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font:600 .46rem/1.05 var(--mono);color:#8b97a3;text-align:center;padding:2px}
       .vw-cnt{position:absolute;right:2px;bottom:0;font:700 .62rem/1 var(--mono);color:#fff;text-shadow:0 1px 2px #000,0 0 3px #000;z-index:3}
       .vw-dur{position:absolute;left:3px;right:3px;bottom:2px;height:3px;background:#000b;border-radius:2px;overflow:hidden;z-index:3}
@@ -13876,9 +14102,15 @@ body.tf-client #abmNodeBar{display:none}
       .vw-sw i{position:absolute;top:2px;left:2px;width:14px;height:14px;border-radius:50%;background:#fff;transition:left .15s}
       .vw-sw.on i{left:16px}
       .vw-palette{max-height:184px;overflow-y:auto;display:flex;flex-direction:column;gap:1px;margin-bottom:.45rem}
-      .vw-cmd{display:flex;flex-direction:column;padding:.3rem .5rem;border-radius:7px;cursor:pointer;transition:background .12s}
+      .vw-cmd{flex:none;display:flex;flex-direction:column;padding:.3rem .5rem;border-radius:7px;cursor:pointer;transition:background .12s}
       .vw-cmd:hover{background:#ffffff0e}
       .vw-cmd b{font-size:.75rem;color:var(--acc)}
+      .vw-cmd.sel{background:#ffffff14;box-shadow:inset 2px 0 0 var(--acc)}
+      .vw-cmd b i{font-style:normal;color:var(--dim);font-weight:400;margin-left:.5rem;font-size:.66rem}
+      .vw-cmd.arg{cursor:default}.vw-cmd.arg b{color:var(--dim);font-weight:400}
+      .vw-palhd{flex:none;font-size:.66rem;color:var(--dim);padding:.25rem .5rem .35rem;border-bottom:1px solid var(--line);margin-bottom:.2rem;white-space:pre-wrap;max-height:4.5em;overflow:hidden}
+      .vw-palhd b{color:var(--txt)}
+      .vw-palkeys{font-size:.6rem;color:var(--dim);font-family:var(--mono);padding:.15rem .1rem .4rem}
       .vw-cmd span{font-size:.64rem;color:var(--dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
       .vw-cmdbar{display:flex;gap:.4rem;margin-bottom:.45rem}
       .vw-cmdbar input{flex:1;font-family:var(--mono);font-size:.74rem;padding:.42rem .55rem;border:1px solid var(--line);background:var(--bg);color:var(--txt);border-radius:8px}
@@ -13973,10 +14205,10 @@ body.tf-client #abmNodeBar{display:none}
       <div class="vw-card">
         <div class="vw-sec">Command palette</div>
         <div class="vw-cmdbar">
-          <input id="vwCmdInput" placeholder="type a command, or pick one below…" onkeydown="if(event.key==='Enter')vwRunInput()">
+          <input id="vwCmdInput" placeholder="start typing a command…" autocomplete="off" spellcheck="false" oninput="VWP.sel=0;vwRenderPalette()" onkeydown="vwPalKey(event)">
           <button class="vw-qbtn" onclick="vwRunInput()">Run</button>
         </div>
-        <input id="vwCmdSearch" class="vw-search" placeholder="search commands…" oninput="vwRenderPalette()">
+        <div class="vw-palkeys">Tab completes · ↑↓ choose · Enter runs · Esc clears</div>
         <div id="vwPalette" class="vw-palette"></div>
         <div id="vwCmdResult" class="vw-result">—</div>
       </div>
@@ -14053,6 +14285,12 @@ body.tf-client #abmNodeBar{display:none}
       <div class="mbar" style="margin-top:.8rem">
         <span class="msg" id="apMsg" style="color:var(--dim)"></span>
         <button class="go" onclick="saveAppearance()">Save appearance</button>
+      </div>
+      <div style="margin-top:.9rem;padding-top:.8rem;border-top:1px solid var(--line)">
+        <div class="hint" style="margin-bottom:.35rem">Users' default look</div>
+        <div class="hint" style="text-transform:none;letter-spacing:0;font-size:.74rem;margin-bottom:.5rem" id="udTaken">Users and share links start from this, and go back to it with “Reset to default”. They can change any of it for themselves.</div>
+        <div class="mbar"><span class="msg" id="udMsg" style="color:var(--dim)"></span>
+          <button onclick="snapshotUserDefault()" title="Copies your SAVED look (not unsaved changes above) as everyone's default">Use my saved look as the default</button></div>
       </div>
     </div>
 
@@ -15461,12 +15699,108 @@ async function refreshNow(){
   INSTMAP=Object.fromEntries(list.map(i=>[i.name,i]));
   const run=list.filter(i=>i.status==='running').length;
   const cr=list.filter(i=>i.status==='crashed').length;
-  $('metaText').textContent=`${list.length} instances · ${run} running`+(cr?` · ${cr} crashed`:'');
+  LASTLIST=list;
   syncAgo();
-  const g=$('grid');
-  if(!list.length){g.innerHTML='<div class="empty">No bots yet. Click “➕ Add Bot” to create one.</div>';return;}
+  renderGrid();
+}
+// card accent: process + connection + account in one colour
+function cardAcc(i){
+  if(i.status==='crashed') return 'acc-off';
+  if(i.status!=='running' || !i.mc_user) return 'acc-idle';
+  const c=(i.conn&&i.conn.state)||'offline';
+  if(c==='online') return 'acc-on';
+  if(c==='in-queue'||c==='restarting'||c==='updating') return 'acc-q';
+  if(c==='reconnecting') return 'acc-rc';
+  return 'acc-off';
+}
+// ---- dashboard sort + filter (saved in this browser) ----
+let LASTLIST=[];
+// filter groups: ticks inside a group widen it (OR), groups narrow each other (AND); no ticks = any
+const BF_GROUPS=[
+  {k:'status',t:'Status',o:[['running','Running'],['stopped','Stopped'],['crashed','Crashed']],
+   m:(i,v)=>i.status===v},
+  {k:'conn',t:'Connection',o:[['online','In game'],['in-queue','In queue'],['reconnecting','Reconnecting'],['restarting','Restarting / updating'],['offline','Offline']],
+   m:(i,v)=>{const c=(i.conn&&i.conn.state)||'offline'; return v==='restarting'?(c==='restarting'||c==='updating'):c===v;}},
+  {k:'fork',t:'Software',o:[['AquariusProxy','AquariusProxy'],['ZenithProxy','ZenithProxy'],['other','Other']],
+   m:(i,v)=>{const f=i.proxy&&i.proxy.fork; return v==='other'?(f!=='AquariusProxy'&&f!=='ZenithProxy'):f===v;}},
+  {k:'route',t:'Route to 2b2t',o:[['direct','Direct'],['proxy','Through a proxy'],['bad','Failing or flaky'],['none','Not measured']],
+   m:(i,v)=>{const r=i.route; if(v==='direct') return !!(r&&r.via==='direct'); if(v==='proxy') return !!(r&&r.via&&r.via!=='direct');
+     if(v==='bad') return !!(r&&(r.state==='failing'||r.state==='flaky')); return !(r&&(r.ms!=null||r.state==='failing'));}},
+  {k:'auto',t:'Autostart',o:[['on','On'],['off','Off']], m:(i,v)=>(!!i.autostart)===(v==='on')},
+  {k:'acct',t:'Minecraft account',o:[['yes','Signed in'],['no','None signed in']], m:(i,v)=>(!!i.mc_user)===(v==='yes')},
+];
+let BF={}, BSDIR=1;
+function bfLoad(){
+  let o={}; try{ o=JSON.parse(localStorage.getItem('abmBotSort')||'{}')||{}; }catch(e){}
+  $('bfQ').value=o.bfQ||''; $('bsKey').value=o.bsKey||'status'; if(!$('bsKey').value) $('bsKey').value='status';
+  BSDIR=o.dir===-1?-1:1;
+  BF={}; const sel=(o.f&&typeof o.f==='object')?o.f:{};
+  BF_GROUPS.forEach(g=>{ BF[g.k]=Array.isArray(sel[g.k])?sel[g.k].filter(v=>g.o.some(x=>x[0]===v)):[]; });
+  bfBuild();
+  document.addEventListener('click',()=>$('bfPanel').classList.remove('open'));
+  document.addEventListener('keydown',e=>{ if(e.key==='Escape') $('bfPanel').classList.remove('open'); });
+}
+function bfSave(){
+  try{ localStorage.setItem('abmBotSort',JSON.stringify({dir:BSDIR,bfQ:$('bfQ').value,bsKey:$('bsKey').value,f:BF})); }catch(e){}
+}
+function bfBuild(){
+  $('bfPanel').innerHTML=BF_GROUPS.map(g=>`<div class="bfg"><div class="bfh"><span>${g.t}</span><a onclick="bfGroupClear('${g.k}')">any</a></div>`
+    +g.o.map(([v,l])=>`<label><input type="checkbox" data-g="${g.k}" value="${esc(v)}" onchange="bfTick(this)"${BF[g.k].includes(v)?' checked':''}><span class="t">${esc(l)}</span><span class="n" data-n="${g.k}:${esc(v)}"></span></label>`).join('')+'</div>').join('')
+    +'<div class="bff"><button class="mini" onclick="bfReset()">✕ Clear all</button><button class="mini" onclick="$(\'bfPanel\').classList.remove(\'open\')">Done</button></div>';
+}
+function bfToggle(e){ e.stopPropagation(); $('bfPanel').classList.toggle('open'); }
+function bfTick(cb){ const g=cb.dataset.g; BF[g]=BF[g].filter(v=>v!==cb.value); if(cb.checked) BF[g].push(cb.value); bfChange(); }
+function bfGroupClear(k){ BF[k]=[]; bfBuild(); bfChange(); }
+function bfChange(){ bfSave(); renderGrid(); }
+function bsFlip(){ BSDIR=-BSDIR; bfChange(); }
+function bfReset(){ $('bfQ').value=''; BF_GROUPS.forEach(g=>BF[g.k]=[]); $('bsKey').value='status'; BSDIR=1; bfBuild(); bfChange(); }
+function bfCount(){ return BF_GROUPS.reduce((n,g)=>n+BF[g.k].length,0); }
+function bfMatch(i,q,skip){
+  if(q){ const fork=i.proxy&&i.proxy.fork; const hay=[i.name,i.mc_user,fork,i.proxy&&i.proxy.version,i.node].filter(Boolean).join(' ').toLowerCase();
+    if(!q.toLowerCase().split(/\s+/).every(w=>hay.includes(w))) return false; }
+  return BF_GROUPS.every(g=>g.k===skip||!BF[g.k].length||BF[g.k].some(v=>g.m(i,v)));
+}
+// status order: what needs attention first, then busiest → idle
+const BS_RANK={crashed:0,online:1,'in-queue':2,reconnecting:3,restarting:3,updating:3,offline:4};
+function bsVal(i,k){
+  const c=(i.conn&&i.conn.state)||'offline', s=i.stats||{};
+  switch(k){
+    case 'status': return i.status==='crashed'?0:(i.status==='running'?(BS_RANK[c]??3):5);
+    case 'queue': return c==='in-queue'?(i.conn.queue??1e6):(c==='online'?-1:null);   // in game first, then by place
+    case 'ping': return (i.route&&i.route.ms!=null&&i.route.state!=='failing')?i.route.ms:null;
+    case 'name': return (i.name||'').toLowerCase();
+    case 'account': return i.mc_user?i.mc_user.toLowerCase():null;
+    case 'fork': return i.proxy?(i.proxy.fork||'')+' '+(i.proxy.version||''):null;
+    case 'cpu': return i.status==='running'&&s.cpu_pct!=null?-s.cpu_pct:null;    // busiest first
+    case 'mem': return i.status==='running'&&s.rss!=null?-s.rss:null;
+    case 'autostart': return i.autostart?0:1;
+  }
+  return null;
+}
+function bsCmp(a,b,k){
+  const x=bsVal(a,k), y=bsVal(b,k);
+  if(x==null&&y==null) return 0; if(x==null) return 1; if(y==null) return -1;   // blanks always last
+  const d=typeof x==='string'?x.localeCompare(y,undefined,{numeric:true}):x-y;
+  return d*BSDIR;
+}
+function renderGrid(){
+  const all=LASTLIST, g=$('grid');
+  const run=all.filter(i=>i.status==='running').length, cr=all.filter(i=>i.status==='crashed').length;
+  const q=$('bfQ').value.trim(), k=$('bsKey').value||'status', nf=bfCount();
+  const active=!!q||nf>0;
+  $('bfQ').classList.toggle('on',!!q); $('bfBtn').classList.toggle('on',nf>0); $('bfN').textContent=nf?'('+nf+')':'';
+  // how many bots each option would show, given the other groups and the search
+  BF_GROUPS.forEach(g=>{ const base=all.filter(i=>bfMatch(i,q,g.k));
+    g.o.forEach(([v])=>{ const el=document.querySelector(`[data-n="${g.k}:${v}"]`); if(el) el.textContent=base.filter(i=>g.m(i,v)).length; }); });
+  $('bsDir').textContent=BSDIR===1?'↑':'↓';
+  $('bfClear').style.display=(active||k!=='status'||BSDIR!==1)?'':'none';
+  const list=all.filter(i=>bfMatch(i,q)).sort((a,b)=>bsCmp(a,b,k)||(k!=='status'?bsCmp(a,b,'status'):0)||(k!=='queue'?bsCmp(a,b,'queue'):0)||(a.name||'').localeCompare(b.name||'',undefined,{numeric:true}));
+  $('metaText').textContent=(active?`showing ${list.length} of `:'')+`${all.length} instances · ${run} running`+(cr?` · ${cr} crashed`:'');
+  $('botbar').style.display=all.length?'':'none';
+  if(!all.length){g.innerHTML='<div class="empty">No bots yet. Click “➕ Add Bot” to create one.</div>';return;}
+  if(!list.length){g.innerHTML='<div class="empty">No bots match these filters. <button class="mini" onclick="bfReset()">✕ Clear filters</button></div>';updateSidebarLive();return;}
   g.innerHTML=list.map(i=>`
-    <div class="card ${i.status}">
+    <div class="card ${i.status} ${cardAcc(i)}">
       <div class="top">
         <div style="min-width:0"><div class="name">${esc(i.name)}</div>
           ${i.mc_user?`<div class="mcuser" title="Minecraft account this bot plays as">⛏ ${esc(i.mc_user)}</div>`:(i.proxy?'<div class="mcuser none" title="This bot has not signed in to a Minecraft account yet">⛏ no account signed in</div>':'')}</div>
@@ -15999,20 +16333,87 @@ function vwPovRender(){
 let vwInvData=null, vwModData=null, vwCmdData=null, vwInvT=null, vwModT=null, vwCmdLoaded=false, vwSpeed=0, vwLastSampleT=0;
 const VW_ICON='https://raw.githubusercontent.com/InventivetalentDev/minecraft-assets/1.21.4/assets/minecraft/textures/';
 function vwIconFallback(img,next){ if(img.dataset.f){ img.style.display='none'; } else { img.dataset.f='1'; img.src=next; } }
-function vwIconHtml(name){
+// item ids whose texture file has another name (vanilla draws them from another sprite)
+const VW_ALIAS={enchanted_golden_apple:'golden_apple',compass:'compass_00',recovery_compass:'recovery_compass_00',clock:'clock_00',
+  crossbow:'crossbow_standby',debug_stick:'stick',light:'light_00'};
+// items that always shine, enchanted or not
+const VW_GLINT=new Set(['enchanted_golden_apple','enchanted_book','experience_bottle','nether_star','end_crystal','debug_stick','written_book']);
+function vwIconSrc(n){ return VW_ICON+'item/'+(VW_ALIAS[n]||n)+'.png'; }
+function vwIconHtml(name,it){
   if(!name) return '';
-  const n=name.replace('minecraft:','');
-  return '<img class="vw-ic" loading="lazy" src="'+VW_ICON+'item/'+n+'.png" onerror="vwIconFallback(this,\''+VW_ICON+'block/'+n+'.png\')" alt="">';
+  const n=name.replace('minecraft:',''), src=vwIconSrc(n);
+  let h='<img class="vw-ic" loading="lazy" src="'+src+'" onerror="vwIconFallback(this,\''+VW_ICON+'block/'+n+'.png\')" alt="">';
+  const tr=it&&it.trim&&vwArmorPart(n);
+  if(tr&&it.trim.material){ const key=tr+'|'+it.trim.material+(vwTrimDarker(n,it.trim.material)?'_darker':'');
+    h+='<img class="vw-ic vw-trim" data-trim="'+esc(key)+'" alt=""'+(VW_TRIMIMG[key]?' src="'+VW_TRIMIMG[key]+'"':' style="display:none"')+'>';
+    if(!VW_TRIMIMG[key]) vwMakeTrim(key); }
+  const glint=it&&(it.glint!=null?it.glint:(it.ench||VW_GLINT.has(n)));
+  if(glint) h+='<span class="vw-glint" style="-webkit-mask-image:url('+src+');mask-image:url('+src+')"></span>';
+  return h;
+}
+// armor piece -> its trim overlay sprite name (vanilla item trims depend on the piece + material, not the pattern)
+function vwArmorPart(n){ return /_helmet$/.test(n)?'helmet':(/_chestplate$/.test(n)?'chestplate':(/_leggings$/.test(n)?'leggings':(/_boots$/.test(n)?'boots':null))); }
+function vwTrimDarker(n,mat){ const m=n.split('_')[0]; return ({iron:'iron',golden:'gold',diamond:'diamond',netherite:'netherite'})[m]===mat; }
+// trim overlay = the grey trim sprite recoloured with the material palette (what the game does at load time)
+const VW_TRIMIMG={}, VW_TRIMJOB={};
+function vwImg(u){ return new Promise((ok,no)=>{ const i=new Image(); i.crossOrigin='anonymous'; i.onload=()=>ok(i); i.onerror=no; i.src=u; }); }
+function vwPx(img){ const c=document.createElement('canvas'); c.width=img.width; c.height=img.height; const x=c.getContext('2d'); x.drawImage(img,0,0); return {c,x,d:x.getImageData(0,0,c.width,c.height)}; }
+async function vwMakeTrim(key){
+  if(VW_TRIMJOB[key]) return; VW_TRIMJOB[key]=1;
+  const [part,mat]=key.split('|'), T=VW_ICON+'trims/';
+  try{
+    let pal; try{ pal=await vwImg(T+'color_palettes/'+mat+'.png'); }catch(e){ pal=await vwImg(T+'color_palettes/'+mat.replace(/_darker$/,'')+'.png'); }
+    const [spr,keyp]=await Promise.all([vwImg(T+'items/'+part+'_trim.png'),vwImg(T+'color_palettes/trim_palette.png')]);
+    const S=vwPx(spr), K=vwPx(keyp).d.data, P=vwPx(pal).d.data, d=S.d.data, n=Math.min(K.length,P.length)/4;
+    for(let i=0;i<d.length;i+=4){ if(!d[i+3]) continue;
+      let best=0,bd=1e9; for(let k=0;k<n;k++){ const dd=Math.abs(d[i]-K[k*4])+Math.abs(d[i+1]-K[k*4+1])+Math.abs(d[i+2]-K[k*4+2]); if(dd<bd){bd=dd;best=k;} }
+      d[i]=P[best*4]; d[i+1]=P[best*4+1]; d[i+2]=P[best*4+2]; }
+    S.x.putImageData(S.d,0,0); VW_TRIMIMG[key]=S.c.toDataURL();
+    document.querySelectorAll('img.vw-trim').forEach(im=>{ if(im.dataset.trim===key){ im.src=VW_TRIMIMG[key]; im.style.display=''; } });
+  }catch(e){ /* no texture for this material: leave the plain armor icon */ }
+}
+// ---- equip / unequip through the proxy's `inventory swap <from> <to>` (player inventory slot ids) ----
+// 5-8 helmet..boots, 9-35 main, 36-44 hotbar, 45 offhand
+function vwWearSlot(n){ n=(n||'').replace('minecraft:','');
+  if(/_helmet$|^turtle_helmet$|^carved_pumpkin$|_head$|_skull$/.test(n)) return 5;
+  if(/_chestplate$|^elytra$/.test(n)) return 6; if(/_leggings$/.test(n)) return 7; if(/_boots$/.test(n)) return 8; return null; }
+function vwFreeSlot(){ const iv=vwInvData||{};
+  for(let i=0;i<27;i++) if(!(iv.main||[])[i]) return 9+i;
+  for(let i=0;i<9;i++) if(!(iv.hotbar||[])[i]) return 36+i; return null; }
+function vwItemAt(sid){ const iv=vwInvData||{}, a=iv.armor||{};
+  if(sid>=9&&sid<=35) return (iv.main||[])[sid-9]; if(sid>=36&&sid<=44) return (iv.hotbar||[])[sid-36];
+  return ({5:a.helmet,6:a.chestplate,7:a.leggings,8:a.boots,45:iv.offHand})[sid]||null; }
+function vwInvCmd(cmd){ vwRunCommand('inventory '+cmd); }
+function vwEquip(sid){ const it=vwItemAt(sid); const w=it&&vwWearSlot(it.name); if(w) vwInvCmd('swap '+sid+' '+w); }
+function vwUnequip(sid){ const f=vwFreeSlot(); if(f==null){ $('vwCmdResult').textContent='✗ inventory is full — nowhere to put it'; return; } vwInvCmd('swap '+sid+' '+f); }
+function vwSlotClick(sid){ if(sid>=5&&sid<=8||sid===45) vwUnequip(sid); else vwEquip(sid); }
+function vwSlotMenu(e,sid){
+  const it=vwItemAt(sid); if(!it) return;
+  e.preventDefault();
+  const worn=(sid>=5&&sid<=8)||sid===45, w=vwWearSlot(it.name), nm=vwShort(it.name), items=[];
+  if(worn) items.push(['Take off',()=>vwUnequip(sid)]);
+  else{
+    if(w) items.push([(vwItemAt(w)?'Equip (swap with worn)':'Equip'),()=>vwEquip(sid)]);
+    items.push([(vwItemAt(45)?'Swap into offhand':'Put in offhand'),()=>vwInvCmd('swap '+sid+' 45')]);
+    if(sid>=36&&sid<=44) items.push(['Hold (select this hotbar slot)',()=>vwInvCmd('hold '+sid)]);
+  }
+  items.push(['Drop one',()=>vwInvCmd('drop '+sid)]);
+  if((it.count||1)>1) items.push(['Drop whole stack',()=>{ if(confirm('Drop all '+it.count+' '+nm+'?')) vwInvCmd('drop stack '+sid); },'dz']);
+  ctxMenu(e,nm+(it.count>1?' ×'+it.count:''),items);
 }
 function vwShort(n){ return (n||'').replace('minecraft:','').replace(/_/g,' '); }
-function vwSlot(it){
+function vwSlot(it,sid){
   if(!it) return '<div class="vw-slot"></div>';
   const n=it.name||''; let extra='';
   if(it.max){ const f=Math.max(0,Math.min(1,it.dur/it.max)); const c=f>0.5?'#3fb950':(f>0.25?'#d29922':'#f85149');
     extra+='<div class="vw-dur"><i style="width:'+(f*100).toFixed(0)+'%;background:'+c+'"></i></div>'; }
   if(it.count>1) extra+='<span class="vw-cnt">'+it.count+'</span>';
-  const tip=esc(vwShort(n))+(it.max?(' • '+it.dur+'/'+it.max):'')+(it.ench?' • enchanted':'');
-  return '<div class="vw-slot'+(it.ench?' vw-ench':'')+'" title="'+tip+'"><span class="vw-lbl">'+esc(vwShort(n))+'</span>'+vwIconHtml(n)+extra+'</div>';
+  const worn=sid!=null&&((sid>=5&&sid<=8)||sid===45), can=sid!=null&&(worn?sid!==45:!!vwWearSlot(n));
+  const tip=esc(vwShort(n))+(it.max?(' • '+it.dur+'/'+it.max):'')+(it.ench?' • enchanted':'')
+    +(it.trim?(' • '+esc((it.trim.pattern||'?')+' trim, '+(it.trim.material||'?'))):'')
+    +(sid!=null?(can?(worn?' • click to take off':' • click to equip'):'')+' • right-click for more':'');
+  const act=sid!=null?' onclick="'+(can?'vwSlotClick('+sid+')':'')+'" oncontextmenu="vwSlotMenu(event,'+sid+')"':'';
+  return '<div class="vw-slot'+(it.ench?' vw-ench':'')+(can?' vw-can':'')+'" title="'+tip+'"'+act+'><span class="vw-lbl">'+esc(vwShort(n))+'</span>'+vwIconHtml(n,it)+extra+'</div>';
 }
 function vwRenderVitals(){
   const d=vwData||{}, iv=vwInvData||{};
@@ -16026,12 +16427,12 @@ function vwRenderVitals(){
 }
 function vwRenderEquip(){
   const iv=vwInvData||{}, a=iv.armor||{};
-  const slots=[['Helm',a.helmet],['Chest',a.chestplate],['Legs',a.leggings],['Boots',a.boots],['Main',iv.mainHand],['Off',iv.offHand]];
-  $('vwEquip').innerHTML=slots.map(s=>'<div class="vw-eq">'+vwSlot(s[1])+'<span class="vw-eqlab">'+s[0]+'</span></div>').join('');
+  const slots=[['Helm',a.helmet,5],['Chest',a.chestplate,6],['Legs',a.leggings,7],['Boots',a.boots,8],['Main',iv.mainHand,null],['Off',iv.offHand,45]];
+  $('vwEquip').innerHTML=slots.map(s=>'<div class="vw-eq">'+vwSlot(s[1],s[2])+'<span class="vw-eqlab">'+s[0]+'</span></div>').join('');
 }
 function vwRenderInv(){
-  const iv=vwInvData||{}, g=a=>(a||[]).map(vwSlot).join('');
-  $('vwInv').innerHTML='<div class="vw-grid">'+g(iv.main)+'</div><div class="vw-grid vw-hot">'+g(iv.hotbar)+'</div>';
+  const iv=vwInvData||{}, g=(a,base)=>(a||[]).map((it,i)=>vwSlot(it,base+i)).join('');
+  $('vwInv').innerHTML='<div class="vw-grid">'+g(iv.main,9)+'</div><div class="vw-grid vw-hot">'+g(iv.hotbar,36)+'</div>';
 }
 function vwFindElytra(){
   const iv=vwInvData||{}; let worn=null, spares=0;
@@ -16084,13 +16485,56 @@ function vwRenderModules(){
          :' title="No on/off command for this module (internal, or set up another way). Use the command box."')+'><i></i></span></label>';}).join('')
     || '<div style="color:var(--dim);font-size:.7rem;padding:.3rem">no modules</div>';
 }
-function vwRenderPalette(){
-  const cmds=vwCmdData||[];
-  const f=(($('vwCmdSearch')||{}).value||'').toLowerCase();
-  const list=cmds.filter(c=>c.name.toLowerCase().includes(f)||((c.description||'').toLowerCase().includes(f))).slice(0,100);
-  $('vwPalette').innerHTML=list.map(c=>'<div class="vw-cmd" onclick="vwPickCmd(\''+jsq(c.name)+'\')"><b>'+esc(c.name)+'</b><span>'+esc((c.description||'').replace(/\s+/g,' ').trim().slice(0,90))+'</span></div>').join('');
+// the palette list follows what is typed: matching commands first, then the chosen command's next words + usage
+const VWP={sel:0,rows:[]};
+function vwPalRows(v,cmds){
+  const lead=v.replace(/^\s+/,''), toks=lead.split(/\s+/).filter(Boolean), endSp=/\s$/.test(lead);
+  if(toks.length===0||(toks.length===1&&!endSp)){
+    const q=(toks[0]||'').toLowerCase(), pre=[], mid=[];
+    cmds.forEach(c=>{ const names=[c.name].concat(c.aliases||[]), al=(c.aliases||[]).length?(c.aliases.join(', ')):'';
+      const row={ins:c.name+' ',lbl:c.name,al,hint:(c.description||'').replace(/\s+/g,' ').trim()};
+      if(!q||names.some(n=>n.toLowerCase().startsWith(q))) pre.push(row);
+      else if(c.name.toLowerCase().includes(q)||row.hint.toLowerCase().includes(q)) mid.push(row); });
+    return {rows:pre.concat(mid)};
+  }
+  const head=toks[0].toLowerCase();
+  const cmd=cmds.find(c=>c.name.toLowerCase()===head||(c.aliases||[]).some(a=>a.toLowerCase()===head));
+  if(!cmd) return {rows:[],none:true};
+  const rows=acSuggest(v,cmds).map(r=>r.arg?{arg:true,lbl:r.hint}:{ins:r.ins,lbl:r.lbl,hint:r.hint});
+  // every usage line that still fits what was typed, clickable to fill its fixed words
+  const typed=toks.slice(1).map(t=>t.toLowerCase()), seen=new Set(rows.map(r=>r.lbl));
+  (cmd.usage||[]).forEach(u=>{ const ut=acUsageToks(u); if(!ut.length) return;
+    const ok=typed.every((t,i)=>i>=ut.length?false:(acIsArg(ut[i])||acAlts(ut[i]).some(a=>a.toLowerCase().startsWith(t))));
+    if(!ok) return; const full=u.replace(/\s+/g,' ').trim(); if(seen.has(full)) return; seen.add(full);
+    let fix=[]; for(const t of ut){ if(acIsArg(t)||acAlts(t).length>1) break; fix.push(t); }
+    rows.push({ins:toks[0]+' '+(fix.length?fix.join(' ')+' ':''),lbl:full,usage:true}); });
+  return {rows,cmd};
 }
-function vwPickCmd(n){ const i=$('vwCmdInput'); if(i){ i.value=n+' '; i.focus(); } }
+function vwRenderPalette(){
+  const el=$('vwPalette'); if(!el) return;
+  const cmds=vwCmdData||[], v=(($('vwCmdInput')||{}).value||'');
+  if(!cmds.length){ el.innerHTML='<div class="vw-palhd">'+(vwCmdLoaded?'This bot sends no command list.':'loading commands…')+'</div>'; return; }
+  const r=vwPalRows(v,cmds); VWP.rows=r.rows;
+  if(VWP.sel>=VWP.rows.length||VWP.rows[VWP.sel]&&VWP.rows[VWP.sel].arg) VWP.sel=VWP.rows.findIndex(x=>!x.arg);
+  let h='';
+  if(r.cmd) h+='<div class="vw-palhd"><b>'+esc(r.cmd.name)+'</b>'+((r.cmd.aliases||[]).length?' ('+esc(r.cmd.aliases.join(', '))+')':'')+' — '+esc((r.cmd.description||'').replace(/\s+/g,' ').trim())+'</div>';
+  if(r.none) h+='<div class="vw-palhd">No command called “'+esc(v.trim().split(/\s+/)[0])+'”.</div>';
+  h+=VWP.rows.map((x,i)=>x.arg?'<div class="vw-cmd arg"><b>'+esc(x.lbl)+'</b></div>'
+    :'<div class="vw-cmd'+(i===VWP.sel?' sel':'')+'" onmousedown="event.preventDefault();vwPalPick('+i+')"><b>'+esc(x.lbl)+(x.al?'<i>'+esc(x.al)+'</i>':'')+'</b>'+(x.hint?'<span>'+esc(x.hint)+'</span>':'')+'</div>').join('');
+  el.innerHTML=h;
+  const s=el.querySelector('.vw-cmd.sel');
+  if(VWP.sel<=VWP.rows.findIndex(x=>!x.arg)) el.scrollTop=0; else if(s) s.scrollIntoView({block:'nearest'});   // keep the command's header in view at the top
+}
+function vwPalPick(i){ const x=VWP.rows[i], inp=$('vwCmdInput'); if(!x||x.arg||!inp) return; inp.value=x.ins; VWP.sel=0; inp.focus(); vwRenderPalette(); }
+function vwPalKey(e){
+  const n=VWP.rows.length, step=d=>{ if(!n) return; let i=VWP.sel; for(let k=0;k<n;k++){ i=(i+d+n)%n; if(!VWP.rows[i].arg) break; } VWP.sel=i; vwRenderPalette(); };
+  if(e.key==='Tab'){ e.preventDefault(); if(VWP.sel>=0) vwPalPick(VWP.sel); }
+  else if(e.key==='ArrowDown'){ e.preventDefault(); step(1); }
+  else if(e.key==='ArrowUp'){ e.preventDefault(); step(-1); }
+  else if(e.key==='Escape'){ e.preventDefault(); e.target.value=''; VWP.sel=0; vwRenderPalette(); }
+  else if(e.key==='Enter'){ e.preventDefault(); vwRunInput(); }
+}
+function vwPickCmd(n){ const i=$('vwCmdInput'); if(i){ i.value=n+' '; i.focus(); vwRenderPalette(); } }
 function vwRunInput(){ const v=(($('vwCmdInput')||{}).value||'').trim(); if(v) vwRunCommand(v); }
 function vwRunCommand(cmd,quiet){
   if(!VW) return;
@@ -16201,7 +16645,7 @@ function updateLogStyleHint(){
   const names={threaded:'Threaded Log',feed:'Message Feed',deck:'Status Deck'};
   const style=(SETTINGS.ui.console_style)||'feed';
   h.style.display='';
-  h.innerHTML='Rendering as <b>'+esc(names[style]||style)+'</b> — change this in <a onclick="openSettings()">Settings → Appearance</a>';
+  h.innerHTML='Rendering as <b>'+esc(names[style]||style)+'</b> — change this in '+(isScoped()?'<a onclick="openMyAppearance()">🎨 Appearance</a>':'<a onclick="openSettings()">Settings → Appearance</a>');
 }
 async function sendPreset(i){
   const presets=(SETTINGS&&SETTINGS.console_presets)||[];
@@ -16264,6 +16708,99 @@ async function loadLogs(){
       p.textContent = unseen>0 ? ('↓ '+unseen+' new line'+(unseen===1?'':'s')) : '↓ Jump to latest'; }
   }
 }
+// ---- custom right-click menu: ctxMenu(event, title, [[label, fn, 'dz'?], ...]) — reusable on any panel ----
+function ctxMenu(e,title,items){
+  ctxClose(); e.preventDefault(); e.stopPropagation();
+  const m=document.createElement('div'); m.className='ctxm'; m.id='ctxm';
+  m.innerHTML=(title?'<div class="ch">'+esc(title)+'</div>':'')+items.map((it,i)=>'<button data-i="'+i+'"'+(it[2]?' class="'+it[2]+'"':'')+'>'+esc(it[0])+'</button>').join('');
+  m.onclick=ev=>{ const b=ev.target.closest('button'); if(!b) return; ctxClose(); items[+b.dataset.i][1](); };
+  document.body.appendChild(m);
+  const r=m.getBoundingClientRect();
+  m.style.left=Math.max(4,Math.min(e.clientX,innerWidth-r.width-6))+'px';
+  m.style.top=Math.max(4,Math.min(e.clientY,innerHeight-r.height-6))+'px';
+}
+function ctxClose(){ const m=$('ctxm'); if(m) m.remove(); }
+// capture phase: panels that stop click propagation (modals) must still close it
+document.addEventListener('pointerdown',e=>{ if(!e.target.closest||!e.target.closest('#ctxm')) ctxClose(); },true); window.addEventListener('wheel',ctxClose,{passive:true});
+document.addEventListener('keydown',e=>{ if(e.key==='Escape') ctxClose(); });
+
+// ---- console autocomplete: command names/aliases, then each next word of the command's usage lines ----
+const AC={inp:null,rows:[],sel:-1,src:null};
+const CMDCACHE={};
+async function acBotCmds(name){
+  if(!name) return null;
+  if(CMDCACHE[name]) return CMDCACHE[name].data;
+  CMDCACHE[name]={data:null};
+  try{ const d=await(await fetch('/api/instances/'+encodeURIComponent(name)+'/control/commands')).json(); if(Array.isArray(d)) CMDCACHE[name].data=d; }catch(e){}
+  return CMDCACHE[name].data;
+}
+function acUsageToks(u){ return (u||'').replace(/\s+\(.*$/,'').replace(/\s{3,}.*$/,'').trim().split(/\s+/).filter(Boolean); }
+// <a/b/c> is a choice of words, not a free value
+function acAlts(t){ return t.replace(/^<([^<>\s]*\/[^<>\s]*)>$/,'$1').split(/[\/|]/).filter(Boolean); }
+function acIsArg(t){ return /^[<\[]/.test(t)&&!/^<[^<>\s]*\/[^<>\s]*>$/.test(t); }
+function acSuggest(text,cmds){
+  const lead=text.replace(/^\s+/,''), endSp=/\s$/.test(lead), toks=lead.split(/\s+/).filter(Boolean);
+  if(!cmds||!cmds.length) return [];
+  if(toks.length===0||(toks.length===1&&!endSp)){
+    const q=(toks[0]||'').toLowerCase(), out=[], seen=new Set();
+    const add=(c,nm)=>{ if(seen.has(nm.toLowerCase())) return; seen.add(nm.toLowerCase());
+      out.push({ins:nm+' ',lbl:nm,hint:(nm!==c.name?'→ '+c.name+' · ':'')+(c.description||'').replace(/\s+/g,' ').trim().slice(0,70)}); };
+    cmds.forEach(c=>[c.name].concat(c.aliases||[]).forEach(nm=>{ if(nm.toLowerCase().startsWith(q)) add(c,nm); }));
+    if(q) cmds.forEach(c=>{ if(c.name.toLowerCase().includes(q)) add(c,c.name); });
+    return out.slice(0,40);
+  }
+  const head=toks[0].toLowerCase();
+  const cmd=cmds.find(c=>c.name.toLowerCase()===head||(c.aliases||[]).some(a=>a.toLowerCase()===head)); if(!cmd) return [];
+  const typed=toks.slice(1), part=endSp?'':(typed.pop()||''), pl=part.toLowerCase();
+  const base=lead.slice(0,lead.length-part.length), opts=new Map(), args=new Map();
+  (cmd.usage||[]).forEach(u=>{
+    const ut=acUsageToks(u); if(ut.length<=typed.length) return;
+    for(let i=0;i<typed.length;i++){ const t=ut[i]; if(!acIsArg(t)&&!acAlts(t).some(a=>a.toLowerCase()===typed[i].toLowerCase())) return; }
+    const nx=ut[typed.length], rest=ut.slice(typed.length).join(' ');
+    if(acIsArg(nx)){ if(!args.has(rest)) args.set(rest,1); return; }
+    acAlts(nx).forEach(a=>{ if(a.toLowerCase().startsWith(pl)&&!opts.has(a)) opts.set(a,ut.slice(typed.length+1).join(' ')); });
+  });
+  const out=[...opts].map(([a,rest])=>({ins:base+a+' ',lbl:a,hint:rest}));
+  args.forEach((_,rest)=>out.push({hint:rest,arg:true}));
+  return out.slice(0,40);
+}
+function acBox(){ let b=$('acbox'); if(!b){ b=document.createElement('div'); b.id='acbox'; b.className='acbox'; document.body.appendChild(b);
+  b.addEventListener('mousedown',e=>{ const r=e.target.closest('.ar'); if(!r||r.classList.contains('hint')) return; e.preventDefault(); acPick(+r.dataset.i); }); } return b; }
+function acHide(){ const b=$('acbox'); if(b) b.style.display='none'; AC.rows=[]; AC.sel=-1; }
+async function acUpdate(inp,getCmds){
+  AC.inp=inp; AC.src=getCmds;
+  const cmds=await getCmds(); if(AC.inp!==inp||document.activeElement!==inp){ return; }
+  const rows=acSuggest(inp.value,cmds); AC.rows=rows; AC.sel=rows.findIndex(r=>!r.arg);
+  const b=acBox();
+  if(!rows.length){ b.style.display='none'; return; }
+  b.innerHTML=rows.map((r,i)=>r.arg?'<div class="ar hint" data-i="'+i+'">'+esc(r.hint)+'</div>'
+      :'<div class="ar'+(i===AC.sel?' sel':'')+'" data-i="'+i+'"><b>'+esc(r.lbl)+'</b><span>'+esc(r.hint||'')+'</span></div>').join('')
+    +'<div class="af">Tab to complete · ↑↓ to choose · Esc to close</div>';
+  const rc=inp.getBoundingClientRect(); b.style.display='block';
+  b.style.left=rc.left+'px'; b.style.width=Math.max(rc.width,320)+'px';
+  const h=b.offsetHeight; b.style.top=((rc.bottom+h+8>innerHeight)?(rc.top-h-4):(rc.bottom+4))+'px';
+}
+function acPick(i){ const r=AC.rows[i]; if(!r||r.arg||!AC.inp) return; AC.inp.value=r.ins; AC.inp.focus(); acUpdate(AC.inp,AC.src); }
+function acMove(d){ const n=AC.rows.length; if(!n) return; let i=AC.sel;
+  for(let k=0;k<n;k++){ i=(i+d+n)%n; if(!AC.rows[i].arg) break; }
+  AC.sel=i; document.querySelectorAll('#acbox .ar').forEach(el=>el.classList.toggle('sel',+el.dataset.i===i)); }
+// returns true when the key was used by the suggestion list
+function acKey(e){
+  const open=$('acbox')&&$('acbox').style.display==='block'&&AC.rows.some(r=>!r.arg);
+  if(e.key==='Tab'){ e.preventDefault(); if(open) acPick(AC.sel>=0?AC.sel:AC.rows.findIndex(r=>!r.arg)); return true; }
+  if(!open) return false;
+  if(e.key==='ArrowDown'){ e.preventDefault(); acMove(1); return true; }
+  if(e.key==='ArrowUp'){ e.preventDefault(); acMove(-1); return true; }
+  if(e.key==='Escape'){ e.preventDefault(); acHide(); return true; }
+  if(e.key==='Enter') acHide();
+  return false;
+}
+function acWire(inp,getCmds){
+  if(!inp||inp.dataset.ac) return; inp.dataset.ac='1';
+  inp.addEventListener('input',()=>acUpdate(inp,getCmds));
+  inp.addEventListener('focus',()=>{ if(inp.value) acUpdate(inp,getCmds); });
+  inp.addEventListener('blur',()=>setTimeout(()=>{ if(AC.inp===inp) acHide(); },120));
+}
 let CMDHIST=[], CMDIDX=-1;
 async function sendCmd(){
   if(!CUR)return;
@@ -16281,6 +16818,7 @@ async function sendCmd(){
   setTimeout(loadLogs,250); setTimeout(loadLogs,1200);
 }
 function cmdKey(e){
+  if(acKey(e)) return;
   if(e.key==='Enter'){ e.preventDefault(); sendCmd(); }
   else if(e.key==='ArrowUp'){ if(CMDHIST.length){ e.preventDefault(); CMDIDX=Math.max(0,CMDIDX-1); $('cmdInput').value=CMDHIST[CMDIDX]||''; } }
   else if(e.key==='ArrowDown'){ if(CMDHIST.length){ e.preventDefault(); CMDIDX=Math.min(CMDHIST.length,CMDIDX+1); $('cmdInput').value=CMDHIST[CMDIDX]||''; } }
@@ -16597,8 +17135,9 @@ function applyTheme(s){
   }
 }
 async function loadSettings(){
-  SETTINGS=await api('/api/settings');
-  if(!SETTINGS||SETTINGS.error||!SETTINGS.theme) return SETTINGS;   // scoped users: their look comes from /api/my_appearance
+  const d=await api('/api/settings');
+  if(!d||d.error||!d.theme){ if(!MYAP) SETTINGS=d; return SETTINGS; }   // scoped users: their look comes from /api/my_appearance
+  SETTINGS=d;
   applyTheme(SETTINGS);
   renderSidebar();
   return SETTINGS;
@@ -16615,18 +17154,18 @@ function navModel(){
   return [
     {g:'Manage'},
     {ic:'▦',lbl:'Dashboard',view:'dashboard'},
-    {ic:'❖',lbl:'Fleet',view:'fleet'},
-    {ic:'⚡',lbl:'Activity',view:'activity',pip:cr||null,pipwarn:true},
-    {ic:'⏱',lbl:'Automation',view:'automation'},
+    {ic:'❖',lbl:'Fleet',view:'fleet',own:true},
+    {ic:'⚡',lbl:'Activity',view:'activity',pip:cr||null,pipwarn:true,own:true},
+    {ic:'⏱',lbl:'Automation',view:'automation',own:true},
     {ic:'🔔',lbl:'Notifications',view:'notifications'},
-    {g:'Infrastructure'},
+    {g:'Infrastructure',own:true},
     {ic:'🖥',lbl:'Boxes',act:'openBoxes()'},
     {ic:'🌐',lbl:'Proxies',act:'openProxies()'},
     {ic:'➕',lbl:'Add Bot',act:'openDeploy()'},
     {ic:'📁',lbl:'Files',act:'openFiles()'},
     {ic:'👥',lbl:'Share',act:'openShares()'},
     {ic:'👤',lbl:'Users',act:'openUsers()'},
-    {g:'System'},
+    {g:'System',own:true},
     {ic:'🔗',lbl:'Connect',act:'openConnection()'},
     {ic:'⟲',lbl:'Scan',act:'openScan()'},
     {ic:'⚙',lbl:'Settings',act:'openSettings()'},
@@ -16634,12 +17173,12 @@ function navModel(){
 }
 function navHtml(){
   return '<div class="nav">'+navModel().map(n=>{
-    if(n.g) return `<div class="navg">${n.g}</div>`;
+    if(n.g) return `<div class="navg${n.own?' owner-only':''}">${n.g}</div>`;
     const act=n.view?`showView('${n.view}')`:n.act;
     // act-based items all open owner/admin-only management modals (Boxes, Proxies, Users, Settings, …);
     // Client theme already hides these via the #clOverflow wrapper being owner-only — tag them here too so
     // Graphite's flat nav list (which has no such wrapper) hides them from guests/non-admin users as well.
-    const cls=[n.view&&n.view===CURVIEW?'active':'',n.act?'owner-only':''].filter(Boolean).join(' ');
+    const cls=[n.view&&n.view===CURVIEW?'active':'',(n.act||n.own)?'owner-only':''].filter(Boolean).join(' ');
     const pip=n.pip?`<span class="pip${n.pipwarn?' warn':''}">${n.pip}</span>`:'';
     return `<a class="${cls}" data-view="${n.view||''}" onclick="${act}"><span class="ic">${n.ic}</span><span class="lbl">${esc(n.lbl)}</span>${pip}</a>`;
   }).join('')+'</div>';
@@ -16674,6 +17213,7 @@ function renderSidebar(ui){
     app.classList.remove('has-side');
     sb.style.display='none'; sb.className='side'; sb.innerHTML='';
     if(hdr)hdr.style.display=''; if(top)top.style.display='none';
+    placeMeta();
     return;
   }
   app.classList.add('has-side');
@@ -16690,7 +17230,7 @@ function renderSidebar(ui){
   else{
     if(style==='rail') h+='<div class="railtoggle" title="Expand" onclick="renderSidebar({sidebar:\'full\',sidebar_side:(SETTINGS.ui&&SETTINGS.ui.sidebar_side)||\'left\'})">»</div>';
     h+='<div class="sgrow"></div>';
-    if(style==='full') h+='<div class="svitals" id="sbVitals"></div>';
+    if(style==='full') h+='<div class="svitals owner-only" id="sbVitals"></div>';
   }
   h+=sbFoot();
   sb.style.display='flex'; sb.innerHTML=h;
@@ -16698,22 +17238,38 @@ function renderSidebar(ui){
   renderSlimTop();
   updateSidebarLive();
 }
+// instance count + live pill live in whichever header is showing, so they stay in view when scrolling
+function parkMeta(){ const m=$('meta'), home=$('viewDashboard'); if(m&&home&&m.parentNode!==home) home.insertBefore(m,home.firstChild); }
+function placeMeta(){
+  const m=$('meta'); if(!m) return;
+  const vis=el=>el&&el.style.display!=='none'&&el.offsetParent!==null;
+  let slot=null;
+  if(vis($('slimTop'))) slot=$('metaSlotSlim');
+  else if(vis($('clientHeader'))) slot=$('metaSlotClient');
+  else if(vis($('classicHeader'))) slot=$('metaSlotClassic');
+  if(slot){ slot.appendChild(m); m.classList.add('inhdr'); } else { parkMeta(); m.classList.remove('inhdr'); }
+}
 function renderSlimTop(){
-  const top=$('slimTop'); if(!top||top.style.display==='none')return;
+  const top=$('slimTop'); parkMeta(); if(!top||top.style.display==='none'){ placeMeta(); return; }
   const T={dashboard:['Dashboard','your bots on this box'],fleet:['Fleet','multi-box overview'],
     activity:['Activity & alerts','live snapshot'],telemetry:['Telemetry','bot detail'],
     automation:['Automation','scheduled actions & auto-recovery']};
   const t=T[CURVIEW]||['Dashboard',''];
-  top.innerHTML=`<div><div class="pt">${esc(t[0])}</div><div class="sub">${esc(t[1])}</div></div><div class="sp"></div>`
-    +'<button class="go" onclick="bulk(\'start\')">▶ Start all</button>'
-    +'<button class="warn" onclick="bulk(\'restart\')">⟳ Restart all</button>'
-    +'<button class="danger" onclick="bulk(\'stop\')">■ Stop all</button>'
-    +'<button class="go" onclick="openDeploy()">➕ Add Bot</button>';
+  top.innerHTML=`<div><div class="pt">${esc(t[0])}</div><div class="sub">${esc(t[1])}</div><div id="metaSlotSlim"></div></div><div class="sp"></div>`
+    +(SCOPED_BADGE?'<span class="guest-badge scoped-only">'+esc(SCOPED_BADGE)+'</span>':'')
+    +'<button class="scoped-only" onclick="manualRefresh(this)" title="Refresh now">🔄 Refresh</button>'
+    +'<button class="scoped-only" onclick="openMyAppearance()" title="Change how the dashboard looks for you">🎨 Appearance</button>'
+    +'<button class="go owner-only" onclick="bulk(\'start\')">▶ Start all</button>'
+    +'<button class="warn owner-only" onclick="bulk(\'restart\')">⟳ Restart all</button>'
+    +'<button class="danger owner-only" onclick="bulk(\'stop\')">■ Stop all</button>'
+    +'<button class="go owner-only" onclick="openDeploy()">➕ Add Bot</button>';
+  placeMeta();
 }
 /* ---- Client theme: top tab-bar chrome, built from the same navModel() as the sidebar ---- */
 function renderClientChrome(){
   const app=$('app'), sb=$('sidebar'), hdr=$('classicHeader'), top=$('slimTop'), cl=$('clientHeader');
   if(!app||!cl)return;
+  parkMeta();
   app.classList.remove('has-side','right');
   if(sb){ sb.style.display='none'; sb.innerHTML=''; }
   if(hdr) hdr.style.display='none';
@@ -16722,12 +17278,12 @@ function renderClientChrome(){
   const model=navModel();
   const tabs=model.filter(n=>n.view), overflow=model.filter(n=>n.act);
   cl.innerHTML=
-    '<div class="cl-brand"><span class="dot"></span>Aquarius <small>BOT MANAGER v'+esc(ABMVER)+'</small></div>'
+    '<div class="cl-brand"><span class="dot"></span>Aquarius <small>BOT MANAGER v'+esc(ABMVER)+'</small><span id="metaSlotClient"></span></div>'
     +'<div class="boxswitch owner-only" id="boxswitch"></div>'
     +'<div class="cl-tabs">'+tabs.map(n=>{
         const active=n.view===CURVIEW?' active':'';
         const pip=n.pip?`<span class="pip${n.pipwarn?' warn':''}">${n.pip}</span>`:'';
-        return `<span class="viewtab${active}" data-view="${n.view}" onclick="showView('${n.view}')">${esc(n.lbl)}${pip}</span>`;
+        return `<span class="viewtab${active}${n.own?' owner-only':''}" data-view="${n.view}" onclick="showView('${n.view}')">${esc(n.lbl)}${pip}</span>`;
       }).join('')+'</div>'
     +'<div class="cl-overflow owner-only" id="clOverflow">'
       +'<button class="cl-overflow-btn" onclick="toggleClOverflow(event)" title="More">⋯</button>'
@@ -16739,10 +17295,13 @@ function renderClientChrome(){
         +'<button class="danger" onclick="bulk(\'stop\')">■ Stop all</button>'
       +'</div>'
     +'</div>'
+    +(SCOPED_BADGE?'<span class="guest-badge scoped-only">'+esc(SCOPED_BADGE)+'</span>':'')
+    +'<button class="scoped-only" onclick="openMyAppearance()" title="Change how the dashboard looks for you">🎨</button>'
     +'<button onclick="manualRefresh(this)" title="Refresh now">🔄</button>'
     +'<button class="danger" onclick="location.href=\'/logout\'" title="Log out">⎋</button>';
   loadBoxswitch();
   refreshClientTabsActive();
+  placeMeta();
 }
 function refreshClientTabsActive(){
   document.querySelectorAll('#clientHeader .viewtab').forEach(a=>a.classList.toggle('active',a.getAttribute('data-view')===CURVIEW));
@@ -16832,7 +17391,7 @@ function updateSidebarLive(){
       list.map(i=>{
         const cls=i.status==='running'?'run':(i.status==='crashed'?'crash':'');
         const rc=i.status==='running'?(((i.stats&&i.stats.cpu_pct!=null)?i.stats.cpu_pct:'·')+'%'):i.status;
-        return `<div class="rrow ${cls}${i.name===TELBOT?' sel':''}" onclick="showView('telemetry','${jsq(i.name)}')"><span class="rd"></span><span class="rn">${esc(i.name)}</span><span class="rc">${esc(String(rc))}</span></div>`;
+        return `<div class="rrow ${cls}${i.name===TELBOT?' sel':''}" onclick="openBotDetail('${jsq(i.name)}')"><span class="rd"></span><span class="rn">${esc(i.name)}</span><span class="rc">${esc(String(rc))}</span></div>`;
       }).join('');
   }
   const a=$('sbAlert');
@@ -17145,6 +17704,8 @@ function previewLayout(){ renderSidebar({sidebar:SELSIDEBAR,sidebar_side:SELSIDE
 
 /* ⌘K command palette — search bots (this box + across connected boxes) + jump to pages */
 let PAL=[], PALSEL=0, PALFLEET=null;
+function isScoped(){ return document.body.classList.contains('guest'); }
+function openBotDetail(name){ if(isScoped()) openDrawer(name); else showView('telemetry',name); }
 function palHasSidebar(){ return !!(SETTINGS&&SETTINGS.ui&&SETTINGS.ui.sidebar&&SETTINGS.ui.sidebar!=='off'); }
 async function openPalette(){
   $('palScrim').classList.add('open');
@@ -17157,7 +17718,7 @@ function palItems(){
   const items=[], side=palHasSidebar();
   Object.values((typeof INSTMAP!=='undefined'&&INSTMAP)||{}).forEach(b=>{
     items.push({kind:'bot',lbl:b.name,box:curBoxLabel(),dot:b.status,
-      go:()=>{ side?showView('telemetry',b.name):openDrawer(b.name); }});
+      go:()=>{ (side&&!isScoped())?showView('telemetry',b.name):openDrawer(b.name); }});
   });
   (PALFLEET||[]).filter(r=>!r.controller&&r.reachable&&Array.isArray(r.bot_names)).forEach(r=>{
     r.bot_names.forEach(nm=>{ if(nm) items.push({kind:'xbot',lbl:nm,box:r.name,go:()=>openNode(r.name)}); });
@@ -18198,8 +18759,22 @@ function renderPresets(){
   $('graphitePanel').style.display=SELFAMILY==='graphite'?'':'none';
   $('clientPanel').style.display=SELFAMILY==='client'?'':'none';
   renderClientStyleCards();
+  renderUdTaken();
 }
 function pickAccent(c){ SELACCENT=c; $('accentHex').value=c; $('accentPick').value=c; previewTheme(); }
+function renderUdTaken(){
+  const el=$('udTaken'); if(!el||!SETTINGS) return;
+  const t=SETTINGS.user_default_taken;
+  el.textContent='Users and share links start from this, and go back to it with “Reset to default”. They can change any of it for themselves.'
+    +(t?' Current default: a snapshot of your look from '+new Date(t*1000).toLocaleString()+'.':'');
+}
+async function snapshotUserDefault(){
+  $('udMsg').style.color='var(--dim)'; $('udMsg').textContent='saving…';
+  const d=await api('/api/settings','POST',{snapshot_user_default:true});
+  if(!d||d.error){ $('udMsg').style.color='var(--crash)'; $('udMsg').textContent='✗ '+((d&&d.error)||'failed'); return; }
+  SETTINGS=d.settings; renderUdTaken();
+  $('udMsg').textContent='✓ users now default to your saved look';
+}
 function pickPreset(k){
   SELPRESET=k;
   document.querySelectorAll('#presetRow .chip').forEach(c=>c.classList.toggle('sel',c.dataset.k===k));
@@ -18870,15 +19445,24 @@ async function resetPerms(){
   $('permsScrim').classList.remove('open'); loadUsers();
 }
 
-/* ---- My appearance (named users + guest links): a personal theme on top of the owner's ---- */
-let MYAP=null, MA={};
-function maApply(theme){ if(MYAP) applyTheme({presets:MYAP.presets,fonts:MYAP.fonts,theme}); }
+/* ---- My appearance (named users + guest links): a personal look on top of the default ---- */
+// The default is a snapshot of the owner's look (theme AND layout). A scoped person can change everything the
+// owner can in Settings -> Appearance; it only changes how THEIR browser draws the dashboard.
+let MYAP=null, MA={}, MAUI={}, SCOPED_BADGE='';
+const MA_UI_DEFAULT={sidebar:'full',sidebar_side:'left',theme_family:'graphite',console_style:'feed'};
+function maSettings(theme,ui){ return {theme,ui:{...MA_UI_DEFAULT,...(ui||{})},presets:MYAP.presets,fonts:MYAP.fonts,scoped:true}; }
+function maApply(theme,ui){
+  if(!MYAP) return;
+  const st=maSettings(theme,ui||MYAP.ui);
+  applyTheme(st);
+  if(MYAP.personal){ SETTINGS=st; renderSidebar(st.ui); }   // admins keep the owner's SETTINGS
+}
 async function loadMyAppearance(){
   let d; try{ d=await api('/api/my_appearance'); }catch(e){ return; }
   if(!d||d.error||!d.theme) return;
-  MYAP=d; maApply(d.theme);
+  MYAP=d; maApply(d.theme,d.ui);
 }
-function maPreview(){ maApply({...MA}); }
+function maPreview(){ maApply({...MA},{...MAUI}); }
 function maPickAccent(c){ MA.accent=c; $('maAccentHex').value=c; $('maAccentPick').value=c||((MYAP.presets[MA.preset]||{}).accent||'#3ddc97'); maPreview(); }
 function maPickPreset(k){
   MA.preset=k;
@@ -18886,11 +19470,36 @@ function maPickPreset(k){
   if(!MA.accent) $('maAccentPick').value=(MYAP.presets[k]||{}).accent||'#3ddc97';
   maPreview();
 }
+function maRenderLayout(){
+  $('maFamilyCards').innerHTML=THEME_FAMILIES.map(f=>`
+    <div class="themecard ${f.id===MAUI.theme_family?'sel':''}" data-f="${f.id}" onclick="maPickFamily('${f.id}')">
+      <div class="thumb${f.tabs?' tabs-thumb':''}">${f.tabs
+        ?'<div class="top"><i></i><i></i><i></i></div><div class="rows"><i style="width:70%"></i><i style="width:55%"></i></div>'
+        :'<div class="side"><i></i><i></i><i></i></div><div class="rows"><i></i><i style="width:80%"></i><i style="width:65%"></i></div>'}</div>
+      <div class="thc-head"><span class="thc-name">${esc(f.name)}</span><span class="thc-radio"></span></div>
+      <div class="thc-desc">${esc(f.desc)}</div>
+    </div>`).join('');
+  $('maGraphite').style.display=MAUI.theme_family==='graphite'?'':'none';
+  $('maClient').style.display=MAUI.theme_family==='client'?'':'none';
+  document.querySelectorAll('#maSidebarRow .chip').forEach(c=>c.classList.toggle('sel',c.dataset.sb===MAUI.sidebar));
+  document.querySelectorAll('#maSideRow input[name=maSide]').forEach(r=>{ r.checked=(r.value===MAUI.sidebar_side); });
+  $('maStyleCards').innerHTML=CONSOLE_STYLES.map(st=>`
+    <div class="stylecard ${st.id===MAUI.console_style?'sel':''}" data-s="${st.id}" onclick="maPickStyle('${st.id}')">
+      <div class="sc-head"><span class="sc-name">${esc(st.name)}</span><span class="sc-radio"></span></div>
+      <div style="font-size:.72rem;color:var(--dim)">${esc(st.desc)}</div>
+      <div class="sc-preview">${CSTYLE_PREVIEW[st.id]}</div>
+    </div>`).join('');
+}
+function maPickFamily(id){ MAUI.theme_family=id; maRenderLayout(); maPreview(); }
+function maPickSidebar(v){ MAUI.sidebar=v; maRenderLayout(); maPreview(); }
+function maPickSide(v){ MAUI.sidebar_side=v; maRenderLayout(); maPreview(); }
+function maPickStyle(id){ MAUI.console_style=id; maRenderLayout(); maPreview(); }
 function maFill(){
-  MA={...MYAP.theme};
+  MA={...MYAP.theme}; MAUI={...MA_UI_DEFAULT,...(MYAP.ui||{})};
   const presets=MYAP.presets||{}, fonts=MYAP.fonts||{};
   if(!presets[MA.preset]) MA.preset='midnight';
   if(!fonts[MA.font]) MA.font='aquarius';
+  maRenderLayout();
   $('maPresetRow').innerHTML=Object.keys(presets).map(k=>`
     <div class="chip ${k===MA.preset?'sel':''}" data-k="${esc(k)}" onclick="maPickPreset('${esc(k)}')">
       <span class="sw" style="background:${esc(presets[k].accent)}"></span>${esc(k)}</div>`).join('');
@@ -18904,7 +19513,7 @@ function maFill(){
   $('maBg').value=MA.bg_image||'';
   const dim=Math.round(((MA.bg_dim==null)?0.6:MA.bg_dim)*100);
   $('maDim').value=dim; $('maDimVal').textContent=dim+'%';
-  const custom=Object.keys(MYAP.mine||{}).length>0;
+  const custom=Object.keys(MYAP.mine||{}).length>0||Object.keys(MYAP.mine_ui||{}).length>0;
   $('maMsg').style.color='var(--dim)';
   $('maMsg').textContent=MYAP.personal?(custom?'using your own look':'using the default look'):'';
 }
@@ -18918,20 +19527,21 @@ async function openMyAppearance(){
 function closeMyAppearance(e){
   if(e&&e.target.id!=='myApScrim') return;
   $('myApScrim').classList.remove('open');
-  if(MYAP) maApply(MYAP.theme);          // drop any unsaved preview
+  if(MYAP) maApply(MYAP.theme,MYAP.ui);          // drop any unsaved preview
 }
 async function saveMyAppearance(){
   $('maMsg').style.color='var(--dim)'; $('maMsg').textContent='saving…';
   const theme={preset:MA.preset,accent:MA.accent||'',font:MA.font,density:MA.density||'',bg_image:MA.bg_image||'',bg_dim:(MA.bg_dim==null?0.6:MA.bg_dim)};
-  let d; try{ d=await api('/api/my_appearance','POST',{theme}); }catch(e){ d={error:'could not reach the manager'}; }
+  const ui={sidebar:MAUI.sidebar,sidebar_side:MAUI.sidebar_side,theme_family:MAUI.theme_family,console_style:MAUI.console_style};
+  let d; try{ d=await api('/api/my_appearance','POST',{theme,ui}); }catch(e){ d={error:'could not reach the manager'}; }
   if(!d||d.error){ $('maMsg').style.color='var(--crash)'; $('maMsg').textContent='✗ '+((d&&d.error)||'failed'); return; }
-  MYAP=d; maApply(d.theme); $('myApScrim').classList.remove('open');
+  MYAP=d; maApply(d.theme,d.ui); $('myApScrim').classList.remove('open');
 }
 async function resetMyAppearance(){
   $('maMsg').style.color='var(--dim)'; $('maMsg').textContent='resetting…';
   let d; try{ d=await api('/api/my_appearance','POST',{reset:true}); }catch(e){ d={error:'could not reach the manager'}; }
   if(!d||d.error){ $('maMsg').style.color='var(--crash)'; $('maMsg').textContent='✗ '+((d&&d.error)||'failed'); return; }
-  MYAP=d; maApply(d.theme); maFill(); $('maMsg').textContent='✓ back to the default look';
+  MYAP=d; maApply(d.theme,d.ui); maFill(); $('maMsg').textContent='✓ back to the default look';
 }
 
 /* ---- principal gating (owner vs scoped guest) ---- */
@@ -18946,7 +19556,8 @@ async function applyPrincipal(){
     const cap=d.capability||'view';
     document.body.classList.add('guest','guest-'+cap);
     loadMyAppearance();                  // their own look (or the owner's, until they pick one)
-    if(b){ b.style.display='inline-flex'; b.textContent=(p==='user')?(d.username+' · '+(d.role||cap)):('Guest · '+cap); }
+    SCOPED_BADGE=(p==='user')?(d.username+' · '+(d.role||cap)):('Guest · '+cap);
+    if(b){ b.style.display='inline-flex'; b.textContent=SCOPED_BADGE; }
     // belt-and-suspenders: hide any owner-only control the layout built without the class
     document.querySelectorAll('button[onclick]').forEach(el=>{
       if(/open(Settings|Connection|Boxes|Files|Proxies|Scan|Deploy|Shares|Users)\(|bulk\(/.test(el.getAttribute('onclick')||'')) el.classList.add('owner-only');
@@ -18958,6 +19569,8 @@ async function applyPrincipal(){
 
 loadSettings();
 applyPrincipal();
+bfLoad();
+acWire($('cmdInput'),()=>acBotCmds(CUR));
 refresh();
 setInterval(refresh,3000);
 // refresh the instant the tab becomes visible / regains focus, so you never

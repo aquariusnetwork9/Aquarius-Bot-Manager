@@ -4,6 +4,15 @@ Release history for Aquarius Bot Manager. Downloads are on the [Releases page](h
 
 ## v4.0.15-test — *latest*
 
+- **Sort and filter the bots on the dashboard.** A bar above the cards has a search box (name, account, software version), one **Filter** menu and a **Sort** menu. In Filter, tick any mix of status, connection (in game, in queue, reconnecting, restarting, offline), proxy software, route (direct, through a proxy, failing or flaky, not measured), autostart and account. Ticks in the same group add bots; ticks in different groups narrow them down. Each option shows how many bots it would match. Sort by status, queue position, ping, name, account, software, CPU, memory or autostart, and reverse it with the arrow. Bots with no value for the sort always go last. Your choice is saved in your browser, and **✕ Clear** goes back to the default.
+- **Card colours show each bot's state.** The bar on the left of each card is green in game, yellow in queue, orange reconnecting, red offline or crashed, and grey when stopped or no account is signed in.
+- **The instance count stays at the top.** "25 instances · 24 running ● live" now sits in the header, so it doesn't scroll away.
+- **Live viewer inventory: equip armor, right-click menu, glint and trims.** In the Control tab, click a piece of armor (or an elytra) to put it on, and click a worn piece to take it off. Right-click any item for more: equip, put in or swap into the offhand, hold a hotbar slot, drop one, or drop the whole stack (asks first). It needs control turned on for the bot.
+  - Enchanted items shine with the real moving enchantment glint, and so do items that always shine, like enchanted golden apples, enchanted books and bottles o' enchanting.
+  - Armor trims show in the trim's material colour. This needs the bot's proxy to send trim data (AquariusProxy with the viewer trim update).
+  - Fixed: the enchanted golden apple, compass, clock, crossbow and a few other items showed an empty slot.
+- **Console autocomplete.** The bot console and the live viewer's command box suggest command names and aliases as you type, then each next word from the command's usage (for example `inventory` → `drop` → `stack`). Tab completes, ↑↓ choose, Esc closes. It needs the bot's viewer to be on, since that is where the command list comes from.
+
 - **Textured 3D view of what the bot sees.** The POV tab now shows the bot's surroundings with real Minecraft block textures, as if you were logged in yourself. It needs a bot on AquariusProxy with the `/viewer/blocks` feed; other bots keep the old basic view.
   - 1st person, 3rd person and a free orbit camera (drag to turn, scroll to zoom). The camera stops at walls instead of going inside them. **⛶** opens it full screen in a new tab.
   - Mobs have their real models and skins: piglins, zombies, skeletons, creepers, endermen, spiders, farm animals, villagers, iron golems, ghasts, blazes, slimes and more. They show the armor and items they hold.
@@ -11,7 +20,12 @@ Release history for Aquarius Bot Manager. Downloads are on the [Releases page](h
   - Dropped items spin on the ground, XP orbs glow by size, and arrows, pearls and other projectiles fly. Chests, ender chests, shulker boxes, beds, signs and item frames are drawn too.
   - The block and item textures are baked once from your own 1.21.4 client jar with `mcassets_build.py` and are only served to logged-in users. Player skins are fetched once and cached.
 - **Fleet status for the Discord status board.** New read-only `GET /api/bot/fleet` lists every bot's process state, in-game or queue position, prio flag, account and Discord channel.
-- **Queue positions stay current for bots that don't log chat.** When a queued bot's only position is an old `status` snapshot, ABM asks it for a fresh `status` every 5 minutes.
+- **Queue positions stay current for bots that don't log chat, without touching their console.** ABM reads the position from the bot's own server-list entry (the same "In Queue [pos / total]" line a player sees in the multiplayer screen). It no longer types `status` into the console. Bots with "log pings" on show one short ping line each time, so ABM asks those only every 5 minutes; with it off, every 30 seconds.
+- **Users can change everything about their own look.** The 🎨 Appearance window for users and share links now has the layout choices too: Graphite or Client, the sidebar style (off, icon rail, full or command center), left or right, and the console style. It keeps the theme, accent, font, text size and background.
+  - Users now see the same card layout as the owner by default: the sidebar with a full-width card grid, instead of one narrow column.
+  - **Reset to default** goes back to a snapshot of the owner's look. The first snapshot is taken automatically. The owner can take a new one with **Use my saved look as the default** in Settings → Appearance. Changing the owner's own look doesn't change other people's default until then.
+  - The sidebar only shows what a user can open: Dashboard and Notifications. The host gauges are hidden for users, since they could only show "?".
+  - Fixed: with the sidebar off, the dashboard shrank to one narrow column.
 - **A bot that loses prio gets its own IP right away.** With "prio bots go direct" on, a bot that ABM put on a direct connection and that loses prio is moved back onto its reserved proxy straight away. Before, it waited until its next disconnect.
   - **In the queue:** it is restarted onto its proxy at once. It has only just joined the normal queue, so it loses almost nothing.
   - **In game:** its proxy is switched on live through the console. It keeps playing, and its next reconnect uses its own IP.

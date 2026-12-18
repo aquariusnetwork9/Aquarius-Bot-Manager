@@ -256,6 +256,60 @@ check("old reconnect line doesn't stick on reconnecting", state([old + " [Module
 check("reconnected: bot on socket isn't 'reconnecting'", state([R], True)["state"] == "online")
 check("player chat mentioning the queue isn't a queue position", state([C, old + " [Chat] [INFO] <bob> im in queue 5 lol"], True)["state"] == "online")
 check("socket check unavailable: log still works", state([C, Q], None) == {"state": "in-queue", "queue": 736})
+
+# 12b. queue position from the bot's own server-list MOTD (never a console `status` command)
+sent_cmds = []
+_real_send12, _real_motd12, _real_ric12 = M.send_command, M.motd_queue, M.read_instance_config
+M.send_command = lambda i, c: sent_cmds.append(c)
+MQ = {"q": {"queue": 530, "queue_total": 629}}
+M.motd_queue = lambda i: MQ["q"]
+ST = "\x1b[0m\x1b[38;2;241;196;15mIn Queue [600 / 609]"
+QR = old + " [Client] [INFO] Server teleport 1 to: 0.5, 64.0, 0.5d"
+check("old `status` snapshot replaced by the MOTD position", state([C, ST], True)["queue"] == 530, state([C, ST], True))
+check("queue room, no position line (chat logging off): MOTD fills it", state([C, QR], True)["queue"] == 530)
+check("live 'Position in queue' line wins over the MOTD", state([C, Q], True) == {"state": "in-queue", "queue": 736})
+MQ["q"] = {"ingame": True}
+check("stale snapshot + MOTD says In Game: online", state([C, ST], True)["state"] == "online")
+MQ["q"] = None
+check("MOTD unreadable: falls back to the log", state([C, ST], True)["queue"] == 600)
+check("no console command is ever sent for the queue", sent_cmds == [], sent_cmds)
+M.motd_queue = _real_motd12
+CFGS = {"text": json.dumps({"server": {"bind": {"address": "0.0.0.0", "port": 34852},
+                                       "ping": {"enabled": True, "logPings": True}}})}
+M.read_instance_config = lambda i: (CFGS["text"], None)
+pings = []
+
+
+def fake_ping(h, p, desc):
+    pings.append((h, p))
+    return {"description": desc}
+
+
+QDESC = {"extra": [{"text": "[", "extra": [{"text": "ZamGPT"}]}, "- ", {"text": "In Queue ", "extra": [
+    {"text": "[", "extra": [{"text": "530 / 629"}, {"text": "] "}]}]}, "- ETA [38:41:56]"], "text": ""}
+M._MOTD_CACHE.clear()
+r = M.motd_queue({"name": "mq"}, now=1000, ping_fn=lambda h, p: fake_ping(h, p, QDESC))
+check("MOTD chat component parsed", r == {"queue": 530, "queue_total": 629}, r)
+check("0.0.0.0 bind pinged on localhost, right port", pings == [("127.0.0.1", 34852)], pings)
+M.motd_queue({"name": "mq"}, now=1200, ping_fn=lambda h, p: fake_ping(h, p, QDESC))
+check("logPings on: asked at most every 5 min", len(pings) == 1, pings)
+M.motd_queue({"name": "mq"}, now=1301, ping_fn=lambda h, p: fake_ping(h, p, QDESC))
+check("...then asked again", len(pings) == 2, pings)
+CFGS["text"] = json.dumps({"server": {"bind": {"port": 34852}, "ping": {"enabled": True, "logPings": False}}})
+M._MOTD_CACHE.clear()
+r = M.motd_queue({"name": "mq"}, now=2000, ping_fn=lambda h, p: fake_ping(h, p, "[x] - In Game\nOnline for: [1]"))
+check("In Game MOTD", r == {"ingame": True}, r)
+M.motd_queue({"name": "mq"}, now=2031, ping_fn=lambda h, p: fake_ping(h, p, "x"))
+check("logPings off: asked every 30 s", len(pings) == 4, pings)
+CFGS["text"] = json.dumps({"server": {"bind": {"port": 34852}, "ping": {"enabled": False}}})
+M._MOTD_CACHE.clear()
+check("server list disabled: not pinged", M.motd_queue({"name": "mq"}, now=3000, ping_fn=lambda h, p: fake_ping(h, p, "x"))
+      is None and len(pings) == 4)
+M._MOTD_CACHE.clear()
+CFGS["text"] = json.dumps({"server": {"bind": {"port": 34852}, "ping": {"logPings": False}}})
+check("unreachable bot: None", M.motd_queue({"name": "mq"}, now=4000, ping_fn=lambda h, p: 1 / 0) is None)
+M.send_command, M.read_instance_config = _real_send12, _real_ric12
+M._MOTD_CACHE.clear()
 M.instance_status = lambda i: "stopped"
 check("stopped bot is offline", M.connection_state(inst)["state"] == "offline")
 
