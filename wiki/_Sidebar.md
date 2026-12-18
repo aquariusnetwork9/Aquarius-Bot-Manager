@@ -3,13 +3,12 @@
 - [[Home]]
 - [[Installation]]
 - [[Usage]]
-- **[[Control Surface]]** 🛰️
-- [[Configuration]]
-- [[Notifications]]
+- [[Control Surface]]
 - [[Proxies]]
+- [[Notifications]]
+- [[Configuration]]
+- [[Security]]
 - [[Multi-VPS Controller]]
 - [[Custom Domain]]
-- [[Fleet (DigitalOcean)]]
-- **[[Security]]** ⚠️
 - [[Architecture and Limitations]]
 - [[Changelog]]
