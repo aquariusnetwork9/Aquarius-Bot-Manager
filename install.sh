@@ -75,7 +75,7 @@ export DEBIAN_FRONTEND=noninteractive
 apt-get update -y
 # python3-pil (Pillow) powers the spatial map's per-bot "explored chunks" recorder (composites the
 # bot's map render into a persistent tile pyramid). Optional — without it the recorder is a no-op.
-apt-get install -y python3 python3-pil tmux unzip wget git curl
+apt-get install -y python3 python3-pil python3-psutil tmux unzip wget git curl
 
 # fetch or update the manager
 if [ -d "$INSTALL_DIR/.git" ]; then

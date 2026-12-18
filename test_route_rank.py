@@ -441,7 +441,10 @@ M._MGR_CFG_PATH[0] = cfg_path
 cp = lambda n: json.load(open(os.path.join(tmp, n, "config.json"), encoding="utf-8"))["client"]["connectionProxy"]
 EVENTS.clear()
 # c: 80 ms, best free 40 ms. Speed swaps off (the default): its working IP stays, nothing logged
-M.platform_win.win_start = lambda inst: "started"
+if M.IS_WINDOWS:
+    M.platform_win.win_start = lambda inst: "started"
+else:
+    M.start_linux = lambda inst: "started"
 n_moves = len(R._state(cfg_path)["moves"])
 RS = REAL_START(M.load_config(cfg_path)["by_name"]["c"])
 check("speed swaps off (default): a slower but working proxy is kept at start", cp("c")["host"] == "10.0.0.3"

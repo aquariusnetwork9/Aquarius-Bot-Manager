@@ -52,7 +52,7 @@ import zipfile
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlparse, parse_qs
 
-__version__ = "4.0.15-test"
+__version__ = "4.0.15"
 
 SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
 DEFAULT_CONFIG = (os.environ.get("ABM_CONFIG") or os.environ.get("ZP_CONFIG")
@@ -2578,12 +2578,31 @@ def port_claims(cfg, exclude=None, enabled_only=False):
 
 
 def _listeners():
-    """{port: {pid}} of everything listening on TCP right now, on any address."""
-    import psutil
+    """{port: {pid}} of everything listening on TCP right now, on any address. Without psutil (a stdlib-only Linux
+    install) the ports come from /proc/net/tcp{,6} and the owner is unknown (pid 0)."""
+    try:
+        import psutil
+    except ImportError:
+        return _proc_net_listeners()
     out = {}
     for c in psutil.net_connections("tcp"):
         if c.status == psutil.CONN_LISTEN and c.laddr:
             out.setdefault(c.laddr.port, set()).add(c.pid)
+    return out
+
+
+def _proc_net_listeners():
+    out = {}
+    for f in ("/proc/net/tcp", "/proc/net/tcp6"):
+        try:
+            with open(f) as fh:
+                next(fh, None)
+                for line in fh:
+                    parts = line.split()
+                    if len(parts) > 3 and parts[3] == "0A":          # TCP_LISTEN
+                        out.setdefault(int(parts[1].rsplit(":", 1)[1], 16), set()).add(0)
+        except (OSError, ValueError, IndexError):
+            continue
     return out
 
 
@@ -2674,8 +2693,17 @@ def pick_port(cfg, kind, exclude=None, avoid=()):
 
 
 def _local_addresses():
-    import psutil
     addrs = {"0.0.0.0", "::", "127.0.0.1", "::1", "localhost", ""}
+    try:
+        import psutil
+    except ImportError:
+        try:
+            for info in socket.getaddrinfo(socket.gethostname(), None):
+                addrs.add(info[4][0].split("%")[0])
+            addrs.update(subprocess.run(["hostname", "-I"], capture_output=True, text=True, timeout=5).stdout.split())
+        except Exception:
+            pass
+        return addrs
     for lst in psutil.net_if_addrs().values():
         for a in lst:
             if a.address:
@@ -2684,8 +2712,8 @@ def _local_addresses():
 
 
 def _proc_tree(inst):
-    import psutil
     try:
+        import psutil
         pid = platform_win.win_pid_for(inst) if IS_WINDOWS else None
         if not IS_WINDOWS:
             s = session_name(inst)
@@ -2700,7 +2728,10 @@ def _proc_tree(inst):
 
 def port_problems(cfg, inst, listening=None, claims=None, local=None):
     """What's wrong with the ports this bot uses: [{kind, port, why, movable, spec}]. Only enabled ports count."""
-    import psutil
+    try:
+        import psutil
+    except ImportError:
+        psutil = None                                   # stdlib-only Linux: holders are reported without a name
     listening = _listeners() if listening is None else listening
     claims = port_claims(cfg, exclude=inst.get("name"), enabled_only=True) if claims is None else claims
     local = _local_addresses() if local is None else local
@@ -2727,7 +2758,7 @@ def port_problems(cfg, inst, listening=None, claims=None, local=None):
                         continue                      # this bot's own (leftover) process: not someone else's port
                     foreign.append(f"{psutil.Process(pid).name()} pid {pid}")
                 except Exception:
-                    foreign.append(f"pid {pid}")
+                    foreign.append(f"pid {pid}" if pid else "another process")
             if foreign:
                 why.append("held by " + ", ".join(foreign))
             off = _port_off_limits(p)
@@ -2821,7 +2852,7 @@ def prestart_ports(inst):
             except Exception:
                 pass
         return changed, left
-    except Exception as e:
+    except (Exception, SystemExit) as e:          # load_config die()s on Linux when the file is missing
         print(f"[ports] {inst.get('name')}: pre-start check skipped ({type(e).__name__}: {e})")
         return [], []
 
