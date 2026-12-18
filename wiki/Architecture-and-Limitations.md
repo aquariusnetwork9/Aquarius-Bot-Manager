@@ -45,8 +45,8 @@ People do it for **IP diversity** (each droplet has a unique IP, avoiding shared
 
 ## Other limitations to know
 
-- **Linux + systemd + tmux only.** The monitoring (`/proc`), limits (cgroups/systemd user scopes), deploy download, and installer are Linux-specific. It is not a Windows/macOS server tool.
-- **No role separation.** Every authenticated user is a full admin. See **[[Security]]**.
+- **Linux or Windows, not macOS.** Linux uses tmux, `/proc` and cgroups (systemd user scopes); Windows uses background processes, psutil and Job Objects. On Windows, CPU caps are not enforced (memory caps are), and the cloud-init, Caddy HTTPS and DigitalOcean provisioning paths are Linux only.
+- **Admins have full control.** Named users and share links can be limited to view / operate / config on specific bots, with per-module permissions, but the owner and admin users can do everything. See **[[Security]]**.
 - **Secrets at rest are file-permission protected, not encrypted.** Proxy passwords are plaintext in configs; the Webshare token is base64-obfuscated. See **[[Security]]**.
 - **Resource caps need lingering.** Per-bot memory/CPU enforcement requires `loginctl enable-linger` (the installer does this); without it caps are saved but not enforced.
 - **`tmux` sessions don't survive reboot.** "Auto-restart" means re-launch on boot via the boot unit + autostart flag — not live process migration. See **[[Configuration]]**.

@@ -2,8 +2,10 @@
 
 Release history for Aquarius Bot Manager. Downloads are on the [Releases page](https://github.com/aquariusnetwork9/Aquarius-Bot-Manager/releases); the version is also shown in the dashboard header and via `abm --version`.
 
-## v4.0.15-test — *latest*
+## v4.0.15 — *latest*
 
+- **Runs natively on Windows, with no command line.** Double-click `Start Aquarius Bot Manager.bat`, click **Yes** once, and everything else happens in your browser. The first start downloads a private Python and Java into the manager's folder, then opens the dashboard and the setup wizard, where you create your login and can turn on **start at boot** (a Windows scheduled task). Bots run as background processes instead of tmux sessions. Stop types the bot's own `shutdown` command first, a crashed bot shows as **crashed**, and per-bot memory caps use Windows Job Objects (CPU caps are Linux only). Linux installs work as before.
+- **Linux no longer needs psutil.** Port checks and deploys work on a stdlib-only Python again, as the README promises; the installer now adds `python3-psutil` anyway for the full socket and process view.
 - **Sort and filter the bots on the dashboard.** A bar above the cards has a search box (name, account, software version), one **Filter** menu and a **Sort** menu. In Filter, tick any mix of status, connection (in game, in queue, reconnecting, restarting, offline), proxy software, route (direct, through a proxy, failing or flaky, not measured), autostart and account. Ticks in the same group add bots; ticks in different groups narrow them down. Each option shows how many bots it would match. Sort by status, queue position, ping, name, account, software, CPU, memory or autostart, and reverse it with the arrow. Bots with no value for the sort always go last. Your choice is saved in your browser, and **✕ Clear** goes back to the default.
 - **Card colours show each bot's state.** The bar on the left of each card is green in game, yellow in queue, orange reconnecting, red offline or crashed, and grey when stopped or no account is signed in.
 - **The instance count stays at the top.** "25 instances · 24 running ● live" now sits in the header, so it doesn't scroll away.
@@ -120,18 +122,78 @@ Release history for Aquarius Bot Manager. Downloads are on the [Releases page](h
 
 - **Webshare import now distinguishes Static Residential (ISP) plans from shared Datacenter plans.** A Webshare account can hold more than one plan at once, and the raw `/proxy/list/` API silently returns the shared datacenter pool if no plan is specified — no error, just the wrong IPs, which are exactly what anti-bot systems on most game servers flag. The **🌐 Proxies** dashboard's Import-from-Webshare panel gets a new **Plan type** card: toggle Static Residential / Datacenter / Custom plan ID, **Refresh plans** to pull the account's live plan list (id, subtype, proxy count, status) via Webshare's `/subscription/plan/` endpoint, and the matching active plan is auto-selected for both **Count** and **Import & assign**. New CLI: `abm webshare plans`.
 
-## v3.21.3
+## v4.0.2-test
 
-- **Push notifications via ntfy, replacing Discord as the required alerting path.** A new **Settings → Notifications** tab: a generated, per-box ntfy topic (no account needed — scan the QR code or paste the topic into the app), per-event priority/tags for scheduled jobs, watchdog restarts, and a bot's process going offline/coming back, and an optional **Apprise** fanout (Telegram/Pushover/Slack/etc — installs on demand via a one-click button, never a hard dependency of the manager). The existing Discord webhook still works, now filed under "Legacy" in the same tab.
-- **Bots now notify on process offline/online even without a watchdog job configured.** Previously, crash detection only fired if you'd set up an `on_crash` watchdog job for that specific bot. The scheduler now diffs every instance's status each tick and fires the new offline/online events regardless.
-- **AquariusProxy's own alerts (visual range, MC connect/disconnect) can now go straight to ntfy too**, no Discord required — see the bot's **Config** tab under **Notifications**. Requires AquariusProxy 5.12.3+.
+- **Each new bot gets its own client port.** Deploy picks a random free port from 25600–29999 instead of the proxy's default 25565, checked against every bot's configured ports and anything already listening. A port you already customized is kept if it's free.
 
-## v3.21.2
+## v4.0.1-test
 
-- **The Graphite box chip is now a real switcher, not just a shortcut to the Boxes panel.** Clicking it used to jump straight to the full Boxes management modal every time. It's now an in-place dropdown — current box + every linked box with a live online/offline dot — that switches directly, with the Boxes panel demoted to a **🖥 Fleet…** entry at the bottom instead of being the only thing the chip could do. The Client theme's existing pill switcher now shares the same underlying logic. See **[[Multi-VPS Controller]]**.
-- **No more dead-end "Open" buttons.** An offline box in either the dropdown or the Boxes panel now reconnects its tunnel first and only switches once that succeeds, instead of leaving you on an "unreachable" page. The controller's own row in the Boxes panel — previously just a static label with nothing to click — now gets a working **Open** too, so there's always a way back to it regardless of which box you're currently viewing.
-- **Fix: the box switcher wasn't actually hidden from guests/non-admin users in the Graphite sidebar.** The chip and the "🖥 Boxes" nav link (and the rest of the Infrastructure/System nav group) rendered for everyone — clicking them just hit a wall of 403s, since the server already blocked the underlying requests, but the controls themselves shouldn't have been visible at all. They're now `owner-only`-gated in the sidebar the same way the Client theme's equivalents already were.
-- **Fix: the manager's self-update could silently fail to restart.** `abm selfupdate` pulled the new code and reported success even when the box's passwordless-sudo restart step wasn't actually configured — the process kept running the old code with no indication anything was wrong. It now checks sudo access first and reports a clear error instead of a false "restarted".
+- **Add Plugin.** A button on a bot's Console tab installs a plugin from a `.jar` link using the proxy's own `plugin download` command, then restarts the bot only if the download succeeded.
+
+## v4.0.0
+
+Consolidates everything below since v3.21.1 (most of it previously unreleased) plus a new
+notification system that makes Discord fully optional, not just "no longer required."
+
+- **🔔 My Notifications — per-person alert routing.** A new dashboard page where each person
+  (owner, a named user, or a guest share link) picks exactly which bot + event *they* personally
+  want, delivered to **one personal ntfy topic** generated the first time they open the page —
+  scan its QR once, everything opted into afterward shows up on the same subscription. This is
+  **server-side filtering**, not a shared firehose: the manager relays each bot's raw events and
+  only forwards a copy to people who opted in to that specific bot + event, so two people on the
+  same fleet can have entirely different alert sets on entirely different phones. Access
+  revocation is automatic (pull someone's bot access and their personal alerts for it stop on the
+  next event, no cleanup step) and admins get a direct **🔕 Mute** button on top of that. Server
+  and Topic show as separate copyable fields (plus a tap-to-open `ntfy://` deep link) so a manual
+  subscription can't end up broken by pasting the combined link into the wrong field. Alerts are
+  tagged with the bot's **in-game name**, not just its ABM instance name. A paced send queue with
+  429 retry smooths bursty sends instead of dropping them. See **[[Notifications#my-notifications]]**.
+- **Per-bot event catalog: 4 → 22 events.** New categories — **combat/safety** (attacked, death,
+  health-auto-disconnect, totem popped, out of totems, out of food), **proxy security** (blocked
+  whitelist/blacklist attempts), **queue** (fully online, priority status, warnings), **account**
+  (Microsoft device-code login), **proxy access** (client/spectator connect-disconnect on *your*
+  proxy), **maintenance** (update available, plugin load failure) — near-Discord-parity for
+  everything event-bus-driven. The 18 new events default off; the original 4 keep defaulting on.
+  Requires AquariusProxy 5.13.2+ for the new categories.
+- **Self-hosted ntfy support.** Every ntfy config (fleet topic, per-bot topics, personal topics)
+  points at any server via one setting. Documented recipe: native apt/systemd install, the
+  `server.yml` settings worth changing, fronting it with a Cloudflare Tunnel or Tailscale Funnel
+  (no domain needed), and a real gotcha found setting this up live — Cloudflare hard-blocks
+  Python's default `urllib` User-Agent (error 1010) behind a tunnel; ABM's sends now set an
+  explicit one. Removes ntfy.sh's rate limit (60 request burst, ~1/5s replenish) for a busy fleet.
+  See **[[Notifications#self-hosting-ntfy]]**.
+- **Theme-aware `<select>` styling, platform-wide.** Native dropdowns everywhere now follow the
+  active theme instead of falling back to browser-default (often white) chrome on dark presets.
+- **Push notifications via ntfy, replacing Discord as the required alerting path** (the foundation
+  this release builds on). A **Settings → Notifications** tab: a generated, per-box ntfy topic (no
+  account needed — scan the QR or paste the topic into the app), per-event priority/tags for jobs,
+  watchdog restarts, and a bot's process going offline/coming back, and an optional **Apprise**
+  fanout (Telegram/Pushover/Slack/etc — installs on demand, never a hard dependency). The existing
+  Discord webhook still works, filed under "Legacy" — a real error message instead of a raw
+  traceback when `pip` is missing, auto-install of `python3-pip` via System actions, and a PEP 668
+  externally-managed-environment workaround for installing Apprise all shipped as follow-ups.
+- **Bots now notify on process offline/online even without a watchdog job configured.**
+  Previously, crash detection only fired with an `on_crash` watchdog job for that specific bot —
+  the scheduler now diffs every instance's status each tick and fires regardless.
+- **AquariusProxy's own alerts (visual range, MC connect/disconnect) go straight to ntfy too**, no
+  Discord required — bot's **Config** tab under Notifications. Requires AquariusProxy 5.12.3+.
+- **The Graphite box chip is a real switcher, not just a shortcut to the Boxes panel.** An in-place
+  dropdown — current box + every linked box with a live online/offline dot — replaces jumping
+  straight to the full Boxes modal, with the modal demoted to a **🖥 Fleet…** entry at the bottom.
+  The Client theme's pill switcher shares the same logic. See **[[Multi-VPS Controller]]**.
+- **No more dead-end "Open" buttons.** An offline box now reconnects its tunnel first and only
+  switches once that succeeds. The controller's own row in the Boxes panel gets a working **Open**
+  too, so there's always a way back to it.
+- **Fix: the box switcher wasn't actually hidden from guests/non-admin users** in the Graphite
+  sidebar — the chip and nav link rendered for everyone (requests still 403'd server-side, but the
+  controls shouldn't have been visible at all). Now `owner-only`-gated in the sidebar.
+- **Fix: the manager's self-update could silently fail to restart.** `abm selfupdate` reported
+  success even when passwordless-sudo restart wasn't configured, leaving the old code running with
+  no indication anything was wrong. Now checks sudo access first and reports a clear error.
+- **New wiki page: [[Custom Domain]]** — wiring one address to your whole fleet via a Cloudflare
+  Tunnel.
+- Copy pass across Settings, Automation, the README, and the wiki making explicit that Discord is
+  now a fully optional legacy fallback — nothing in the notification system depends on it.
 
 ## v3.21.1
 

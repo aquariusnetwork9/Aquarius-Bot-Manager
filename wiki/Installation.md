@@ -4,9 +4,9 @@
 
 ## Requirements
 
-- A Linux VPS (Ubuntu/Debian assumed by the installer). One reasonably-sized box that will host **all** your bots.
-- `python3` (3.8+) and `tmux`. The installer pulls these for you; manually it's `sudo apt install python3 tmux`.
-- Root/sudo for the one-time install.
+- A Linux VPS (Ubuntu/Debian assumed by the installer) **or** a Windows machine (tested on Windows Server 2022). One reasonably-sized box that will host **all** your bots.
+- Linux: `python3` (3.8+) and `tmux`. The installer pulls these for you; manually it's `sudo apt install python3 tmux`. Root/sudo for the one-time install.
+- Windows: nothing to install by hand — see [Windows](#windows) below. Administrator rights for the first start.
 
 ---
 
@@ -42,6 +42,17 @@ sudo ABM_RUN_USER=ubuntu ABM_PORT=8765 ABM_BASE_DIR=/home/ubuntu/zenith bash ins
 | `ABM_RUN_USER` | OS user that runs the manager + bots | `sudo` user, else `ubuntu` |
 | `ABM_PORT` | web UI port | `8765` |
 | `ABM_BASE_DIR` | where bot directories live | `~/zenith` |
+
+---
+
+## Windows
+
+1. Download the repository (**Code → Download ZIP** on GitHub) and unzip it where the manager should live, for example `C:\Aquarius\Aquarius-Bot-Manager`.
+2. Double-click **`Start Aquarius Bot Manager.bat`** and click **Yes** when Windows asks for permission.
+3. The first start downloads a private Python (into `runtime\python`) and its one extra package, `psutil`. It can take a minute. Then your browser opens `http://127.0.0.1:8765`.
+4. The setup wizard asks you to create your login, installs Java for the bots (into `runtime\java`) and offers **start at boot**, which registers a Windows scheduled task named `AquariusBotManager`.
+
+Bots run as background processes, not tmux sessions, and deploys use each fork's Windows launcher. To start the manager again later, double-click the same file. The dashboard listens on `127.0.0.1` only. Read **[[Security]]** before making it reachable from other machines.
 
 ---
 

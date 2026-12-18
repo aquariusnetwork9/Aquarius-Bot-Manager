@@ -7,9 +7,13 @@
   <a href="https://github.com/aquariusnetwork9/Aquarius-Bot-Manager/stargazers"><img src="https://img.shields.io/github/stars/aquariusnetwork9/Aquarius-Bot-Manager?label=stars&style=flat" alt="Stars"/></a>
   <a href="https://github.com/aquariusnetwork9/Aquarius-Bot-Manager/commits/main"><img src="https://img.shields.io/github/last-commit/aquariusnetwork9/Aquarius-Bot-Manager" alt="Last commit"/></a>
   <img src="https://img.shields.io/badge/python-3.8+_stdlib_only-3776AB.svg" alt="Python stdlib only"/>
+  <img src="https://img.shields.io/badge/platform-Linux_%7C_Windows-informational.svg" alt="Linux | Windows"/>
 </p>
 
-**Aquarius Bot Manager (ABM)** is a control plane for a whole VPS — or a whole *fleet* of VPSes — of **[AquariusProxy](https://github.com/aquariusnetwork9/AquariusProxy)** and **[ZenithProxy](https://github.com/rfresh2/ZenithProxy)** bots, each in its own tmux session, driven from a CLI and a web UI. Spin up a fresh box, install the manager, deploy proxies, then monitor and operate them. Pure Python stdlib + tmux — no pip installs, no Docker.
+**Aquarius Bot Manager (ABM)** is a control plane for a whole host — or a whole *fleet* of hosts — of **[AquariusProxy](https://github.com/aquariusnetwork9/AquariusProxy)** and **[ZenithProxy](https://github.com/rfresh2/ZenithProxy)** bots, driven from a CLI and a web UI. Install the manager, deploy proxies, then monitor and operate them.
+
+- **Linux:** each bot runs in its own tmux session. Pure Python stdlib + tmux — no pip installs, no Docker.
+- **Windows:** double-click `Start Aquarius Bot Manager.bat`. It downloads its own Python and Java into the manager's folder and runs the bots as background processes — no command line, no installer.
 
 AquariusProxy is a ZenithProxy fork, so they share the same launch model and config structure; this manager drives either (or a custom fork) on the same host.
 
@@ -23,7 +27,7 @@ AquariusProxy is a ZenithProxy fork, so they share the same launch model and con
 
 ## Contents
 
-- [What's new in 3.x](#whats-new-in-3x)
+- [What's new in 4.0](#whats-new-in-40)
 - [What it does](#what-it-does)
 - [Quick start](#quick-start)
 - [CLI](#cli)
@@ -33,20 +37,21 @@ AquariusProxy is a ZenithProxy fork, so they share the same launch model and con
 
 ---
 
-## What's new in 3.x
+## What's new in 4.0
 
-The 3.x line turns the single-host manager into a **front-facing control plane with real access control**. Full notes on the **[Changelog](https://github.com/aquariusnetwork9/Aquarius-Bot-Manager/wiki/Changelog)**.
+The current release is **v4.0.15**. Full notes are on the **[Changelog](https://github.com/aquariusnetwork9/Aquarius-Bot-Manager/wiki/Changelog)**.
 
 | Feature | What it adds |
 | --- | --- |
-| **Live Control Surface** | A per-bot cockpit at `/control?inst=<name>` — every module, a world map, vitals, and a command runner on one page, in three switchable themes. Built into AquariusProxy; ZenithProxy bots get it via the [`zenith-abm-bridge`](https://github.com/aquariusnetwork9/zenith-abm-bridge) plugin. [Control Surface →](https://github.com/aquariusnetwork9/Aquarius-Bot-Manager/wiki/Control-Surface) |
-| **Shareable guest links** | Hand someone a single URL scoped to specific bots at a tier (view / operate / config), with expiry + instant revoke. No account needed. |
-| **Public sharing** | Give the dashboard a public HTTPS address from a **menu of providers** ABM installs for you — Cloudflare Quick Tunnel (no account), Tailscale Funnel (userspace, no root), ngrok, a named Cloudflare tunnel, or your own reverse proxy. |
-| **Named user accounts (RBAC)** | Real per-person logins with roles **view / operate / config / admin**, each scoped to specific bots — added directly or via a one-time **invite link**. Live disable / reset / delete. |
-| **Fine-grained permissions** | Per user, control exactly **which modules** they may use and configure, whether they get the **free-form console**, and whether they may **start/stop/restart** — enforced server-side, not just hidden. |
-| **Multi-VPS controller** | Connect other boxes over SSH tunnels, switch into any box's dashboard in one tab, run fleet-wide bulk actions, and connect/provision/destroy DigitalOcean droplets. [Multi-VPS Controller →](https://github.com/aquariusnetwork9/Aquarius-Bot-Manager/wiki/Multi-VPS-Controller) |
-| **Automation scheduler** | Cron / interval / daily jobs + an on-crash auto-restart watchdog, this box or cross-box. |
-| **Notifications** | Push alerts via **ntfy** (no account needed), self-hostable, for jobs/watchdog/bot online-offline plus 22 per-bot AquariusProxy events — with **🔔 My Notifications** letting each person pick their own alerts on one personal topic. Discord is fully optional/legacy. [Notifications →](https://github.com/aquariusnetwork9/Aquarius-Bot-Manager/wiki/Notifications) |
+| **Windows, no command line** | Double-click start file, browser setup wizard, private Python + Java, start at boot via a scheduled task, memory caps via Job Objects. [Installation →](https://github.com/aquariusnetwork9/Aquarius-Bot-Manager/wiki/Installation#windows) |
+| **Live viewer** | A textured 3D view of what the bot sees (1st/3rd person and orbit, real mob models), a live map, and the bot's inventory: equip armor, right-click item actions, enchantment glint and armor trims. Needs AquariusProxy's viewer feed. |
+| **Proxy health and route ping** | A live proxy fixer that finds and replaces dead IPs, Webshare plan types (Static Residential vs Datacenter), your own proxy pool, and route ping, which measures every proxy's route to 2b2t and hands out the best ones. A bot's IP changes only after a kick it couldn't avoid, never while it is connected. [Proxies →](https://github.com/aquariusnetwork9/Aquarius-Bot-Manager/wiki/Proxies) |
+| **Dashboard sort & filter** | Search, one Filter menu and a Sort menu over the bot cards; each card's colour shows its state, and it shows the Minecraft account it plays as. |
+| **Console autocomplete & Add Plugin** | The console suggests commands and their arguments as you type; one button installs a plugin from a `.jar` link. |
+| **Appearance for everyone** | Users and share links can pick their own theme and layout; text sizes up to 3×. |
+| **My Notifications** | Each person picks their own per-bot alerts on one personal ntfy topic; 22 AquariusProxy event types; self-hostable ntfy. Discord is optional. [Notifications →](https://github.com/aquariusnetwork9/Aquarius-Bot-Manager/wiki/Notifications) |
+
+Still here from 3.x: the Live Control Surface, shareable guest links, public sharing through a tunnel menu, named user accounts with roles and per-module permissions, the multi-VPS controller and the automation scheduler.
 
 ---
 
@@ -54,20 +59,23 @@ The 3.x line turns the single-host manager into a **front-facing control plane w
 
 A quick map of the surface — each links to its wiki page for the full guide.
 
-- **Lifecycle & console** — start / stop / restart (per bot or all), a live tmux console with quick-command presets, and a structured config/module editor with a raw-JSON fallback. [Usage →](https://github.com/aquariusnetwork9/Aquarius-Bot-Manager/wiki/Usage)
+- **Lifecycle & console** — start / stop / restart (per bot or all), a live console with quick-command presets and autocomplete, and a structured config/module editor with a raw-JSON fallback. [Usage →](https://github.com/aquariusnetwork9/Aquarius-Bot-Manager/wiki/Usage)
 - **Deploy proxies** — one click stands up a new AquariusProxy / ZenithProxy / custom-fork bot: ABM downloads that fork's launcher, unzips it, and registers it (the launcher self-bootstraps Java + the jar). [Configuration →](https://github.com/aquariusnetwork9/Aquarius-Bot-Manager/wiki/Configuration)
-- **Proxies** — a host/port/user/pass editor with **bulk / round-robin** assignment and one-click **Webshare** import. [Proxies →](https://github.com/aquariusnetwork9/Aquarius-Bot-Manager/wiki/Proxies)
-- **Monitoring & caps** — whole-VPS and per-bot CPU/RAM/disk gauges with alert thresholds, plus enforced per-bot memory/CPU caps via cgroups.
+- **Proxies** — a host/port/user/pass editor with **bulk / best-ping** assignment, one-click **Webshare** import, a live proxy fixer and route ping to 2b2t. [Proxies →](https://github.com/aquariusnetwork9/Aquarius-Bot-Manager/wiki/Proxies)
+- **Monitoring & caps** — whole-host and per-bot CPU/RAM/disk gauges with alert thresholds, plus enforced per-bot memory/CPU caps (cgroups on Linux; memory caps via Job Objects on Windows).
 - **Jailed file manager** — browse / edit / rename / delete files (incl. upload/download and cross-box transfer), realpath-jailed to an allowlist of roots.
 - **Access control** — shareable guest links, named user accounts with roles + per-bot scopes, and per-user fine-grained module/console/lifecycle permissions. [Security →](https://github.com/aquariusnetwork9/Aquarius-Bot-Manager/wiki/Security)
 - **Multi-VPS controller & fleet** — drive your other boxes from one tab over SSH tunnels; DigitalOcean connect / provision / destroy. [Multi-VPS Controller →](https://github.com/aquariusnetwork9/Aquarius-Bot-Manager/wiki/Multi-VPS-Controller) · [Fleet (DigitalOcean) →](https://github.com/aquariusnetwork9/Aquarius-Bot-Manager/wiki/Fleet-(DigitalOcean))
 - **Automation** — scheduled restarts/commands + on-crash watchdog, this box or fleet-wide. [Notifications →](https://github.com/aquariusnetwork9/Aquarius-Bot-Manager/wiki/Notifications) cover ntfy / Apprise / legacy Discord alerts for it.
 - **Appearance** — themes, a custom background image, density, selectable fonts, and a selectable sidebar (icon rail / full / command center, left or right) with dedicated Fleet, Activity and per-bot Telemetry pages and a ⌘K command palette.
 - **Self-update & backup** — in-place `git pull` self-update (bots untouched) with an "update available" badge and an optional daily timer; portable config backup/restore.
+- **Live viewer** — a textured 3D view, a live map and the bot's inventory for AquariusProxy bots.
 
 ---
 
 ## Quick start
+
+### Linux
 
 On a fresh Ubuntu box, **one command** installs everything (deps, the manager, systemd units, lingering for resource caps), starts the web UI, and prints the exact line to reach it:
 
@@ -84,7 +92,15 @@ There's **no CLI password step** — the first time you open the UI it walks you
 
 ➡️ **Manual install, scripted/non-interactive flags, `cloud-init`, node-mode, and the access modes are on the [Installation wiki page](https://github.com/aquariusnetwork9/Aquarius-Bot-Manager/wiki/Installation).**
 
-**Requirements:** `python3` (3.8+) and `tmux` (`sudo apt install tmux`). No other dependencies.
+**Requirements:** `python3` (3.8+) and `tmux` (`sudo apt install tmux`). No other dependencies; the installer also adds `python3-psutil` for a fuller process view.
+
+### Windows
+
+1. Download this repository (**Code → Download ZIP**) and unzip it where the manager should live.
+2. Double-click **`Start Aquarius Bot Manager.bat`** and click **Yes** when Windows asks.
+3. The first start downloads a private Python and opens `http://127.0.0.1:8765` in your browser. The setup wizard creates your login, installs Java for the bots and offers **start at boot**.
+
+Nothing is typed into a command line. Tested on Windows Server 2022. ➡️ [Windows install on the wiki](https://github.com/aquariusnetwork9/Aquarius-Bot-Manager/wiki/Installation#windows).
 
 ---
 
@@ -110,12 +126,17 @@ abm serve --host 127.0.0.1 --port 8765   # run the web UI
 ## Files
 
 - `manager.py` — the program (CLI + web server, single source of truth)
+- `route_rank.py` — route ping: measures each proxy's route to 2b2t and ranks them
+- `bot_api.py` — read-only bot API (`/api/bot/...`) for status boards
+- `platform_win.py` — the Windows process supervisor (background bots, scheduled task, Job Objects)
+- `Start Aquarius Bot Manager.bat` / `bootstrap_win.ps1` — the Windows start file and its first-run bootstrap
+- `mcassets_build.py` — bakes block/item textures for the 3D view from your own Minecraft client jar
 - `schema.py` — curated AquariusProxy/ZenithProxy config schema for the structured editor
 - `abm` — short CLI wrapper (`abm restart bot1`)
 - `control/` — the Live Control Surface assets served by the manager
 - `fleet.py` — **experimental** multi-droplet fleet controller (DigitalOcean); `abmfleet` is its wrapper
 - `install.sh` / `cloud-init.yaml` — fresh-VPS installer + first-boot provisioning template
-- `aquarius-bot-manager*.service` — systemd units (web UI + boot autostart)
+- `aquarius-bot-manager*.service` — systemd units (web UI + boot autostart, Linux)
 - `instances.example.json` / `nodes.example.json` — config + node-registry examples
 
 ---
@@ -130,11 +151,12 @@ By default the manager binds **`127.0.0.1`** and is reached over an SSH tunnel. 
 
 ## Development
 
-`manager.py` is a single stdlib-only file (CLI + a `ThreadingHTTPServer` whose SPA is an embedded HTML/JS string). No build step.
+`manager.py` is a single stdlib-only file (CLI + a `ThreadingHTTPServer` whose SPA is an embedded HTML/JS string). No build step. On Windows it switches to `platform_win.py` for process control (`IS_WINDOWS`), which needs `psutil`.
 
 ```bash
 python3 manager.py serve --host 127.0.0.1 --port 8765   # run the web UI locally
 python3 -m py_compile manager.py                        # syntax check
+python3 test_proxyfix.py . && python3 test_route_rank.py .   # proxy fixer + route ping tests
 ```
 
 The VPSes track `main` and update via `abm selfupdate` (`git pull --ff-only` + a `KillMode=process` restart, so bots survive). Tagged **[Releases](https://github.com/aquariusnetwork9/Aquarius-Bot-Manager/releases)** are cut for downloaders.

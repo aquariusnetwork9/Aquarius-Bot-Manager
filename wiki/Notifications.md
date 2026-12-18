@@ -1,9 +1,11 @@
 # Notifications
 
-Push alerts without Discord. **[ntfy](https://ntfy.sh)** is the default — no account, no token,
-subscribe to a topic and go. **[Apprise](https://github.com/caronc/apprise)** is an optional
-add-on for Telegram/Pushover/Slack/etc. Discord still works if you already have a webhook — it's
-just no longer the required path.
+Push alerts without Discord — as of **v4.0.0** this is a complete replacement, not a partial one:
+22 per-bot event types (Discord-parity for everything event-bus-driven), self-hosting to remove
+rate limits, and per-person routing Discord never offered. **[ntfy](https://ntfy.sh)** is the
+default — no account, no token, subscribe to a topic and go. **[Apprise](https://github.com/caronc/apprise)**
+is an optional add-on for Telegram/Pushover/Slack/etc. Discord still works if you already have a
+webhook — it's kept as a fully optional legacy fallback, nothing here depends on it.
 
 Two layers, both ntfy-based, and independent of each other:
 
