@@ -16875,15 +16875,41 @@ function onLogScroll(){
 }
 function jumpLogBottom(){
   const box=$('logBox'); if(!box) return;
+  if(LOG_HELD.logBox){ const s=window.getSelection(); if(s) s.removeAllRanges(); LOG_HELD.logBox=false; lastLogText=null; loadLogs(); }
   logPinned=true; box.scrollTop=box.scrollHeight;
   const p=$('logPill'); if(p) p.style.display='none'; lastSeenLines=logLineCount();
 }
+// ---- keep a highlight alive: a log box is rebuilt (innerHTML) whenever new lines arrive, which wipes any text
+//      the user has selected. While a selection sits inside a log box, or the mouse is down in one (mid-drag),
+//      the redraw is held; it catches up as soon as the selection is cleared. ----
+let LOG_DRAG=null;
+document.addEventListener('pointerdown',e=>{ LOG_DRAG=(e.target.closest&&e.target.closest('#logBox,#telLog'))||null; },true);
+document.addEventListener('pointerup',()=>{ if(LOG_DRAG){ LOG_DRAG=null; setTimeout(logHoldRelease,0); } },true);
+function logSelHeld(box){
+  if(!box) return false;
+  if(LOG_DRAG===box) return true;
+  const s=window.getSelection&&window.getSelection();
+  if(!s||s.isCollapsed||!s.rangeCount) return false;
+  const r=s.getRangeAt(0);
+  return box.contains(r.startContainer)||box.contains(r.endContainer);
+}
+const LOG_HELD={};
+function logHoldRelease(){
+  if(LOG_HELD.logBox&&!logSelHeld($('logBox'))){ LOG_HELD.logBox=false; loadLogs(); }
+  if(LOG_HELD.telLog&&!logSelHeld($('telLog'))){ LOG_HELD.telLog=false; telTailNow(); }
+}
+document.addEventListener('selectionchange',()=>{ if(LOG_HELD.logBox||LOG_HELD.telLog) logHoldRelease(); });
 async function loadLogs(){
   if(!CUR)return;
   const d=await api(`/api/instances/${encodeURIComponent(CUR)}/logs?lines=400`);
   const box=$('logBox'); if(!box) return;
   const txt=d.logs||'(empty)';
-  if(txt===lastLogText){ if(logPinned) box.scrollTop=box.scrollHeight; return; }
+  if(txt===lastLogText){ if(logPinned&&!logSelHeld(box)) box.scrollTop=box.scrollHeight; return; }
+  if(logSelHeld(box)){                       // don't wipe the user's highlight; redraw once it's cleared
+    LOG_HELD.logBox=true;
+    const p=$('logPill'); if(p){ p.style.display='flex'; p.textContent='⏸ new lines held while text is selected'; }
+    return;
+  }
   const prevH=box.scrollHeight, prevTop=box.scrollTop;
   lastLogText=txt;
   if(SETTINGS&&SETTINGS.ui&&SETTINGS.ui.theme_family==='client'){
@@ -17752,6 +17778,7 @@ async function telTailNow(){
   const box=$('telLog'); if(!box)return;
   const txt=d.logs||'(not running)';
   if(txt===box.__last)return;
+  if(logSelHeld(box)){ LOG_HELD.telLog=true; return; }   // keep the user's highlight
   const atBottom=box.scrollHeight-box.scrollTop-box.clientHeight<60;
   box.__last=txt; box.innerHTML=ansiToHtml(txt);
   if(atBottom)box.scrollTop=box.scrollHeight;
