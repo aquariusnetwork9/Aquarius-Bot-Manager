@@ -728,6 +728,8 @@ def _log_connection(inst):
             continue                                       # Discord link ≠ MC connection
         if ("downloading version" in ll or "removing existing file" in ll
                 or "fetching latest" in ll):
+            if boot_age is not False:                      # a boot banner came AFTER the download:
+                break                                      # the update finished and the proxy restarted
             return {"state": "updating", "queue": None}
         if "[chat]" in ll and "<" in ll:                   # a player talking = in-game, whatever they typed
             return {"state": "online", "queue": None}
