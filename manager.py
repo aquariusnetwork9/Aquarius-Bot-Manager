@@ -4777,9 +4777,38 @@ def _find_launch_binary(root):
     return None
 
 
+# Files that make up the launcher in a bot dir. Windows releases ship a self-bootstrapping
+# launch.bat + launcher-py.zip + requirements.txt (no `launch` binary at all); Linux/macOS ship one
+# `launch` executable. Migration swaps exactly these and backs them up first.
+_WIN_LAUNCHER_FILES = ("launch.bat", "launcher-py.zip", "requirements.txt", "windows_help.txt")
+
+
+def _launcher_files(root):
+    """{filename: path} of the launcher files inside an extracted launcher-v3 zip, for this OS."""
+    if IS_WINDOWS:
+        found = {}
+        for base, _dirs, files in os.walk(root):
+            for fn in _WIN_LAUNCHER_FILES:
+                if fn in files and fn not in found:
+                    found[fn] = os.path.join(base, fn)
+        missing = [fn for fn in ("launch.bat", "launcher-py.zip") if fn not in found]
+        if missing:
+            raise ValueError(f"the Aquarius launcher zip is missing {', '.join(missing)}")
+        return found
+    launch = _find_launch_binary(root)
+    if not launch:
+        raise ValueError("the Aquarius launcher zip has no 'launch' binary")
+    return {"launch": launch}
+
+
 def migrate_to_aquarius(cfg_path, name):
     """Migrate a ZenithProxy bot to AquariusProxy IN PLACE, keeping config.json + the account
-    (mc_auth_cache.json). Background job; poll MIGRATE_JOB."""
+    (mc_auth_cache.json). Background job; poll MIGRATE_JOB.
+
+    Everything that can fail on the network (launcher zip, AquariusProxy jar) is downloaded BEFORE
+    the bot is touched. If a later step still fails, the backup is put back automatically and the
+    bot is restarted on ZenithProxy if it was running, so a failed run never leaves a half-migrated
+    bot (launch_config pointing at AquariusProxy while the ZenithProxy launcher + jar remain)."""
     cfg = load_config(cfg_path)
     inst = cfg["by_name"].get(name)
     if not inst:
@@ -4802,65 +4831,90 @@ def migrate_to_aquarius(cfg_path, name):
             if jars:
                 log(f"[warn] {len(jars)} external plugin jar(s) will NOT load on AquariusProxy "
                     f"(package rename): {', '.join(jars)}. Several have baked-in Aquarius equivalents.")
-        # 1) stop
-        log("stopping bot…")
-        stop(inst)
-        for _ in range(30):
-            if instance_status(inst) != "running":
-                break
-            time.sleep(0.5)
-        # 2) back up what migration changes (+ config/account for safety)
-        ts = time.strftime("%Y%m%d-%H%M%S")
-        bak = os.path.join(directory, "premigrate-" + ts)
-        os.makedirs(bak, exist_ok=True)
-        backed = []
-        for fn in ("config.json", "mc_auth_cache.json", "launch_config.json", "launch"):
-            src = os.path.join(directory, fn)
-            if os.path.exists(src):
-                shutil.copy2(src, os.path.join(bak, fn)); backed.append(fn)
-        for fn in os.listdir(directory):                       # the existing ZenithProxy.jar
-            if fn.lower().endswith(".jar") and os.path.isfile(os.path.join(directory, fn)):
-                shutil.copy2(os.path.join(directory, fn), os.path.join(bak, fn)); backed.append(fn)
-        log(f"backed up -> {os.path.basename(bak)}  ({', '.join(backed)})")
-        # 3) repoint launch_config.json -> our fork. We pin the jar ourselves in step 5 (place_aquarius_jar
-        #    rewrites version + auto_update), because the launcher's update mirror won't serve our fork.
-        with open(lc_path, encoding="utf-8") as f:
-            lc = json.load(f)
-        lc["repo_owner"] = "aquariusnetwork9"
-        lc["repo_name"] = "AquariusProxy"
-        lc["auto_update_launcher"] = False     # we manage the launcher binary ourselves
-        lc["auto_update"] = False              # mirror can't serve our fork — pinned jar instead
-        with open(lc_path, "w", encoding="utf-8") as f:
-            json.dump(lc, f, indent=2)
-        log("repointed launch_config.json -> aquariusnetwork9/AquariusProxy")
-        # 4) swap the launcher binary — the key step (repointing alone falls back to the old jar)
-        osname, arch = _detect_platform()
-        asset, url = _launcher_asset("aquariusnetwork9/AquariusProxy", osname, arch, log)
         tmp = tempfile.mkdtemp(prefix="aqmig-")
         try:
+            # 1) download everything first — nothing in the bot dir changes until this succeeds
+            osname, arch = _detect_platform()
+            asset, url = _launcher_asset("aquariusnetwork9/AquariusProxy", osname, arch, log)
             zp = os.path.join(tmp, asset)
             log(f"downloading Aquarius launcher: {asset} …")
             req = urllib.request.Request(url, headers={"User-Agent": "aquarius-bot-manager"})
             with urllib.request.urlopen(req, timeout=300) as r, open(zp, "wb") as f:
                 shutil.copyfileobj(r, f)
+            xdir = os.path.join(tmp, "x")
             with zipfile.ZipFile(zp) as z:
-                z.extractall(tmp)
-            newlaunch = _find_launch_binary(tmp)
-            if not newlaunch:
-                raise ValueError("the Aquarius launcher zip has no 'launch' binary")
-            shutil.copy2(newlaunch, os.path.join(directory, "launch"))
-            os.chmod(os.path.join(directory, "launch"), 0o755)
-            log("swapped the launch binary -> Aquarius launcher")
+                z.extractall(xdir)
+            new_files = _launcher_files(xdir)
+            log(f"launcher ready ({', '.join(sorted(new_files))})")
+            tag, jar_url = _aquarius_latest_jar(log)
+            jar_tmp = os.path.join(tmp, "AquariusProxy.jar")
+            log(f"downloading AquariusProxy.jar {tag} …")
+            req = urllib.request.Request(jar_url, headers={"User-Agent": "aquarius-bot-manager"})
+            with urllib.request.urlopen(req, timeout=600) as r, open(jar_tmp, "wb") as f:
+                shutil.copyfileobj(r, f)
+            log(f"downloaded AquariusProxy.jar ({os.path.getsize(jar_tmp) // (1024 * 1024)} MB)")
+
+            # 2) stop
+            was_running = instance_status(inst) == "running"
+            log("stopping bot…")
+            stop(inst)
+            for _ in range(30):
+                if instance_status(inst) != "running":
+                    break
+                time.sleep(0.5)
+            # 3) back up what migration changes (+ config/account for safety)
+            ts = time.strftime("%Y%m%d-%H%M%S")
+            bak = os.path.join(directory, "premigrate-" + ts)
+            os.makedirs(bak, exist_ok=True)
+            backed = []
+            for fn in ("config.json", "mc_auth_cache.json", "launch_config.json", "launch") + _WIN_LAUNCHER_FILES:
+                src = os.path.join(directory, fn)
+                if os.path.isfile(src):
+                    shutil.copy2(src, os.path.join(bak, fn)); backed.append(fn)
+            for fn in os.listdir(directory):                       # a legacy top-level ZenithProxy.jar
+                if fn.lower().endswith(".jar") and os.path.isfile(os.path.join(directory, fn)):
+                    shutil.copy2(os.path.join(directory, fn), os.path.join(bak, fn)); backed.append(fn)
+            log(f"backed up -> {os.path.basename(bak)}  ({', '.join(backed)})")
+
+            try:
+                # 4) repoint launch_config.json -> our fork, pinned (the launcher's update mirror is
+                #    rfresh2-only, so it can't fetch our fork: auto_update off + our own jar)
+                with open(lc_path, encoding="utf-8") as f:
+                    lc = json.load(f)
+                lc.update({"repo_owner": "aquariusnetwork9", "repo_name": "AquariusProxy",
+                           "auto_update_launcher": False, "auto_update": False,
+                           "release_channel": AQUARIUS_JAVA_CHANNEL, "version": tag, "local_version": tag})
+                # 5) swap the launcher — the key step (repointing alone falls back to the old jar)
+                for fn, src in new_files.items():
+                    dst = os.path.join(directory, fn)
+                    shutil.copy2(src, dst)
+                    if fn == "launch":
+                        os.chmod(dst, 0o755)
+                log(f"swapped the launcher -> Aquarius ({', '.join(sorted(new_files))})")
+                # 6) place the jar, then write the pinned config last
+                ldir = os.path.join(directory, "launcher")
+                os.makedirs(ldir, exist_ok=True)
+                shutil.copy2(jar_tmp, os.path.join(ldir, "AquariusProxy.jar"))
+                ltmp = lc_path + ".tmp"
+                with open(ltmp, "w", encoding="utf-8") as f:
+                    json.dump(lc, f, indent=2)
+                os.replace(ltmp, lc_path)
+                log(f"placed launcher/AquariusProxy.jar and pinned launch_config.json -> {tag} (auto_update off)")
+            except Exception as e:
+                log(f"[error] {e} — putting the backup back")
+                aq = os.path.join(directory, "launcher", "AquariusProxy.jar")
+                if os.path.isfile(aq):
+                    os.remove(aq)
+                for fn in os.listdir(bak):
+                    shutil.copy2(os.path.join(bak, fn), os.path.join(directory, fn))
+                shutil.rmtree(bak, ignore_errors=True)
+                if was_running:
+                    log("restarting on ZenithProxy…")
+                    start(inst)
+                raise ValueError(f"migration failed and was undone: {e}")
         finally:
             shutil.rmtree(tmp, ignore_errors=True)
-        # 5) place the AquariusProxy jar + pin (the launcher's update mirror is rfresh2-only, so it
-        #    can't fetch our fork — without this the bot dies on first start with "jar not found")
-        try:
-            place_aquarius_jar(directory, log)
-        except Exception as e:
-            log(f"[error] could not place the AquariusProxy jar ({e}). The bot won't start until a "
-                "jar is in launcher/AquariusProxy.jar — roll back or place it manually.")
-        # 6) start
+        # 7) start
         log("starting bot…")
         start(inst)
         log("✓ migration done — AquariusProxy jar pinned, account + settings kept.")
