@@ -622,25 +622,31 @@ def mc_username(inst):
     """The Minecraft account name the bot plays as: authentication.username in its config (ZenithProxy and
     AquariusProxy write the real profile name there after every sign-in). None when it has never signed in
     (they keep the placeholder 'Unknown') or the config can't be read. Cached by the config file's mtime."""
+    return mc_account(inst)[0]
+
+
+def mc_account(inst):
+    """(account name or None, has priority queue) from the bot's config.json authentication block."""
     path = os.path.join(inst.get("dir") or "", inst.get("config_file") or "config.json")
     try:
         mtime = os.path.getmtime(path)
     except OSError:
         _MC_USER_CACHE.pop(path, None)
-        return None
+        return None, False
     cached = _MC_USER_CACHE.get(path)
     if cached and cached[0] == mtime:
         return cached[1]
-    name = None
+    name, prio = None, False
     try:
         with open(path, encoding="utf-8") as f:
             auth = json.load(f).get("authentication")
         u = str((auth or {}).get("username") or "").strip() if isinstance(auth, dict) else ""
         name = u if u and u.lower() != "unknown" else None
+        prio = isinstance(auth, dict) and auth.get("prio") is True
     except (OSError, ValueError, AttributeError):
-        name = None
-    _MC_USER_CACHE[path] = (mtime, name)
-    return name
+        name, prio = None, False
+    _MC_USER_CACHE[path] = (mtime, (name, prio))
+    return name, prio
 
 
 def proxy_info(directory):
@@ -10590,6 +10596,7 @@ class Handler(BaseHTTPRequestHandler):
                     "limits": limits_view(i),
                     "proxy": proxy_info(i["dir"]),
                     "mc_user": mc_username(i),                                     # the Minecraft account it plays as
+                    "mc_prio": mc_account(i)[1],                                   # that account has 2b2t priority queue
                     "conn": connection_state(i, st),
                     "route": route_rank.bot_route(sys.modules[__name__], cfg, i),   # measured ping to 2b2t
                 }
@@ -13045,6 +13052,31 @@ body.guest #hostStrip{display:none}
 .name{font-weight:700;font-size:1.05rem;letter-spacing:-.01em;word-break:break-all}
 .card .mcuser{font-family:var(--mono);font-size:.74rem;color:var(--acc);margin-top:.18rem;word-break:break-all}
 .card .mcuser.none{color:var(--dim);font-style:italic}
+/* signed-in cards: skin on the left, the Minecraft name is the headline, the instance name under it */
+.card .top.g{display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:start}
+.card .top.g .skin{grid-column:1;grid-row:1/4}
+.card .top.g .who{grid-column:2;grid-row:1;min-width:0}
+.card .top.g .tr{grid-column:3;grid-row:1;display:flex;align-items:center;gap:.4rem;padding-left:.4rem}
+.card .top.g .ptag{grid-column:2/4;grid-row:2;justify-self:start;white-space:nowrap;max-width:100%;overflow:hidden;text-overflow:ellipsis}
+.card .top.g .cstate{grid-column:2/4;grid-row:3;margin-bottom:0}
+.card .skin{width:46px;height:92px;image-rendering:pixelated;image-rendering:crisp-edges;
+  margin:-.1rem .75rem 0 -.15rem;filter:drop-shadow(0 3px 6px #0008)}
+.ptag .mig{margin-left:.3rem;padding:0 .3rem;border-radius:4px;border:1px solid currentColor;cursor:pointer;font-weight:700;line-height:1.3}
+.ptag .mig:hover{background:#ffffff14}
+.card .skin.ph{border-radius:6px;background:linear-gradient(180deg,#ffffff0d,#ffffff05);
+  -webkit-mask:linear-gradient(#000 0 0) 11px 0/24px 23px no-repeat,linear-gradient(#000 0 0) 0 24px/46px 34px no-repeat,linear-gradient(#000 0 0) 11px 58px/24px 34px no-repeat;
+  mask:linear-gradient(#000 0 0) 11px 0/24px 23px no-repeat,linear-gradient(#000 0 0) 0 24px/46px 34px no-repeat,linear-gradient(#000 0 0) 11px 58px/24px 34px no-repeat}
+.card .mcname{font-weight:800;font-size:1.22rem;letter-spacing:-.01em;line-height:1.2;word-break:break-all;display:flex;align-items:center;gap:.4rem}
+.card .mcname.l{font-size:1.08rem}
+.card .mcname.xl{font-size:.96rem}
+.card .mcname.xxl{font-size:.86rem}
+@media(max-width:480px){.card .row{flex-wrap:wrap}}
+.card .botname{font-family:var(--mono);font-size:.72rem;color:var(--dim);margin:.08rem 0 .2rem;word-break:break-all}
+.prio{flex:none;display:inline-flex;width:14px;height:14px;border-radius:50%}
+.prio.yes{background:radial-gradient(circle at 35% 30%,#fff6c2,#ffd60a 42%,#c99400 78%,#8a6400);box-shadow:0 0 8px #ffd60a88,inset 0 0 0 1px #8a640066}
+.prio.no{color:var(--dim)}
+.prio.no svg{width:14px;height:14px}
+.card .top + .cstats,.card .top + .row{margin-top:.8rem}
 .badge{font-family:var(--mono);font-size:.66rem;text-transform:uppercase;letter-spacing:.08em;
   padding:.25rem .5rem;border-radius:6px;border:1px solid var(--line);white-space:nowrap}
 .badge.running{color:var(--run);border-color:var(--acc-dim)}
@@ -13087,6 +13119,15 @@ body.guest #hostStrip{display:none}
 /* Icon-only utility buttons (menu / rename / delete) stay compact instead of grabbing an
    equal flex share — that crowding was shrinking the action buttons below usable size. */
 .row button.mini{flex:0 0 auto;min-width:40px;display:inline-flex;justify-content:center;padding:.5rem .55rem}
+/* start / restart / stop / connect: icon only, equal width */
+.card .row{flex-wrap:nowrap;gap:.3rem}
+.row button.ico{flex:1 1 0;min-width:32px;display:inline-flex;justify-content:center;align-items:center;padding:.5rem .3rem}
+.card .row button.mini{min-width:32px;padding:.5rem .4rem}
+.row button.ico .ic{grid-column:auto;margin:0;justify-self:auto}
+.row button.cbtn{color:#fff;background:#0a84ff;border-color:#0a84ff;font-weight:800;font-family:var(--mono)}
+.row button.cbtn:hover{background:#3b9bff;border-color:#3b9bff}
+.row button.cbtn:disabled{background:#0a84ff55;border-color:#0a84ff33;color:#ffffffaa}
+.row .gap{flex:0 0 .5rem}
 .spin{display:inline-block;width:11px;height:11px;border:2px solid #ffffff33;border-top-color:var(--acc);
   border-radius:50%;animation:sp .7s linear infinite;vertical-align:-1px;margin-right:.3rem}
 @keyframes sp{to{transform:rotate(360deg)}}
@@ -15870,6 +15911,70 @@ function bsCmp(a,b,k){
   const d=typeof x==='string'?x.localeCompare(y,undefined,{numeric:true}):x-y;
   return d*BSDIR;
 }
+/* ---- bot-card skin: flat front view of the account's own skin (both skin layers, no armor) ----
+   One small data: URL per bot, cached, so the 3 s grid refresh never re-fetches or flickers. */
+const SKINS={};   // bot name -> {user, src|null, busy}
+function skinImg(i){
+  const c=SKINS[i.name];
+  if(c&&c.user===i.mc_user&&c.src) return `<img class="skin" src="${c.src}" alt="" title="${esc(i.mc_user)}'s skin">`;
+  return `<div class="skin ph" data-skinbot="${esc(i.name)}"></div>`;
+}
+function skinRender(img,slim){
+  const cv=document.createElement('canvas'); cv.width=16; cv.height=32;
+  const x=cv.getContext('2d'); x.imageSmoothingEnabled=false;
+  const w=slim?3:4, legacy=img.height===32;
+  const part=(sx,sy,sw,sh,dx,dy,flip)=>{
+    if(!flip){ x.drawImage(img,sx,sy,sw,sh,dx,dy,sw,sh); return; }
+    x.save(); x.translate(dx+sw,dy); x.scale(-1,1); x.drawImage(img,sx,sy,sw,sh,0,0,sw,sh); x.restore();
+  };
+  const ax=4-w;                                   // the viewer's-left arm hugs the body
+  part(8,8,8,8,4,0); part(20,20,8,12,4,8);         // head, body
+  part(44,20,w,12,ax,8);                           // right arm (viewer's left)
+  part(4,20,4,12,4,20);                            // right leg
+  if(legacy){ part(44,20,w,12,12,8,true); part(4,20,4,12,8,20,true); }
+  else { part(36,52,w,12,12,8); part(20,52,4,12,8,20); }
+  part(40,8,8,8,4,0);                              // hat layer
+  if(!legacy){                                     // second skin layer: jacket, sleeves, pants
+    part(20,36,8,12,4,8); part(44,36,w,12,ax,8); part(52,52,w,12,12,8);
+    part(4,36,4,12,4,20); part(4,52,4,12,8,20);
+  }
+  return cv.toDataURL('image/png');
+}
+async function skinLoad(name,user){
+  const c=SKINS[name]={user,src:null,busy:true};
+  try{
+    const d=await api(`/api/instances/${encodeURIComponent(name)}/viewer/skin`);
+    if(!d||!d.skin) throw 0;
+    const img=new Image();
+    await new Promise((ok,no)=>{ img.onload=ok; img.onerror=no; img.src='/mcassets/skin/'+d.skin+'.png'; });
+    c.src=skinRender(img,!!d.slim);
+  }catch(e){ c.src=null; }
+  c.busy=false;
+  if(c.src) document.querySelectorAll('[data-skinbot]').forEach(el=>{
+    if(el.dataset.skinbot!==name) return;
+    const im=document.createElement('img'); im.className='skin'; im.src=c.src; im.alt=''; im.title=user+"'s skin"; el.replaceWith(im);
+  });
+}
+function skinHydrate(list){
+  list.forEach(i=>{ if(!i.mc_user) return; const c=SKINS[i.name];
+    if(!c||c.user!==i.mc_user) skinLoad(i.name,i.mc_user); });
+}
+// short fork chip: "Aquarius 5.14.1" / "Zenith 3.8.3" / "Aquarius 5.13.2-dev" (full tag in the tooltip)
+function ptagText(px){
+  const brand=({AquariusProxy:'Aquarius',ZenithProxy:'Zenith'})[px.fork]||px.fork||'';
+  let v=px.version||''; const k=v.indexOf('.dev'); if(k>0) v=v.slice(0,k)+'-dev';
+  return brand+(v?' '+v:'');
+}
+function prioIcon(p){
+  return p?'<span class="prio yes" title="Priority queue"></span>'
+    :'<span class="prio no" title="No priority queue"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><circle cx="8" cy="8" r="6.4"/><path d="M8 4.4V8l2.4 1.6"/></svg></span>';
+}
+async function sendConnect(name,btn){
+  const o=btn.innerHTML; btn.disabled=true; btn.innerHTML='<span class="spin" style="margin:0"></span>';
+  const d=await api(`/api/instances/${encodeURIComponent(name)}/command`,'POST',{command:'connect'});
+  btn.innerHTML=d&&d.error?'✗':'✓'; btn.title=d&&d.error?('✗ '+d.error):'connect sent';
+  setTimeout(()=>{ btn.innerHTML=o; btn.disabled=false; btn.title='connect to server'; },1500);
+}
 function renderGrid(){
   const all=LASTLIST, g=$('grid');
   const run=all.filter(i=>i.status==='running').length, cr=all.filter(i=>i.status==='crashed').length;
@@ -15888,28 +15993,34 @@ function renderGrid(){
   if(!list.length){g.innerHTML='<div class="empty">No bots match these filters. <button class="mini" onclick="bfReset()">✕ Clear filters</button></div>';updateSidebarLive();return;}
   g.innerHTML=list.map(i=>`
     <div class="card ${i.status} ${cardAcc(i)}">
-      <div class="top">
-        <div style="min-width:0"><div class="name">${esc(i.name)}</div>
-          ${i.mc_user?`<div class="mcuser" title="Minecraft account this bot plays as">⛏ ${esc(i.mc_user)}</div>`:(i.proxy?'<div class="mcuser none" title="This bot has not signed in to a Minecraft account yet">⛏ no account signed in</div>':'')}</div>
-        <div style="display:flex;align-items:center;gap:.4rem">
+      <div class="top g">
+        ${i.mc_user?skinImg(i):''}
+        <div class="who">
+          ${i.mc_user?`<div class="mcname${i.mc_user.length>15?' xxl':i.mc_user.length>13?' xl':(i.mc_user.length>10?' l':'')}" title="Minecraft account this bot plays as">${esc(i.mc_user)}${prioIcon(i.mc_prio)}</div>
+          <div class="botname" title="Bot (instance) name">${esc(i.name)}</div>`
+          :`<div class="name">${esc(i.name)}</div>${i.proxy?'<div class="mcuser none" title="This bot has not signed in to a Minecraft account yet">⛏ no account signed in</div>':''}`}
+        </div>
+        <div class="tr">
           <span class="star cap-config ${i.autostart?'on':''}" title="${i.autostart?'Autostart on — launches on boot':'Autostart off'}" onclick="toggleAuto('${jsq(i.name)}',${!i.autostart})">${i.autostart?'★':'☆'}</span>
           ${badge(i.status)}
         </div>
+        ${i.proxy?`<div class="ptag ${i.proxy.fork==='AquariusProxy'?'aqua':(i.proxy.fork==='ZenithProxy'?'zenith':'')}" title="${esc(i.proxy.version_full||i.proxy.fork)}"><span class="pdot"></span>${esc(ptagText(i.proxy))}${i.proxy.fork==='ZenithProxy'?`<span class="mig owner-only" title="Migrate to AquariusProxy (keeps config + account)" onclick="openMigrate('${jsq(i.name)}')">⇪ Aquarius</span>`:''}</div>`:''}
+        <div class="cstate s-${i.conn?i.conn.state:'offline'}">${connLabel(i.conn)}${routeTag(i.route)}</div>
       </div>
-      ${i.proxy?`<div class="ptag ${i.proxy.fork==='AquariusProxy'?'aqua':(i.proxy.fork==='ZenithProxy'?'zenith':'')}" title="${esc(i.proxy.version_full||i.proxy.fork)}"><span class="pdot"></span>${esc(i.proxy.fork)}${i.proxy.version?(' v'+esc(i.proxy.version)):''}${i.proxy.platform?(' '+esc(i.proxy.platform)):''}</div>`:''}
-      <div class="cstate s-${i.conn?i.conn.state:'offline'}">${connLabel(i.conn)}${routeTag(i.route)}</div>
       ${i.status==='running'&&i.stats?statBars(i.stats,i.limits):''}
       <div class="row">
-        <button class="go cap-operate" onclick="act('${jsq(i.name)}','start',this)"><i class="ic">▶</i><span class="lbl">Start</span></button>
-        <button class="warn cap-operate" onclick="act('${jsq(i.name)}','restart',this)"><i class="ic">⟳</i><span class="lbl">Restart</span></button>
-        <button class="danger cap-operate" onclick="act('${jsq(i.name)}','stop',this)"><i class="ic">■</i><span class="lbl">Stop</span></button>
+        <button class="go ico cap-operate" title="Start" onclick="act('${jsq(i.name)}','start',this)"><i class="ic">▶</i></button>
+        <button class="warn ico cap-operate" title="Restart" onclick="act('${jsq(i.name)}','restart',this)"><i class="ic">⟳</i></button>
+        <button class="danger ico cap-operate" title="Stop" onclick="act('${jsq(i.name)}','stop',this)"><i class="ic">■</i></button>
+        <button class="cbtn ico cap-operate" title="connect to server" ${i.status==='running'?'':'disabled'} onclick="sendConnect('${jsq(i.name)}',this)"><i class="ic">C</i></button>
+        <span class="gap"></span>
         <button class="mini" title="More" onclick="openDrawer('${jsq(i.name)}')">⋯</button>
         <button class="mini" title="Live viewer" onclick="openViewer('${jsq(i.name)}')">👁</button>
-        ${i.proxy&&i.proxy.fork==='ZenithProxy'?`<button class="mini owner-only" title="Migrate to AquariusProxy (keeps config + account)" onclick="openMigrate('${jsq(i.name)}')">⇪ Aquarius</button>`:''}
         <button class="mini owner-only" title="Rename bot" onclick="renameBot('${jsq(i.name)}')">✎</button>
         <button class="mini danger owner-only" title="Delete instance" onclick="del('${jsq(i.name)}','${i.status}')">🗑</button>
       </div>
     </div>`).join('');
+  skinHydrate(list);
   updateSidebarLive();
 }
 async function manualRefresh(btn){
