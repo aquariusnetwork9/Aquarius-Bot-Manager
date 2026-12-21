@@ -13710,7 +13710,7 @@ body.tf-client #abmNodeBar{display:none}
 .boxswitch-menu button .bd.off{background:var(--dim)}
 .boxswitch-menu .bx-off{color:var(--dim);font-size:.68rem}
 
-.cl-tabs{display:flex;gap:1.3rem;flex:1;min-width:0;overflow-x:auto}
+.cl-tabs{display:flex;flex-wrap:wrap;gap:0 1.3rem;flex:1;min-width:0;overflow:visible}
 .viewtab{position:relative;font-weight:600;font-size:.83rem;color:var(--dim);padding:.5rem 0;cursor:pointer;
   white-space:nowrap;user-select:none}
 .viewtab:hover{color:var(--txt)}
