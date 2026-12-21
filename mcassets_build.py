@@ -14,7 +14,7 @@ Faces: 0=down 1=up 2=north 3=south 4=west 5=east (vanilla Direction order).
 Mojang's textures are copyrighted: the output is generated locally from the user's own jar and only served
 to logged-in dashboard users. Never commit the output folder.
 
-Usage:  python mcassets_build.py <client.jar> <blocks.json> <out_dir>
+Usage:  python mcassets_build.py <client.jar> <blocks.json> <out_dir> [version]
 """
 import base64
 import json
@@ -113,7 +113,7 @@ class Baker:
             ao = base["ao"]
         else:
             tex, elements, ao = {}, None, True
-        tex.update(raw.get("textures", {}))
+        tex.update({k: (v.get("sprite", "") if isinstance(v, dict) else v) for k, v in raw.get("textures", {}).items()})
         if "elements" in raw:
             elements = raw["elements"]
         if "ambientocclusion" in raw:
@@ -161,6 +161,26 @@ class Baker:
             else:
                 x, y = x * k, y * k
         return [x + origin[0], y + origin[1], z + origin[2]]
+
+    @staticmethod
+    def rot_euler(p, origin, r):
+        x, y, z = p[0] - origin[0], p[1] - origin[1], p[2] - origin[2]
+        a = math.radians(float(r.get("z", 0)))
+        c, s = math.cos(a), math.sin(a)
+        x, y = x * c - y * s, x * s + y * c
+        a = math.radians(float(r.get("y", 0)))
+        c, s = math.cos(a), math.sin(a)
+        x, z = x * c + z * s, -x * s + z * c
+        a = math.radians(float(r.get("x", 0)))
+        c, s = math.cos(a), math.sin(a)
+        y, z = y * c - z * s, y * s + z * c
+        return [x + origin[0], y + origin[1], z + origin[2]]
+
+    @staticmethod
+    def lock_uv(p, face):
+        x, y, z = p
+        return {"down": (x, 1 - z), "up": (x, z), "north": (1 - x, 1 - y), "south": (x, 1 - y),
+                "west": (z, 1 - y), "east": (1 - z, 1 - y)}[face]
 
     @staticmethod
     def rot_variant(p, vx, vy):
@@ -211,7 +231,7 @@ class Baker:
             "west": [z0, 16 - y1, z1, 16 - y0], "east": [16 - z1, 16 - y1, 16 - z0, 16 - y0],
         }[face]
 
-    def bake_model(self, name, vx=0, vy=0):
+    def bake_model(self, name, vx=0, vy=0, uvlock=False):
         m = self.model(name)
         quads = []
         for el in (m["elements"] or []):
@@ -233,9 +253,19 @@ class Baker:
                     p = [c[0] / 16.0, c[1] / 16.0, c[2] / 16.0]
                     if rot:
                         o = [v / 16.0 for v in rot.get("origin", [8, 8, 8])]
-                        p = self.rot_point(p, o, rot["axis"], rot.get("angle", 0), rot.get("rescale", False))
+                        if "axis" in rot:
+                            p = self.rot_point(p, o, rot["axis"], rot.get("angle", 0), rot.get("rescale", False))
+                        else:
+                            p = self.rot_euler(p, o, rot)
                     p = self.rot_variant(p, vx, vy)
                     pts.append(p)
+                if uvlock and (vx % 360 or vy % 360):
+                    nd = self.rot_dir(face, vx, vy)
+                    lu = [self.lock_uv(pp, nd) for pp in pts]
+                    us, vs = [a for a, _ in lu], [b for _, b in lu]
+                    span_u, span_v = max(us) - min(us), max(vs) - min(vs)
+                    if span_u > 1e-6 and span_v > 1e-6:
+                        uvs = lu
                 cull = fd.get("cullface")
                 cull_i = FACES.index(self.rot_dir(cull, vx, vy)) if cull in FACE_NORMAL else -1
                 q = []
@@ -371,7 +401,18 @@ def bake_items(b, models, model_idx):
     return items
 
 
-def main(jar, report, out):
+def name_table(blocks):
+    """block name -> [first state id, [[property, [values...]] ...]] with properties in id order (sorted by name)."""
+    out = {}
+    for bname, bdef in blocks.items():
+        props = bdef.get("properties", {})
+        first = min(s["id"] for s in bdef["states"])
+        dflt = next((s["id"] for s in bdef["states"] if s.get("default")), first) - first
+        out[bname.split(":", 1)[1]] = [first, [[k, props[k]] for k in sorted(props)], dflt]
+    return out
+
+
+def main(jar, report, out, version="1.21.4"):
     b = Baker(jar)
     blocks = json.load(open(report))
     nstates = 1 + max(s["id"] for v in blocks.values() for s in v["states"])
@@ -399,7 +440,7 @@ def main(jar, report, out):
             quads = []
             noao = False
             for p in parts:
-                quads += b.bake_model(p["model"], int(p.get("x", 0)), int(p.get("y", 0)))
+                quads += b.bake_model(p["model"], int(p.get("x", 0)), int(p.get("y", 0)), bool(p.get("uvlock")))
                 noao = noao or not b.model(p["model"])["ao"]
             f = 0
             if quads and Baker.is_full_cube(quads) and not any(k in short for k in NON_OCCLUDING):
@@ -416,7 +457,7 @@ def main(jar, report, out):
             if "level" in props and short in ("water", "lava"):
                 f |= (int(props["level"]) & 15) << 8
             flags[st["id"]] = f
-            k = block_entity(short, props)
+            k = None if quads else block_entity(short, props)
             if k:
                 be[st["id"]] = k
             if short in TINTS:
@@ -457,9 +498,11 @@ def main(jar, report, out):
             textures[name] = base64.b64encode(b.z.read(p)).decode("ascii")
     os.makedirs(out, exist_ok=True)
     with open(os.path.join(out, "models.json"), "w") as fh:
-        json.dump({"version": "1.21.4", "tex": b.tex_list, "anim": b.anim, "models": models,
+        json.dump({"version": version, "blocks": name_table(blocks), "tex": b.tex_list, "anim": b.anim, "models": models,
                    "state": state_model, "flags": flags, "tint": tint, "be": be, "items": items,
                    "ent": [n for n in ent_names if n in textures]}, fh, separators=(",", ":"))
+    with open(os.path.join(out, "blocks.json"), "w") as fh:
+        json.dump(name_table(blocks), fh, separators=(",", ":"))
     with open(os.path.join(out, "textures.json"), "w") as fh:
         json.dump(textures, fh, separators=(",", ":"))
     print("states %d, unique models %d, textures %d (%d block slots), items %d, block entities %d" % (
@@ -467,4 +510,4 @@ def main(jar, report, out):
 
 
 if __name__ == "__main__":
-    main(*sys.argv[1:4])
+    main(*sys.argv[1:5])

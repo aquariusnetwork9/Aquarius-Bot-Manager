@@ -10,14 +10,18 @@
 (function () {
   'use strict';
   var INST = new URLSearchParams(location.search).get('inst') || '';
-  var VER = '1.21.4';
+  var SCHEM = new URLSearchParams(location.search).get('schem') || '';
+  var VER = new URLSearchParams(location.search).get('ver') || '1.21.4';
   var ATLAS = 2048, SLOT = 16, PER_ROW = 64, WHITE_SLOT = PER_ROW * PER_ROW - 1;   // block slots: top-left 1024 px
   var $ = function (id) { return document.getElementById(id); };
-  document.title = INST + ' — textured 3D';
+  document.title = SCHEM ? SCHEM + ' — 3D preview' : INST + ' — textured 3D';
+  if (SCHEM) document.body.classList.add('schem');
   var EMBED = new URLSearchParams(location.search).get('embed') === '1';
   if (EMBED) {
     document.body.classList.add('embed');
-    $('full').onclick = function () { window.open('/control/view3d.html?inst=' + encodeURIComponent(INST), '_blank', 'noopener'); };
+    $('full').onclick = function () {
+      window.open('/control/view3d.html?inst=' + encodeURIComponent(INST) + (SCHEM ? '&schem=' + encodeURIComponent(SCHEM) + '&ver=' + encodeURIComponent(VER) : ''), '_blank', 'noopener');
+    };
   }
   if (!INST) { $('msg').textContent = 'Missing ?inst=<bot name>'; return; }
 
@@ -27,6 +31,8 @@
     var BEK = null;              // state id -> 1 when the block is drawn as a block entity (chest...)
     var M = null, STATE = null, FLAGS = null, TINT = null, MODELS = null, WATER_T = 0, LAVA_T = 0;
     var box = null;              // {ox,oy,oz,sx,sy,sz,st:Int32Array (state per block)}
+    var GHOST = null;            // schematic being built: {ox,oy,oz,sx,sy,sz,st} in this bundle's state ids
+    var BLK = null, AIRB = {};   // state id -> block index (block name), and the air-like block indexes
     var sigs = {};               // section key -> signature
     // dirs: 0 down 1 up 2 north 3 south 4 west 5 east
     var DIR = [[0, -1, 0], [0, 1, 0], [0, 0, -1], [0, 0, 1], [-1, 0, 0], [1, 0, 0]];
@@ -109,7 +115,56 @@
           emitQuad(target, P, U, V, C, doAO && (ao[0] + ao[2] < ao[1] + ao[3]));
         }
       }
-      return { solid: solid.out(), trans: trans.out(), be: be };
+      var gh = GHOST ? ghostSection(wx, wy, wz, P, U, V, C) : null;
+      return { solid: solid.out(), trans: trans.out(), be: be, ghost: gh ? gh.buf.out() : new Float32Array(0), gm: gh ? gh.m : 0, gw: gh ? gh.w : 0 };
+    }
+
+    function gAt(X, Y, Z) {
+      var G = GHOST, lx = X - G.ox, ly = Y - G.oy, lz = Z - G.oz;
+      if (lx < 0 || ly < 0 || lz < 0 || lx >= G.sx || ly >= G.sy || lz >= G.sz) return 0;
+      return G.st[(ly * G.sz + lz) * G.sx + lx];
+    }
+    function ghostTodo(X, Y, Z) {      // 0 done/nothing, 1 still to place, 2 something else is there
+      var g = gAt(X, Y, Z);
+      if (!g) return 0;
+      var s = at(X, Y, Z);
+      if (s && BLK[s] === BLK[g]) return 0;
+      if (!s || AIRB[BLK[s]] || (FLAGS[s] & 12 && STATE[s] < 0)) return 1;
+      return 2;
+    }
+    function ghostSection(wx, wy, wz, P, U, V, C) {
+      var G = GHOST, buf = new Buf(), m = 0, w = 0;
+      var x0 = Math.max(wx, G.ox), x1 = Math.min(wx + 16, G.ox + G.sx);
+      var y0 = Math.max(wy, G.oy), y1 = Math.min(wy + 16, G.oy + G.sy);
+      var z0 = Math.max(wz, G.oz), z1 = Math.min(wz + 16, G.oz + G.sz);
+      for (var Y = y0; Y < y1; Y++) for (var Z = z0; Z < z1; Z++) for (var X = x0; X < x1; X++) {
+        var k = ghostTodo(X, Y, Z);
+        if (!k) continue;
+        if (k === 1) m++; else w++;
+        var g = gAt(X, Y, Z), mi = STATE[g];
+        if (mi < 0) continue;
+        var col = k === 1 ? [0.55, 0.82, 1.0] : [1.0, 0.36, 0.36];
+        var quads = MODELS[mi];
+        for (var qi = 0; qi < quads.length; qi++) {
+          var q = quads[qi], cull = q[21];
+          if (cull >= 0) {
+            var d = DIR[cull], ns = at(X + d[0], Y + d[1], Z + d[2]);
+            if (ns && (FLAGS[ns] & 1)) continue;
+            var gn = gAt(X + d[0], Y + d[1], Z + d[2]);
+            if (gn && (FLAGS[gn] & 1) && FLAGS[g] & 1 && ghostTodo(X + d[0], Y + d[1], Z + d[2])) continue;
+          }
+          var ax = q[5] - q[0], ay = q[6] - q[1], az = q[7] - q[2], bx = q[10] - q[0], by = q[11] - q[1], bz = q[12] - q[2];
+          var nx = ay * bz - az * by, ny = az * bx - ax * bz, nz = ax * by - ay * bx, nl = Math.hypot(nx, ny, nz) || 1;
+          var sh = Math.min(1, Math.abs(nx / nl) * 0.6 + (ny > 0 ? ny / nl : -ny / nl * 0.5) + Math.abs(nz / nl) * 0.8);
+          for (var v = 0; v < 4; v++) {
+            P[v * 3] = X - wx + q[v * 5]; P[v * 3 + 1] = Y - wy + q[v * 5 + 1]; P[v * 3 + 2] = Z - wz + q[v * 5 + 2];
+            U[v] = uvx(q[20], q[v * 5 + 3]); V[v] = uvy(q[20], q[v * 5 + 4]);
+            C[v * 3] = col[0] * sh; C[v * 3 + 1] = col[1] * sh; C[v * 3 + 2] = col[2] * sh;
+          }
+          emitQuad(buf, P, U, V, C, false);
+        }
+      }
+      return { buf: buf, m: m, w: w };
     }
 
     function isFluid(s, lava) { return s && (FLAGS[s] & (lava ? 8 : 4)); }
@@ -162,19 +217,32 @@
       var n = sx * sy * sz, st = new Int32Array(n);
       for (var j = 0; j < n; j++) { st[j] = pal[dv.getUint16(o)]; o += 2; }
       box = { ox: ox, oy: oy, oz: oz, sx: sx, sy: sy, sz: sz, st: st };
+      remesh();
+    }
+    function parseBox(buf) {
+      var dv = new DataView(buf), o = 20;
+      var sx = dv.getUint16(12), sy = dv.getUint16(14), sz = dv.getUint16(16), np = dv.getUint16(18);
+      var pal = new Int32Array(np);
+      for (var i = 0; i < np; i++) { pal[i] = dv.getInt32(o); o += 4; }
+      var n = sx * sy * sz, st = new Int32Array(n);
+      for (var j = 0; j < n; j++) { st[j] = pal[dv.getUint16(o)]; o += 2; }
+      return { ox: dv.getInt32(0), oy: dv.getInt32(4), oz: dv.getInt32(8), sx: sx, sy: sy, sz: sz, st: st };
+    }
+    function remesh() {
+      var ox = box.ox, oy = box.oy, oz = box.oz, sx = box.sx, sy = box.sy, sz = box.sz;
       var add = [], transfer = [], seen = {};
       for (var y = 0; y < sy; y += 16) for (var z = 0; z < sz; z += 16) for (var x = 0; x < sx; x += 16) {
         var wx = ox + x, wy = oy + y, wz = oz + z, key = wx + ',' + wy + ',' + wz;
         // skip the outer ring: its border faces would be wrong (no neighbour data)
-        var edge = (x === 0 || z === 0 || x + 16 >= sx || z + 16 >= sz);
+        var edge = !box.whole && (x === 0 || z === 0 || x + 16 >= sx || z + 16 >= sz);
         if (edge && sigs[key] !== undefined) { seen[key] = 1; continue; }
         var sg = signature(wx, wy, wz);
         seen[key] = 1;
         if (sigs[key] === sg) continue;
         sigs[key] = sg;
-        var m = sg ? meshSection(wx, wy, wz) : { solid: new Float32Array(0), trans: new Float32Array(0), be: [] };
-        add.push({ k: key, x: wx, y: wy, z: wz, solid: m.solid, trans: m.trans, be: m.be });
-        transfer.push(m.solid.buffer, m.trans.buffer);
+        var m = sg || GHOST ? meshSection(wx, wy, wz) : { solid: new Float32Array(0), trans: new Float32Array(0), be: [], ghost: new Float32Array(0), gm: 0, gw: 0 };
+        add.push({ k: key, x: wx, y: wy, z: wz, solid: m.solid, trans: m.trans, be: m.be, ghost: m.ghost, gm: m.gm, gw: m.gw });
+        transfer.push(m.solid.buffer, m.trans.buffer, m.ghost.buffer);
       }
       var del = [];
       for (var k2 in sigs) {        // forget sections far outside the current box
@@ -199,10 +267,35 @@
           BEK = new Uint8Array(STATE.length);
           for (var bk in (j.be || {})) BEK[+bk] = 1;
           WATER_T = j.tex.indexOf('block/water_still'); LAVA_T = j.tex.indexOf('block/lava_still');
-          postMessage({ t: 'ready', tex: j.tex, items: j.items || {}, be: j.be || {}, ent: j.ent || [] });
+          BLK = new Int32Array(STATE.length);
+          var bi = 0;
+          for (var bn in (j.blocks || {})) {
+            var e = j.blocks[bn], cnt = 1;
+            e[1].forEach(function (pv) { cnt *= pv[1].length; });
+            for (var c = 0; c < cnt && e[0] + c < BLK.length; c++) BLK[e[0] + c] = bi;
+            if (bn === 'air' || bn === 'cave_air' || bn === 'void_air') AIRB[bi] = 1;
+            bi++;
+          }
+          postMessage({ t: 'ready', tex: j.tex, items: j.items || {}, be: j.be || {}, ent: j.ent || [], blocks: j.blocks || {} });
         }).catch(function (e) { postMessage({ t: 'err', e: String(e) }); });
       } else if (d.t === 'box') {
-        try { onBox(d.buf); } catch (e) { postMessage({ t: 'err', e: 'mesh: ' + e }); }
+        try { onBox(d.buf); if (d.whole) box.whole = 1; } catch (e) { postMessage({ t: 'err', e: 'mesh: ' + e }); }
+      } else if (d.t === 'schem') {
+        try { box = parseBox(d.buf); box.whole = 1; remesh(); } catch (e) { postMessage({ t: 'err', e: 'mesh: ' + e }); }
+      } else if (d.t === 'ghost') {
+        try {
+          if (d.buf) { GHOST = parseBox(d.buf); GHOST.ox = d.ox; GHOST.oy = d.oy; GHOST.oz = d.oz; } else GHOST = null;
+          sigs = {};
+          if (box) remesh(); else postMessage({ t: 'mesh', add: [], del: [] });
+        } catch (e) { postMessage({ t: 'err', e: 'ghost: ' + e }); }
+      } else if (d.t === 'pick') {
+        var ph = null;
+        if (box) for (var pt = 0.05; pt <= d.d; pt += 0.05) {
+          var px = Math.floor(d.p[0] + d.v[0] * pt), py = Math.floor(d.p[1] + d.v[1] * pt), pz = Math.floor(d.p[2] + d.v[2] * pt);
+          var ps = at(px, py, pz);
+          if (ps && !AIRB[BLK[ps]]) { ph = [px, py, pz, ps]; break; }
+        }
+        postMessage({ t: 'pick', h: ph });
       } else if (d.t === 'ray') {       // camera collision: distance along v from p to the first full block
         var hit = d.d;
         if (box) for (var tt = 0.1; tt <= d.d; tt += 0.1) {
@@ -239,17 +332,18 @@
     'varying vec2 vT;varying vec3 vC;varying float vD;' +
     'void main(){vec3 p=aP+uO;vT=aT;vC=aC;vD=length(p);gl_Position=uM*vec4(p,1.0);}'));
   gl.attachShader(prog, sh(gl.FRAGMENT_SHADER,
-    'precision mediump float;uniform sampler2D uS;uniform vec3 uF;uniform vec2 uR;uniform float uA;' +
+    'precision mediump float;uniform sampler2D uS;uniform vec3 uF;uniform vec2 uR;uniform float uA;uniform float uG;' +
     'varying vec2 vT;varying vec3 vC;varying float vD;' +
     'void main(){vec4 t=texture2D(uS,vT);if(t.a<uA)discard;' +
-    'float f=clamp((vD-uR.x)/(uR.y-uR.x),0.0,1.0);gl_FragColor=vec4(mix(t.rgb*vC,uF,f),uA>0.0?1.0:t.a);}'));
+    'float f=clamp((vD-uR.x)/(uR.y-uR.x),0.0,1.0);gl_FragColor=vec4(mix(t.rgb*vC,uF,f),(uA>0.0?1.0:t.a)*uG);}'));
   gl.linkProgram(prog);
   if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) { $('msg').textContent = gl.getProgramInfoLog(prog); return; }
   gl.useProgram(prog);
   var L = {
     P: gl.getAttribLocation(prog, 'aP'), T: gl.getAttribLocation(prog, 'aT'), C: gl.getAttribLocation(prog, 'aC'),
     M: gl.getUniformLocation(prog, 'uM'), O: gl.getUniformLocation(prog, 'uO'), F: gl.getUniformLocation(prog, 'uF'),
-    R: gl.getUniformLocation(prog, 'uR'), A: gl.getUniformLocation(prog, 'uA'), S: gl.getUniformLocation(prog, 'uS')
+    R: gl.getUniformLocation(prog, 'uR'), A: gl.getUniformLocation(prog, 'uA'), S: gl.getUniformLocation(prog, 'uS'),
+    G: gl.getUniformLocation(prog, 'uG')
   };
   gl.enableVertexAttribArray(L.P); gl.enableVertexAttribArray(L.T); gl.enableVertexAttribArray(L.C);
   gl.enable(gl.DEPTH_TEST);
@@ -272,7 +366,7 @@
   uploadAtlas();
 
   function buildAtlas(names, ent) {
-    return fetch('/mcassets/' + VER + '/textures.json?v=3', { credentials: 'same-origin' }).then(function (r) {
+    return fetch('/mcassets/' + VER + '/textures.json?v=4', { credentials: 'same-origin' }).then(function (r) {
       if (!r.ok) throw new Error('textures.json HTTP ' + r.status);
       return r.json();
     }).then(function (pngs) {
@@ -342,8 +436,12 @@
     var d = ev.data;
     if (d.t === 'ready') {
       $('msg').textContent = 'Loading textures…';
-      ITEMS = d.items; BEDEF = d.be; TEXN = d.tex;
-      buildAtlas(d.tex, d.ent).then(function () { ready = true; workerBusy = false; $('msg').textContent = 'Waiting for world data…'; pollBlocks(); })
+      ITEMS = d.items; BEDEF = d.be; TEXN = d.tex; blockNames(d.blocks);
+      buildAtlas(d.tex, d.ent).then(function () {
+        ready = true; workerBusy = false;
+        if (SCHEM) { $('msg').textContent = 'Loading schematic…'; loadSchem(); }
+        else { $('msg').textContent = 'Waiting for world data…'; pollBlocks(); ghostCheck(); }
+      })
         .catch(function (e) { $('msg').textContent = 'Texture load failed: ' + e; });
     } else if (d.t === 'err') {
       $('msg').textContent = 'Error: ' + d.e; workerBusy = false;
@@ -354,10 +452,11 @@
         s.tb = setBuf(s.tb, a.trans); s.tn = a.trans.length / 8;
         var bev = a.be && a.be.length ? buildBE(a.be) : null;
         s.eb = setBuf(s.eb, bev || new Float32Array(0)); s.en = bev ? bev.length / 8 : 0;
+        s.gb = setBuf(s.gb, a.ghost || new Float32Array(0)); s.gn = a.ghost ? a.ghost.length / 8 : 0; s.gm = a.gm || 0; s.gw = a.gw || 0;
       }
       for (var j = 0; j < d.del.length; j++) {
         var o = sections[d.del[j]];
-        if (o) { if (o.sb) gl.deleteBuffer(o.sb); if (o.tb) gl.deleteBuffer(o.tb); if (o.eb) gl.deleteBuffer(o.eb); delete sections[d.del[j]]; }
+        if (o) { if (o.sb) gl.deleteBuffer(o.sb); if (o.tb) gl.deleteBuffer(o.tb); if (o.eb) gl.deleteBuffer(o.eb); if (o.gb) gl.deleteBuffer(o.gb); delete sections[d.del[j]]; }
       }
       workerBusy = false;
       $('msg').style.display = 'none';
@@ -365,14 +464,16 @@
       ITEMQ[d.i] = d.v;
     } else if (d.t === 'ray') {
       camRay = { k: d.k, d: d.d };
+    } else if (d.t === 'pick') {
+      picked = d.h; hud(curPose());
     }
   };
-  worker.postMessage({ t: 'init', url: location.origin + '/mcassets/' + VER + '/models.json?v=3' });
+  worker.postMessage({ t: 'init', url: location.origin + '/mcassets/' + VER + '/models.json?v=4' });
 
   // ------------------------------------------------------------------------------------------- world feed
   var radius = 48, hash = '', polling = false;
   function pollBlocks() {
-    if (!ready || polling || workerBusy) return;
+    if (SCHEM || !ready || polling || workerBusy) return;
     polling = true;
     var url = '/api/instances/' + encodeURIComponent(INST) + '/viewer/blocks?r=' + radius + '&yb=32&ya=32&h=' + hash;
     fetch(url, { credentials: 'same-origin', cache: 'no-store' }).then(function (r) {
@@ -402,6 +503,99 @@
   var feedErr = '';
   setInterval(pollBlocks, 1000);
 
+  // ------------------------------------------------------------------------------------------- block names
+  var BFIRST = [], BNAME = [], BPROPS = [];
+  function blockNames(t) {
+    var rows = Object.keys(t || {}).map(function (n) { return [t[n][0], n, t[n][1]]; }).sort(function (a, b) { return a[0] - b[0]; });
+    BFIRST = rows.map(function (r) { return r[0]; }); BNAME = rows.map(function (r) { return r[1]; }); BPROPS = rows.map(function (r) { return r[2]; });
+  }
+  function stateName(id) {
+    var lo = 0, hi = BFIRST.length - 1;
+    if (hi < 0) return '#' + id;
+    while (lo < hi) { var mid = (lo + hi + 1) >> 1; if (BFIRST[mid] <= id) lo = mid; else hi = mid - 1; }
+    var off = id - BFIRST[lo], pl = BPROPS[lo], parts = [];
+    for (var i = pl.length - 1; i >= 0; i--) { var n = pl[i][1].length; parts.unshift(pl[i][0] + '=' + pl[i][1][off % n]); off = Math.floor(off / n); }
+    return BNAME[lo] + (parts.length ? '[' + parts.join(',') + ']' : '');
+  }
+
+  // ------------------------------------------------------------------------------------------- schematic preview
+  var schem = null, picked = null, layer = 0, layerMode = 'upto';
+  function inflate(b) { return new Response(new Blob([b]).stream().pipeThrough(new DecompressionStream('deflate'))).arrayBuffer(); }
+  function loadSchem() {
+    fetch('/api/instances/' + encodeURIComponent(INST) + '/schematics/box?file=' + encodeURIComponent(SCHEM) + '&ver=' + encodeURIComponent(VER),
+      { credentials: 'same-origin', cache: 'no-store' }).then(function (r) {
+      if (!r.ok) return r.json().then(function (j) { throw new Error(j.error || ('HTTP ' + r.status)); });
+      return r.arrayBuffer();
+    }).then(inflate).then(function (buf) {
+      var dv = new DataView(buf), np = dv.getUint16(18);
+      schem = { buf: buf, sx: dv.getUint16(12), sy: dv.getUint16(14), sz: dv.getUint16(16), cells: 20 + np * 4, n: 0 };
+      for (var i = 0, o = schem.cells; i < schem.sx * schem.sy * schem.sz; i++, o += 2) if (dv.getUint16(o)) schem.n++;
+      origin = [0, 0, 0];
+      pose = { x: schem.sx / 2, y: schem.sy / 2 - 1.02 + 0.6, z: schem.sz / 2, yaw: 0, pitch: 0 }; prev = null;
+      cam = 'orbit'; showEnts = false; orbit.dist = Math.max(8, Math.max(schem.sx, schem.sy, schem.sz) * 1.15); orbit.pitch = 30; orbit.yaw = 35;
+      layer = schem.sy;
+      var sl = $('layer'); if (sl) { sl.max = schem.sy; sl.value = schem.sy; }
+      sendLayer();
+    }).catch(function (e) { $('msg').style.display = 'flex'; $('msg').textContent = 'Can\'t show this schematic: ' + (e.message || e); });
+  }
+  function sendLayer() {
+    if (!schem) return;
+    var b = schem.buf.slice(0), row = schem.sx * schem.sz * 2, u = new Uint8Array(b);
+    if (layer < schem.sy) u.fill(0, schem.cells + layer * row);
+    if (layerMode === 'only' && layer > 1) u.fill(0, schem.cells, schem.cells + (layer - 1) * row);
+    workerBusy = true;
+    worker.postMessage({ t: 'schem', buf: b }, [b]);
+    var lb = $('layerLbl'); if (lb) lb.textContent = layer >= schem.sy ? 'all ' + schem.sy + ' layers' : (layerMode === 'only' ? 'layer ' : 'up to layer ') + layer + ' / ' + schem.sy;
+    hud(curPose());
+  }
+  if (SCHEM) {
+    var bar = $('bar');
+    bar.innerHTML = '<span id="layerLbl" style="align-self:center;background:rgba(0,0,0,.6);padding:4px 8px;border-radius:7px">…</span>' +
+      '<button id="layDown" title="One layer down">▼</button><input id="layer" type="range" min="1" max="1" value="1" style="width:140px">' +
+      '<button id="layUp" title="One layer up">▲</button><button id="layAll">All</button><button id="layOnly" title="Show only the chosen layer">Only</button>' +
+      '<button id="full" title="Open in its own tab">⛶</button>';
+    $('full').onclick = function () { window.open('/control/view3d.html?inst=' + encodeURIComponent(INST) + '&schem=' + encodeURIComponent(SCHEM) + '&ver=' + encodeURIComponent(VER), '_blank', 'noopener'); };
+    var setL = function (y) { if (!schem) return; layer = Math.max(1, Math.min(schem.sy, y)); $('layer').value = layer; sendLayer(); };
+    $('layer').oninput = function () { setL(+this.value); };
+    $('layDown').onclick = function () { setL(layer - 1); };
+    $('layUp').onclick = function () { setL(layer + 1); };
+    $('layAll').onclick = function () { layerMode = 'upto'; $('layOnly').classList.remove('on'); setL(schem ? schem.sy : 1); };
+    $('layOnly').onclick = function () { layerMode = layerMode === 'only' ? 'upto' : 'only'; this.classList.toggle('on', layerMode === 'only'); if (schem && layer >= schem.sy && layerMode === 'only') layer = 1; setL(layer); };
+    $('cross').style.display = 'none';
+    addEventListener('message', function (ev) {
+      if (ev.origin !== location.origin || !ev.data || ev.data.t !== 'layer') return;
+      if (ev.data.mode) { layerMode = ev.data.mode; $('layOnly').classList.toggle('on', layerMode === 'only'); }
+      setL(ev.data.y >= 1 ? ev.data.y : (schem ? schem.sy : 1));
+    });
+  }
+
+  // ------------------------------------------------------------------------------------------- build ghost (live)
+  var ghostKey = '', ghostOn = localStorage.getItem('abm3dGhost') !== '0', ghostInfo = null;
+  function ghostCheck() {
+    if (SCHEM) return;
+    fetch('/api/instances/' + encodeURIComponent(INST) + '/control/config', { credentials: 'same-origin', cache: 'no-store' })
+      .then(function (r) { return r.ok ? r.json() : null; }).then(function (j) {
+        var lit = j && j.client && j.client.extra && j.client.extra.litematica;
+        var key = lit && lit.schematicFile && lit.originSet ? lit.schematicFile + '@' + lit.originX + ',' + lit.originY + ',' + lit.originZ : '';
+        ghostInfo = key ? { file: lit.schematicFile, o: [lit.originX, lit.originY, lit.originZ] } : null;
+        var gb = $('ghostBtn');
+        if (!gb && key) {
+          gb = document.createElement('button'); gb.id = 'ghostBtn'; gb.title = 'Show the schematic being built: blue = still to place, red = wrong block';
+          gb.textContent = 'Ghost'; gb.onclick = function () { ghostOn = !ghostOn; localStorage.setItem('abm3dGhost', ghostOn ? '1' : '0'); ghostKey = '#'; ghostCheck(); };
+          $('bar').insertBefore(gb, $('full'));
+        }
+        if (gb) { gb.style.display = key ? '' : 'none'; gb.classList.toggle('on', ghostOn && !!key); }
+        var want = ghostOn ? key : '';
+        if (want === ghostKey) return;
+        ghostKey = want;
+        if (!want) { worker.postMessage({ t: 'ghost' }); return; }
+        return fetch('/api/instances/' + encodeURIComponent(INST) + '/schematics/box?file=' + encodeURIComponent(ghostInfo.file) + '&ver=' + encodeURIComponent(VER),
+          { credentials: 'same-origin', cache: 'no-store' }).then(function (r) { if (!r.ok) throw new Error('ghost HTTP ' + r.status); return r.arrayBuffer(); })
+          .then(inflate).then(function (buf) { worker.postMessage({ t: 'ghost', buf: buf, ox: ghostInfo.o[0], oy: ghostInfo.o[1], oz: ghostInfo.o[2] }, [buf]); });
+      }).catch(function () { ghostKey = ''; });
+  }
+  if (!SCHEM) setInterval(ghostCheck, 10000);
+
   // ------------------------------------------------------------------------------------------- signs + map art
   // Each sign's text and each framed map is a small texture of its own, drawn as a quad on the sign board / frame.
   // Signs come from /viewer/signs (polled with a fingerprint, so an unchanged world costs a 204); maps from
@@ -420,6 +614,7 @@
     return t;
   }
   function pollSigns() {
+    if (SCHEM) return;
     if (!ready || signBusy || Date.now() < signBackoff || !origin) return;
     signBusy = true;
     fetch('/api/instances/' + encodeURIComponent(INST) + '/viewer/signs?r=' + radius + '&h=' + signHash, { credentials: 'same-origin', cache: 'no-store' })
@@ -561,12 +756,13 @@
   // the account's skin from Mojang (via ABM) and the armor + hands from the proxy's inventory feed
   var selfSkin = null, invEquip = null;
   function loadSelfSkin() {
+    if (SCHEM) return;
     fetch('/api/instances/' + encodeURIComponent(INST) + '/viewer/skin', { credentials: 'same-origin' })
       .then(function (r) { return r.ok ? r.json() : null; }).then(function (j) { if (j && j.skin) selfSkin = j; }).catch(function () {});
   }
   loadSelfSkin(); setInterval(loadSelfSkin, 30 * 60 * 1000);
   function pollInventory() {
-    if (lastState && lastState.equip) return;          // the stream already carries it
+    if (SCHEM || (lastState && lastState.equip)) return;          // the stream already carries it
     fetch('/api/instances/' + encodeURIComponent(INST) + '/viewer/inventory', { credentials: 'same-origin', cache: 'no-store' })
       .then(function (r) { return r.ok ? r.json() : null; }).then(function (j) {
         if (!j || j.offline) return;
@@ -586,6 +782,7 @@
              yaw: prev.yaw + dy * t, pitch: prev.pitch + (pose.pitch - prev.pitch) * t };
   }
   (function openStream() {
+    if (SCHEM) return;
     var es = new EventSource('/api/instances/' + encodeURIComponent(INST) + '/viewer/stream');
     es.onmessage = function (ev) { try { applyState(JSON.parse(ev.data)); } catch (_) {} };
     es.onerror = function () { es.close(); setTimeout(openStream, 3000); };
@@ -603,16 +800,32 @@
   document.querySelectorAll('#bar button[data-r]').forEach(function (b) {
     b.onclick = function () { radius = +b.dataset.r; hash = ''; document.querySelectorAll('#bar button[data-r]').forEach(function (o) { o.classList.toggle('on', o === b); }); };
   });
-  $('ents').onclick = function () { showEnts = !showEnts; this.classList.toggle('on', showEnts); };
-  cv.addEventListener('mousedown', function (e) { drag = { x: e.clientX, y: e.clientY }; cv.classList.add('drag'); });
-  addEventListener('mouseup', function () { drag = null; cv.classList.remove('drag'); });
+  if ($('ents')) $('ents').onclick = function () { showEnts = !showEnts; this.classList.toggle('on', showEnts); };
+  var down = null, pan = [0, 0, 0], lastCam = null;
+  cv.addEventListener('contextmenu', function (e) { if (SCHEM) e.preventDefault(); });
+  cv.addEventListener('mousedown', function (e) { drag = { x: e.clientX, y: e.clientY, pan: SCHEM && (e.button === 2 || e.shiftKey) }; down = { x: e.clientX, y: e.clientY }; cv.classList.add('drag'); });
+  addEventListener('mouseup', function (e) {
+    if (SCHEM && down && Math.abs(e.clientX - down.x) + Math.abs(e.clientY - down.y) < 4 && e.target === cv && lastCam) {
+      var r = cv.getBoundingClientRect(), nx = ((e.clientX - r.left) / r.width) * 2 - 1, ny = 1 - ((e.clientY - r.top) / r.height) * 2;
+      var f = lastCam.f, rt = lastCam.r, up = lastCam.u, t = Math.tan(35 * Math.PI / 180), asp = r.width / r.height;
+      var dx = f[0] + rt[0] * nx * t * asp + up[0] * ny * t, dy = f[1] + rt[1] * nx * t * asp + up[1] * ny * t, dz = f[2] + rt[2] * nx * t * asp + up[2] * ny * t;
+      var dl = Math.hypot(dx, dy, dz);
+      worker.postMessage({ t: 'pick', p: [lastCam.e[0] + origin[0], lastCam.e[1] + origin[1], lastCam.e[2] + origin[2]], v: [dx / dl, dy / dl, dz / dl], d: 4000 });
+    }
+    drag = null; down = null; cv.classList.remove('drag');
+  });
   addEventListener('mousemove', function (e) {
     if (!drag) return;
+    if (drag.pan && lastCam) {
+      var k = orbit.dist / 600, rt2 = lastCam.r, up2 = lastCam.u, mx = -(e.clientX - drag.x) * k, my = (e.clientY - drag.y) * k;
+      pan[0] += rt2[0] * mx + up2[0] * my; pan[1] += rt2[1] * mx + up2[1] * my; pan[2] += rt2[2] * mx + up2[2] * my;
+      drag.x = e.clientX; drag.y = e.clientY; return;
+    }
     if (cam !== 'orbit') { cam = 'orbit'; document.querySelectorAll('#bar button[data-cam]').forEach(function (o) { o.classList.toggle('on', o.dataset.cam === 'orbit'); }); }
     orbit.yaw += (e.clientX - drag.x) * 0.3; orbit.pitch = Math.max(-89, Math.min(89, orbit.pitch + (e.clientY - drag.y) * 0.3));
     drag = { x: e.clientX, y: e.clientY };
   });
-  cv.addEventListener('wheel', function (e) { e.preventDefault(); orbit.dist = Math.max(2, Math.min(120, orbit.dist * (e.deltaY > 0 ? 1.12 : 0.89))); }, { passive: false });
+  cv.addEventListener('wheel', function (e) { e.preventDefault(); orbit.dist = Math.max(2, Math.min(SCHEM ? 4000 : 120, orbit.dist * (e.deltaY > 0 ? 1.12 : 0.89))); }, { passive: false });
 
   function mul(a, b) { var o = new Float32Array(16); for (var c = 0; c < 4; c++) for (var r = 0; r < 4; r++) { var s = 0; for (var k = 0; k < 4; k++) s += a[k * 4 + r] * b[c * 4 + k]; o[c * 4 + r] = s; } return o; }
   function persp(fy, asp, n, f) { var t = 1 / Math.tan(fy / 2), nf = 1 / (n - f); return new Float32Array([t / asp, 0, 0, 0, 0, t, 0, 0, 0, 0, (f + n) * nf, -1, 0, 0, 2 * f * n * nf, 0]); }
@@ -1182,6 +1395,7 @@
   // ------------------------------------------------------------------------------------------- render loop
   var fps = 0, frames = 0, fpsAt = performance.now(), camRay = null, rayAt = 0, camDist = null;
   function sky() {
+    if (SCHEM) return [0.09, 0.11, 0.13];
     if (dim.indexOf('NETHER') >= 0 || dim.indexOf('nether') >= 0) return [0.2, 0.03, 0.03];
     if (dim.indexOf('END') >= 0 || dim.indexOf('end') >= 0) return [0.06, 0.04, 0.09];
     return [0.47, 0.65, 1.0];
@@ -1216,25 +1430,30 @@
       if (cam === '3rd') { piv = [ex, ey, ez]; var dl = Math.hypot(lx, ly - 0.15, lz) || 1; dir = [-lx / dl, -(ly - 0.15) / dl, -lz / dl]; want = 4; }
       else {
         var oy = orbit.yaw * Math.PI / 180, op = orbit.pitch * Math.PI / 180;
-        piv = [ex, ey - 0.6, ez]; dir = [Math.sin(oy) * Math.cos(op), Math.sin(op), Math.cos(oy) * Math.cos(op)]; want = orbit.dist;
+        piv = [ex + pan[0], ey - 0.6 + pan[1], ez + pan[2]]; dir = [Math.sin(oy) * Math.cos(op), Math.sin(op), Math.cos(oy) * Math.cos(op)]; want = orbit.dist;
       }
       var rk = cam + Math.round(dir[0] * 50) + ',' + Math.round(dir[1] * 50) + ',' + Math.round(dir[2] * 50) + ',' + Math.round(want);
       var now2 = performance.now();
-      if (now2 - rayAt > 100) {
+      if (!SCHEM && now2 - rayAt > 100) {
         rayAt = now2;
         worker.postMessage({ t: 'ray', p: [piv[0] + origin[0], piv[1] + origin[1], piv[2] + origin[2]], v: dir, d: want, k: rk });
       }
-      var lim = camRay && camRay.d < want ? Math.max(0.4, camRay.d - 0.3) : want;
+      var lim = !SCHEM && camRay && camRay.d < want ? Math.max(0.4, camRay.d - 0.3) : want;
       camDist = camDist == null ? lim : (lim < camDist ? lim : camDist + (lim - camDist) * 0.15);
       eye = [piv[0] + dir[0] * camDist, piv[1] + dir[1] * camDist, piv[2] + dir[2] * camDist];
       ctr = piv;
     }
     var view = look([0, 0, 0], [ctr[0] - eye[0], ctr[1] - eye[1], ctr[2] - eye[2]]);   // camera at 0; geometry offset by -eye
-    var mvp = mul(persp(70 * Math.PI / 180, w / h || 1, 0.05, 1000), view);
+    var mvp = mul(persp(70 * Math.PI / 180, w / h || 1, SCHEM ? 0.2 : 0.05, SCHEM ? 6000 : 1000), view);
+    var fx = ctr[0] - eye[0], fy = ctr[1] - eye[1], fz = ctr[2] - eye[2], fl = Math.hypot(fx, fy, fz) || 1;
+    fx /= fl; fy /= fl; fz /= fl;
+    var rx = -fz, rz = fx, rl = Math.hypot(rx, rz) || 1; rx /= rl; rz /= rl;
+    lastCam = { e: eye, f: [fx, fy, fz], r: [rx, 0, rz], u: [-rz * fy, rz * fx - rx * fz, rx * fy] };
     gl.useProgram(prog);
     gl.uniformMatrix4fv(L.M, false, mvp);
     gl.uniform3f(L.F, sk[0], sk[1], sk[2]);
-    gl.uniform2f(L.R, radius * 0.75, radius * 1.15);
+    gl.uniform2f(L.R, SCHEM ? 1e6 : radius * 0.75, SCHEM ? 1e6 + 1 : radius * 1.15);
+    gl.uniform1f(L.G, 1.0);
     gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, tex); gl.uniform1i(L.S, 0);
     var tris = 0, keys = Object.keys(sections), s, i;
     // opaque + cutout
@@ -1287,14 +1506,33 @@
       gl.uniform3f(L.O, s.x - origin[0] - eye[0], s.y - origin[1] - eye[1], s.z - origin[2] - eye[2]);
       bindVerts(s.tb); gl.drawArrays(gl.TRIANGLES, 0, s.tn); tris += s.tn / 3;
     }
+    gl.uniform1f(L.G, 0.5);
+    for (i = 0; i < keys.length; i++) {          // build ghost: blocks still to place (blue) or wrong (red)
+      s = sections[keys[i]];
+      if (!s.gb) continue;
+      gl.uniform3f(L.O, s.x - origin[0] - eye[0], s.y - origin[1] - eye[1], s.z - origin[2] - eye[2]);
+      bindVerts(s.gb); gl.drawArrays(gl.TRIANGLES, 0, s.gn); tris += s.gn / 3;
+    }
+    gl.uniform1f(L.G, 1.0);
     gl.depthMask(true);
     stats.sections = keys.length; stats.tris = tris;
   }
   function hud(p) {
+    if (SCHEM) {
+      var hl = ['<b>' + SCHEM + '</b>' + (EMBED ? '' : ' &nbsp;' + fps + ' fps')];
+      if (schem) hl.push(schem.sx + ' × ' + schem.sy + ' × ' + schem.sz + ' · ' + schem.n.toLocaleString() + ' blocks · textures ' + VER);
+      if (picked) hl.push('<b>' + picked[0] + ' ' + picked[1] + ' ' + picked[2] + '</b> layer ' + (picked[1] + 1) + '<br>' + stateName(picked[3]).replace(/\[/, '<br>['));
+      else hl.push(EMBED ? 'click a block to see what it is' : 'drag to turn · right-drag or shift-drag to move · wheel to zoom · click a block to see what it is');
+      $('hud').innerHTML = hl.join('<br>');
+      return;
+    }
+    var gm = 0, gw = 0;
+    Object.keys(sections).forEach(function (k) { gm += sections[k].gm || 0; gw += sections[k].gw || 0; });
+    var gline = ghostOn && ghostInfo ? 'ghost ' + ghostInfo.file + ': ' + gm + ' to place' + (gw ? ', <span style="color:#f88">' + gw + ' wrong</span>' : '') + ' (in view)' : '';
     if (EMBED) {          // compact: position + what's around, details only on the full page
       var cnt = {}; ents.forEach(function (e) { cnt[e.type] = (cnt[e.type] || 0) + 1; });
       var tp = Object.keys(cnt).sort(function (a, b) { return cnt[b] - cnt[a]; }).slice(0, 3);
-      $('hud').innerHTML = (p ? p.x.toFixed(0) + ' ' + p.y.toFixed(0) + ' ' + p.z.toFixed(0) : 'waiting for position…') +
+      $('hud').innerHTML = (p ? p.x.toFixed(0) + ' ' + p.y.toFixed(0) + ' ' + p.z.toFixed(0) : 'waiting for position…') + (gline ? '<br>' + gline : '') +
         (tp.length ? '<br>' + tp.map(function (k) { return k.toLowerCase().replace(/_/g, ' ') + ' ×' + cnt[k]; }).join(', ') : '') +
         (feedErr ? '<br><span style="color:#f88">' + feedErr + '</span>' : '');
       return;
@@ -1306,6 +1544,7 @@
     var age = stats.lastBox ? ((Date.now() - stats.lastBox) / 1000).toFixed(1) + 's' : '—';
     lines.push('world feed ' + age + ' ago · ' + stats.boxes + ' updates · ' + Math.round(stats.bytes / 1024) + ' KB');
     if (feedErr) lines.push('<span style="color:#f88">' + feedErr + '</span>');
+    if (gline) lines.push(gline);
     var counts = {};
     ents.forEach(function (e) { counts[e.type] = (counts[e.type] || 0) + 1; });
     var top = Object.keys(counts).sort(function (a, b) { return counts[b] - counts[a]; }).slice(0, 5);

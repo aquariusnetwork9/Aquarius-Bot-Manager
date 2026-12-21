@@ -2,6 +2,25 @@
 
 Downloads are on the [Releases page](https://github.com/aquariusnetwork9/Aquarius-Bot-Manager/releases). Your version shows in the dashboard header.
 
+## v4.1.1-dev (test build)
+
+Not a release. For testing only.
+
+**Schematic Builder** (new 🏗 Builder tab in the live viewer)
+- **Upload schematics from your device** straight into the bot's schematics folder: drag and drop or pick files. Takes .litematic, .nbt, .schem and Sponge .schematic; .schem files are converted to .nbt so the bot can build them.
+- **Textured 3D preview** of any schematic with Minecraft textures up to 26.3: turn, zoom and move around it, step through it layer by layer or show one layer at a time, and click a block to see exactly what it is.
+- **Materials list**: everything the build needs, what the bot carries, what's missing and how many stacks or shulkers that is. Copy the missing items as a shopping list.
+- **Build controls**: load a file, set the origin (the bot's position or typed coordinates), start, pause, stop, skip missing blocks, scaffold block, reach, storage area, empties chest, shulkers per trip and restock options, with a progress bar and time left.
+- **Ghost in the live 3D view**: the loaded schematic shows where it will be built, blue for blocks still to place and red where a different block is in the way.
+- Warns when a schematic uses blocks that don't exist in 1.21.4.
+- The owner can build the 26.3 textures from the Builder tab with one click; nothing to install.
+
+**Live viewer**
+- Stairs, walls and other rotated blocks now line their textures up the way the game does.
+
+**Dashboard**
+- Tighter header spacing; the Client theme header no longer shows a scrollbar.
+
 ## v4.1.0 (latest)
 
 **AutoCrafter** ([guide](AutoCrafter))

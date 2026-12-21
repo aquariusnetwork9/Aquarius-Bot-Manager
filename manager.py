@@ -70,6 +70,8 @@ if IS_WINDOWS:
     import platform_win
 
 import bot_api   # token-authenticated /api/bot/* surface for the Discord ticket bot
+import schematic_io   # .litematic/.nbt/.schem reading, conversion, materials and 3D-view packing (Builder tab)
+import mcassets_fetch   # builds a 3D texture bundle for any Minecraft version from Mojang's jars, in the background
 import route_rank   # measured route ping/reliability per proxy -> the best free proxy is handed out first
 
 # ---------------------------------------------------------------------------
@@ -6148,6 +6150,7 @@ _RAW2MOD.setdefault("trader", "trader")            # VillagerTrader switches wit
 _RAW2MOD.update({"liveviewer": "livemap", "pearlmanager": "pearl"})   # live-name aliases (control-live.js)
 _TOGGLE_RE = re.compile(r"^([A-Za-z0-9_]+)\s+(on|off)$", re.I)
 _CRAFTER_CMDS = {"autocraft", "autocrafter", "craft", "banner", "banners", "firework", "fireworks"}
+_BUILDER_CMDS = {"litematica", "lite", "schematic"}
 
 
 def module_catalog():
@@ -9634,6 +9637,8 @@ class Handler(BaseHTTPRequestHandler):
             if sub == "command":
                 return "operate"
             return None
+        if rest == "schematics" or rest.startswith("schematics/"):
+            return "view" if method == "GET" else "operate"
         if rest.startswith("map/"):              # explored-chunk tiles + record toggle + waypoints
             sub = rest[len("map/"):]
             if sub.startswith("explored/"):
@@ -10018,7 +10023,7 @@ class Handler(BaseHTTPRequestHandler):
     CONTROL_ASSETS = {"abm-control-data.js", "abm-item-catalog.js", "control-live.js",
                       "index.html", "v2.html", "v3.html",
                       "control-v4-spatial-map.html",
-                      "leaflet.js", "leaflet.css", "view3d.html", "view3d.js", "abm-crafter.js"}
+                      "leaflet.js", "leaflet.css", "view3d.html", "view3d.js", "abm-crafter.js", "abm-builder.js"}
     MCASSET_FILES = {"models.json", "textures.json"}
 
     def _serve_mcasset(self, path):
@@ -10357,6 +10362,8 @@ class Handler(BaseHTTPRequestHandler):
             head = (body.get("command") or "").strip().split(" ", 1)[0].lower()
             if head in _CRAFTER_CMDS:
                 return bool(can_use("autocrafter"))
+            if head in _BUILDER_CMDS:
+                return bool(can_use("schematic"))
             m = _TOGGLE_RE.match((body.get("command") or "").strip())
             if not m:
                 return False
@@ -10369,6 +10376,177 @@ class Handler(BaseHTTPRequestHandler):
                 return bool(mid and can_config(mid))
             return False                          # non-module roots (auth/discord/db/server) = owner-only
         return True
+
+    # ---- Builder tab: the bot's schematics folder (list, upload, delete, info, 3D-view box) ----
+    _SCHEM_RE = re.compile(r"^/api/instances/([^/]+)/schematics(?:/(info|box|upload|delete))?$")
+    SCHEM_MAX_UPLOAD = 64 * 1024 * 1024
+
+    def _schem_dir(self, inst):
+        rel = "run/schematics"
+        try:
+            text, _ = read_instance_config(inst)
+            lit = ((json.loads(text or "{}").get("client") or {}).get("extra") or {}).get("litematica") or {}
+            rel = str(lit.get("schematicsDir") or rel)
+        except (OSError, ValueError, AttributeError):
+            pass
+        d = rel if os.path.isabs(rel) else os.path.join(inst["dir"], rel)
+        return os.path.normpath(d)
+
+    @staticmethod
+    def _schem_name_ok(fn):
+        return bool(fn) and fn == os.path.basename(fn) and not fn.startswith(".") and \
+            re.match(r"^[\w .()+\-]{1,120}$", fn) is not None and fn.lower().endswith(schematic_io.EXTS)
+
+    def _schem_file(self, inst, q):
+        fn = (q.get("file", [""])[0] or "").strip()
+        if not self._schem_name_ok(fn):
+            return None, None
+        d = self._schem_dir(inst)
+        fp = os.path.join(d, fn)
+        if os.path.dirname(os.path.realpath(fp)) != os.path.realpath(d) or not os.path.isfile(fp):
+            return fn, None
+        return fn, fp
+
+    def _schem_versions(self):
+        base = os.path.join(os.path.dirname(os.path.abspath(__file__)), "mcassets")
+        out = []
+        try:
+            for v in os.listdir(base):
+                if os.path.isfile(os.path.join(base, v, "blocks.json")) and os.path.isfile(os.path.join(base, v, "models.json")):
+                    out.append(v)
+        except OSError:
+            pass
+        return sorted(out, key=lambda v: [int(x) if x.isdigit() else 0 for x in v.split(".")]), base
+
+    def _schem_info(self, g):
+        vers, base = self._schem_versions()
+        info = g.summary()
+        info["materials"] = schematic_io.materials(g)
+        info["unknown"] = {}
+        for v in vers:
+            try:
+                info["unknown"][v] = schematic_io.unknown_blocks(g, schematic_io.block_table(base, v), v)
+            except (OSError, ValueError):
+                pass
+        return info
+
+    def _schematics_get(self, name, sub, q):
+        inst = self._cfg()["by_name"].get(name)
+        if not inst:
+            return self._json({"error": "unknown bot"}, 404)
+        d = self._schem_dir(inst)
+        if not sub:
+            files = []
+            try:
+                for fn in os.listdir(d):
+                    fp = os.path.join(d, fn)
+                    if os.path.isfile(fp) and fn.lower().endswith(schematic_io.EXTS):
+                        st = os.stat(fp)
+                        files.append({"name": fn, "size": st.st_size, "mtime": int(st.st_mtime),
+                                      "buildable": fn.lower().endswith(schematic_io.BUILDABLE)})
+            except OSError:
+                pass
+            files.sort(key=lambda f: -f["mtime"])
+            vers, _ = self._schem_versions()
+            return self._json({"dir": d, "files": files, "versions": vers, "max_upload": self.SCHEM_MAX_UPLOAD})
+        fn, fp = self._schem_file(inst, q)
+        if not fp:
+            return self._json({"error": "no such schematic"}, 404)
+        try:
+            g = schematic_io.load(fp)
+        except Exception as e:
+            return self._json({"error": "can't read %s: %s" % (fn, e)}, 422)
+        if sub == "info":
+            return self._json(dict(self._schem_info(g), file=fn))
+        vers, base = self._schem_versions()
+        ver = (q.get("ver", [""])[0] or "").strip() or (vers[-1] if vers else "")
+        if ver not in vers:
+            return self._json({"error": "3D textures for %s aren't built on this box" % ver}, 404)
+        try:
+            ymax = int(q["ymax"][0]) if q.get("ymax") else None
+            body = schematic_io.pack_box(g, schematic_io.block_table(base, ver), ver, ymax)
+        except ValueError as e:
+            return self._json({"error": str(e)}, 422)
+        self.send_response(200)
+        self.send_header("Content-Type", "application/octet-stream")
+        self.send_header("X-Encoding", "deflate")
+        self.send_header("X-Size", "%d,%d,%d" % g.size)
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        if self.command != "HEAD":
+            self.wfile.write(body)
+
+    def _schematics_post(self, name, sub, q):
+        cfg = self._cfg()
+        inst = cfg["by_name"].get(name)
+        if not inst:
+            return self._json({"error": "unknown bot"}, 404)
+        princ = self._principal(cfg)
+        if princ and princ.get("type") == "user":
+            can_use = self._perms_for(princ, name).get("can_use") or (lambda _i: False)
+            if not can_use("schematic"):
+                return self._json({"error": "you don't have the Schematic Builder permission on this bot"}, 403)
+        d = self._schem_dir(inst)
+        if sub == "delete":
+            try:
+                body = json.loads(self._read_body() or b"{}")
+            except ValueError:
+                return self._json({"error": "bad request"}, 400)
+            fn, fp = self._schem_file(inst, {"file": [str(body.get("file") or "")]})
+            if not fp:
+                return self._json({"error": "no such schematic"}, 404)
+            os.remove(fp)
+            return self._json({"ok": True, "deleted": fn})
+        if sub != "upload":
+            return self._json({"error": "not found"}, 404)
+        fn = os.path.basename((q.get("name", [""])[0] or "").strip().replace("\\", "/"))
+        fn = re.sub(r"[^\w .()+\-]", "_", fn)[:120]
+        if not self._schem_name_ok(fn):
+            return self._json({"error": "pick a .litematic, .nbt, .schem or .schematic file"}, 400)
+        n = int(self.headers.get("Content-Length", 0) or 0)
+        if n <= 0:
+            return self._json({"error": "empty file"}, 400)
+        if n > self.SCHEM_MAX_UPLOAD:
+            return self._json({"error": "file is bigger than %d MB" % (self.SCHEM_MAX_UPLOAD // 1048576)}, 413)
+        data = self.rfile.read(n)
+        try:
+            g = schematic_io.parse_bytes(data, fn)
+        except schematic_io.TooBig as e:
+            g = None
+            note = str(e)
+        except Exception as e:
+            return self._json({"error": "that isn't a schematic this can read: %s" % e}, 422)
+        else:
+            note = ""
+        os.makedirs(d, exist_ok=True)
+        overwrite = (q.get("overwrite", ["0"])[0] == "1")
+
+        def free(name_):
+            if overwrite or not os.path.exists(os.path.join(d, name_)):
+                return name_
+            stem, ext = os.path.splitext(name_)
+            k = 2
+            while os.path.exists(os.path.join(d, "%s (%d)%s" % (stem, k, ext))):
+                k += 1
+            return "%s (%d)%s" % (stem, k, ext)
+        fn = free(fn)
+        tmp = os.path.join(d, ".upload-%d.tmp" % threading.get_ident())
+        with open(tmp, "wb") as f:
+            f.write(data)
+        os.replace(tmp, os.path.join(d, fn))
+        out = {"ok": True, "file": fn, "note": note}
+        if g is not None and not fn.lower().endswith(schematic_io.BUILDABLE):
+            conv = free(os.path.splitext(fn)[0] + ".nbt")
+            try:
+                with open(os.path.join(d, conv), "wb") as f:
+                    f.write(schematic_io.to_structure_nbt(g))
+                out["converted"] = conv
+            except (OSError, ValueError) as e:
+                out["note"] = "saved, but couldn't convert it to .nbt for the builder: %s" % e
+        if g is not None:
+            out["info"] = self._schem_info(g)
+        return self._json(out)
 
     def _control_relay(self, path, q):
         """Relay a bot's loopback /control/* endpoints. GET state|commands; POST command (forwards the JSON body).
@@ -10610,6 +10788,14 @@ class Handler(BaseHTTPRequestHandler):
 
         if path.startswith("/api/instances/") and "/control/" in path:
             return self._control_relay(path, q)
+
+        msc = self._SCHEM_RE.match(path)
+        if msc:
+            return self._schematics_get(urllib.parse.unquote(msc.group(1)), msc.group(2) or "", q)
+
+        if path == "/api/mcassets/status":
+            vers, _ = self._schem_versions()
+            return self._json({"built": vers, "jobs": mcassets_fetch.status(), "owner": self._is_owner(princ)})
 
         if path == "/api/scan":
             return self._json({"sessions": scan(self._cfg())})
@@ -11036,6 +11222,20 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json({"error": "unknown action"}, 400)
             return self._json({"ok": ok, "message": msg, "java": bool(shutil.which("java")),
                                "boot": platform_win.boot_task_state(), "admin": platform_win.is_admin()})
+
+        msc = self._SCHEM_RE.match(path)
+        if msc:
+            return self._schematics_post(urllib.parse.unquote(msc.group(1)), msc.group(2) or "", pq)
+
+        if path == "/api/mcassets/build":
+            if not self._is_owner(princ):
+                return self._json({"error": "only the owner or an admin can build textures"}, 403)
+            try:
+                ver = str(json.loads(self._read_body() or b"{}").get("version") or "")
+                started = mcassets_fetch.start(ver)
+            except (ValueError, TypeError) as e:
+                return self._json({"error": str(e)}, 400)
+            return self._json({"ok": True, "started": started, "job": mcassets_fetch.status(ver)})
 
         # live control plane: POST a command to a bot, or write a config field (forwarded to its loopback /control/*)
         if path.startswith("/api/instances/") and (path.endswith("/control/command") or path.endswith("/control/config")):
@@ -14427,6 +14627,7 @@ body.tf-client #abmNodeBar{display:none}
       <div class="tab" id="vwTabPov" onclick="vwSetTab('pov')">◳ POV</div>
       <div class="tab" id="vwTabCtl" onclick="vwSetTab('control')">🎛 Control</div>
       <div class="tab" id="vwTabCraft" onclick="vwSetTab('craft')">🛠 Crafter</div>
+      <div class="tab" id="vwTabBuild" onclick="vwSetTab('build')">🏗 Builder</div>
     </div>
     <style>
       .vw-ctl{max-height:70vh;overflow-y:auto;padding:.1rem .3rem .4rem}
@@ -14591,6 +14792,7 @@ body.tf-client #abmNodeBar{display:none}
       </div>
     </div>
     <div id="vwCraftWrap" class="vw-ctl" style="display:none"></div>
+<div id="vwBuildWrap" class="vw-ctl" style="display:none"></div>
     <div id="vwHud" style="display:flex;flex-wrap:wrap;gap:.45rem 1rem;justify-content:center;margin-top:.7rem;font-family:var(--mono);font-size:.72rem;color:var(--dim)"></div>
     <div style="text-align:center;margin-top:.4rem;color:var(--dim);font-size:.64rem;font-family:var(--mono)">drag to pan · scroll to zoom · ⌖ to follow</div>
   </div>
@@ -16528,7 +16730,7 @@ function closeViewer(e){
   $('vwScrim').classList.remove('open');
   clearInterval(vwStateT); vwStateT=null;
   clearTimeout(vwStreamRetry); vwStreamRetry=null;
-  vwCloseStream(); vwControlStop(); vwPov3dStop(); if(typeof acrShow==='function') acrShow(null);
+  vwCloseStream(); vwControlStop(); vwPov3dStop(); if(typeof acrShow==='function') acrShow(null); if(typeof bldShow==='function') bldShow(null);
   if(vwRAF){ cancelAnimationFrame(vwRAF); vwRAF=null; }
   VW=null;
 }
@@ -16714,12 +16916,15 @@ function vwSetTab(t){
   $('vwTabPov').classList.toggle('active', t==='pov');
   $('vwTabCtl').classList.toggle('active', t==='control');
   $('vwTabCraft').classList.toggle('active', t==='craft');
+  $('vwTabBuild').classList.toggle('active', t==='build');
   $('vwWrap').style.display = t==='map'?'block':'none';
   $('vwPovWrap').style.display = t==='pov'?'block':'none';
   $('vwControlWrap').style.display = t==='control'?'block':'none';
   $('vwCraftWrap').style.display = t==='craft'?'block':'none';
+  $('vwBuildWrap').style.display = t==='build'?'block':'none';
   if(typeof acrShow==='function') acrShow(t==='craft'?VW:null);
-  const md=$('vwModal'); if(md) md.style.width = ((t==='control'||t==='craft')?'min(1040px,96vw)':'min(760px,96vw)');
+  if(typeof bldShow==='function') bldShow(t==='build'?VW:null);
+  const md=$('vwModal'); if(md) md.style.width = ((t==='control'||t==='craft'||t==='build')?'min(1100px,96vw)':'min(760px,96vw)');
   if(t!=='pov') vwPov3dStop();
   if(t==='pov'){ vwPovOpen(); vwControlStop(); }
   else if(t==='control'){ vwControlStart(); }
@@ -20231,6 +20436,7 @@ document.addEventListener('visibilitychange',()=>{ if(!document.hidden) refresh(
 window.addEventListener('focus',()=>refresh());
 </script>
 <script src="/control/abm-crafter.js"></script>
+<script src="/control/abm-builder.js"></script>
 </body>
 </html>
 """
