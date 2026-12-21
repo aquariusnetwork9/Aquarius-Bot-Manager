@@ -6105,6 +6105,8 @@ CONTROL_MODULES = [
     ("highway", "Highway Builder", "HighwayBuilder", "control"),
     ("schematic", "Schematic Builder", "Litematica", "control"),
     ("autocrafter", "AutoCrafter", "AutoCrafter", "control"),
+    ("renamer", "Renamer", "Renamer", "control"),
+    ("bundlemaker", "BundleMaker", "BundleMaker", "control"),
     ("boat", "Boat Autopilot", "Boat", "control"),
     ("regear", "Auto Regear", "Regear", "control"),
     ("orderfiller", "Order Filler", "OrderFiller", "control"),
@@ -6151,6 +6153,8 @@ _RAW2MOD.update({"liveviewer": "livemap", "pearlmanager": "pearl"})   # live-nam
 _TOGGLE_RE = re.compile(r"^([A-Za-z0-9_]+)\s+(on|off)$", re.I)
 _CRAFTER_CMDS = {"autocraft", "autocrafter", "craft", "banner", "banners", "firework", "fireworks"}
 _BUILDER_CMDS = {"litematica", "lite", "schematic"}
+_RENAMER_CMDS = {"rename", "renamer", "namer"}
+_BUNDLE_CMDS = {"bundlemaker", "bundles"}
 
 
 def module_catalog():
@@ -10023,7 +10027,7 @@ class Handler(BaseHTTPRequestHandler):
     CONTROL_ASSETS = {"abm-control-data.js", "abm-item-catalog.js", "control-live.js",
                       "index.html", "v2.html", "v3.html",
                       "control-v4-spatial-map.html",
-                      "leaflet.js", "leaflet.css", "view3d.html", "view3d.js", "abm-crafter.js", "abm-builder.js"}
+                      "leaflet.js", "leaflet.css", "view3d.html", "view3d.js", "abm-crafter.js", "abm-builder.js", "abm-stations.js"}
     MCASSET_FILES = {"models.json", "textures.json"}
 
     def _serve_mcasset(self, path):
@@ -10364,6 +10368,10 @@ class Handler(BaseHTTPRequestHandler):
                 return bool(can_use("autocrafter"))
             if head in _BUILDER_CMDS:
                 return bool(can_use("schematic"))
+            if head in _RENAMER_CMDS:
+                return bool(can_use("renamer"))
+            if head in _BUNDLE_CMDS:
+                return bool(can_use("bundlemaker"))
             m = _TOGGLE_RE.match((body.get("command") or "").strip())
             if not m:
                 return False
@@ -14628,6 +14636,7 @@ body.tf-client #abmNodeBar{display:none}
       <div class="tab" id="vwTabCtl" onclick="vwSetTab('control')">🎛 Control</div>
       <div class="tab" id="vwTabCraft" onclick="vwSetTab('craft')">🛠 Crafter</div>
       <div class="tab" id="vwTabBuild" onclick="vwSetTab('build')">🏗 Builder</div>
+      <div class="tab" id="vwTabStn" onclick="vwSetTab('stn')">🏷 Rename / Bundles</div>
     </div>
     <style>
       .vw-ctl{max-height:70vh;overflow-y:auto;padding:.1rem .3rem .4rem}
@@ -14793,6 +14802,7 @@ body.tf-client #abmNodeBar{display:none}
     </div>
     <div id="vwCraftWrap" class="vw-ctl" style="display:none"></div>
 <div id="vwBuildWrap" class="vw-ctl" style="display:none"></div>
+<div id="vwStnWrap" class="vw-ctl" style="display:none"></div>
     <div id="vwHud" style="display:flex;flex-wrap:wrap;gap:.45rem 1rem;justify-content:center;margin-top:.7rem;font-family:var(--mono);font-size:.72rem;color:var(--dim)"></div>
     <div style="text-align:center;margin-top:.4rem;color:var(--dim);font-size:.64rem;font-family:var(--mono)">drag to pan · scroll to zoom · ⌖ to follow</div>
   </div>
@@ -16730,7 +16740,7 @@ function closeViewer(e){
   $('vwScrim').classList.remove('open');
   clearInterval(vwStateT); vwStateT=null;
   clearTimeout(vwStreamRetry); vwStreamRetry=null;
-  vwCloseStream(); vwControlStop(); vwPov3dStop(); if(typeof acrShow==='function') acrShow(null); if(typeof bldShow==='function') bldShow(null);
+  vwCloseStream(); vwControlStop(); vwPov3dStop(); if(typeof acrShow==='function') acrShow(null); if(typeof bldShow==='function') bldShow(null); if(typeof stnShow==='function') stnShow(null);
   if(vwRAF){ cancelAnimationFrame(vwRAF); vwRAF=null; }
   VW=null;
 }
@@ -16917,14 +16927,17 @@ function vwSetTab(t){
   $('vwTabCtl').classList.toggle('active', t==='control');
   $('vwTabCraft').classList.toggle('active', t==='craft');
   $('vwTabBuild').classList.toggle('active', t==='build');
+  $('vwTabStn').classList.toggle('active', t==='stn');
   $('vwWrap').style.display = t==='map'?'block':'none';
   $('vwPovWrap').style.display = t==='pov'?'block':'none';
   $('vwControlWrap').style.display = t==='control'?'block':'none';
   $('vwCraftWrap').style.display = t==='craft'?'block':'none';
   $('vwBuildWrap').style.display = t==='build'?'block':'none';
+  $('vwStnWrap').style.display = t==='stn'?'block':'none';
+  if(typeof stnShow==='function') stnShow(t==='stn'?VW:null);
   if(typeof acrShow==='function') acrShow(t==='craft'?VW:null);
   if(typeof bldShow==='function') bldShow(t==='build'?VW:null);
-  const md=$('vwModal'); if(md) md.style.width = ((t==='control'||t==='craft'||t==='build')?'min(1100px,96vw)':'min(760px,96vw)');
+  const md=$('vwModal'); if(md) md.style.width = ((t==='control'||t==='craft'||t==='build'||t==='stn')?'min(1100px,96vw)':'min(760px,96vw)');
   if(t!=='pov') vwPov3dStop();
   if(t==='pov'){ vwPovOpen(); vwControlStop(); }
   else if(t==='control'){ vwControlStart(); }
@@ -20495,6 +20508,8 @@ window.addEventListener('focus',()=>refresh());
 </script>
 <script src="/control/abm-crafter.js"></script>
 <script src="/control/abm-builder.js"></script>
+<script src="/control/abm-item-catalog.js"></script>
+<script src="/control/abm-stations.js"></script>
 </body>
 </html>
 """
