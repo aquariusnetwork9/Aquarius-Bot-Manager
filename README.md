@@ -27,7 +27,6 @@ AquariusProxy is a ZenithProxy fork, so they share the same launch model and con
 
 ## Contents
 
-- [Coming next: Schematic Builder](#coming-next-schematic-builder)
 - [What's new in 4.1](#whats-new-in-41)
 - [What's new in 4.0](#whats-new-in-40)
 - [What it does](#what-it-does)
@@ -39,9 +38,13 @@ AquariusProxy is a ZenithProxy fork, so they share the same launch model and con
 
 ---
 
-## Coming next: Schematic Builder
+## What's new in 4.1
 
-In the test build on the `dev` branch now, and in the next release. [Builder guide →](https://github.com/aquariusnetwork9/Aquarius-Bot-Manager/wiki/Builder)
+The current release is **v4.1.1**. Full notes are on the **[Changelog](https://github.com/aquariusnetwork9/Aquarius-Bot-Manager/wiki/Changelog)**.
+
+### Schematic Builder (4.1.1)
+
+[Builder guide →](https://github.com/aquariusnetwork9/Aquarius-Bot-Manager/wiki/Builder)
 
 A new **🏗 Builder** tab in the live viewer runs AquariusProxy's schematic builder:
 
@@ -58,13 +61,7 @@ A new **🏗 Builder** tab in the live viewer runs AquariusProxy's schematic bui
   <img src="https://raw.githubusercontent.com/wiki/aquariusnetwork9/Aquarius-Bot-Manager/builder-ghost.png" alt="Ghost of the build in the live 3D view" width="49%"/>
 </p>
 
----
-
-## What's new in 4.1
-
-The current release is **v4.1.0**. Full notes are on the **[Changelog](https://github.com/aquariusnetwork9/Aquarius-Bot-Manager/wiki/Changelog)**.
-
-### AutoCrafter
+### AutoCrafter (4.1.0)
 
 A new **🛠 Crafter** tab in the live viewer runs AquariusProxy's AutoCrafter. Tell a bot what to keep in stock and it crafts until it has that many, pulling ingredients from nearby chests and storing the results in an output chest or shulker boxes. It covers anything with a crafting recipe, plus banners, shields, firework rockets, potions, armor trims, dyed leather, decorated pots, map and book copies, tipped arrows and one-shot repairs. It needs an AquariusProxy version with the AutoCrafter module; the tab tells you if a bot doesn't have it yet. [AutoCrafter guide →](https://github.com/aquariusnetwork9/Aquarius-Bot-Manager/wiki/AutoCrafter)
 

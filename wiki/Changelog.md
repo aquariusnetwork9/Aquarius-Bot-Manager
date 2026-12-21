@@ -2,11 +2,9 @@
 
 Downloads are on the [Releases page](https://github.com/aquariusnetwork9/Aquarius-Bot-Manager/releases). Your version shows in the dashboard header.
 
-## v4.1.1-dev (test build)
+## v4.1.1 (latest)
 
-Not a release. For testing only.
-
-**Schematic Builder** (new 🏗 Builder tab in the live viewer)
+**Schematic Builder** ([guide](Builder)) — new 🏗 Builder tab in the live viewer
 - **Upload schematics from your device** straight into the bot's schematics folder: drag and drop or pick files. Takes .litematic, .nbt, .schem and Sponge .schematic; .schem files are converted to .nbt so the bot can build them.
 - **Textured 3D preview** of any schematic with Minecraft textures up to 26.3: turn, zoom and move around it, step through it layer by layer or show one layer at a time, and click a block to see exactly what it is.
 - **Materials list**: everything the build needs, what the bot carries, what's missing and how many stacks or shulkers that is. Copy the missing items as a shopping list.
@@ -22,7 +20,7 @@ Not a release. For testing only.
 **Dashboard**
 - Tighter header spacing; the Client theme header no longer shows a scrollbar.
 
-## v4.1.0 (latest)
+## v4.1.0
 
 **AutoCrafter** ([guide](AutoCrafter))
 - New **Crafter** tab in the live viewer for bots with the AquariusProxy AutoCrafter: turn it on or off, pick what to craft and how many, choose the output chest, source chests, free slots and crafting stations, and keep a minimum of any ingredient.

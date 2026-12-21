@@ -2,7 +2,7 @@
 
 The **Builder** tab runs a bot's schematic builder from your browser. Upload a schematic from your computer or phone, look at it in 3D, check what materials it needs, then tell the bot where to build it and watch it go up.
 
-> New in v4.1.1. It's in the test build on the `dev` branch now and comes to everyone with the next release.
+> New in v4.1.1.
 
 ![Builder tab](https://raw.githubusercontent.com/wiki/aquariusnetwork9/Aquarius-Bot-Manager/builder.png)
 
