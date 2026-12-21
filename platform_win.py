@@ -68,8 +68,9 @@ LOG_BUFFER_LINES = 2000
 LOG_TAIL_READ_BYTES = 256 * 1024  # cap how much of the on-disk log file a read scans
 CONTROL_TIMEOUT_SEC = 5
 HELPER_EXIT_WAIT_SEC = 3
-HELPER_SCAN_TTL_SEC = 5
+HELPER_SCAN_TTL_SEC = 15
 _HELPER_SCAN = {"t": 0.0, "by_name": {}}
+_HELPER_SCAN_LOCK = threading.Lock()   # one process-list scan at a time; parallel status checks share its result
 
 kernel32 = ctypes.windll.kernel32
 
@@ -244,13 +245,29 @@ def _is_helper_pid(pid, name):
 def _scan_helpers(fresh=False):
     """{bot name: helper pid} for every helper of THIS config, read from the process list.
     Cached briefly: the status path calls this for every bot without a pid file on every poll."""
-    now = time.time()
-    if not fresh and now - _HELPER_SCAN["t"] < HELPER_SCAN_TTL_SEC:
+    asked = time.time()
+    if not fresh and asked - _HELPER_SCAN["t"] < HELPER_SCAN_TTL_SEC:
         return _HELPER_SCAN["by_name"]
+    with _HELPER_SCAN_LOCK:
+        if _HELPER_SCAN["t"] >= asked:              # another thread scanned while we waited: use its result
+            return _HELPER_SCAN["by_name"]
+        return _scan_helpers_now()
+
+
+def _scan_helpers_now():
+    now = time.time()
     found = {}
     want = os.path.normcase(os.path.abspath(_CONFIG_PATH or ""))
-    for p in psutil.process_iter(["pid", "cmdline"]):
-        cmd = p.info.get("cmdline") or []
+    for p in psutil.process_iter(["pid", "name"]):
+        # helpers are always a python interpreter (or the frozen ABM exe): reading a command line is the slow
+        # part on Windows, so only do it for those, not for every process on the box
+        pname = (p.info.get("name") or "").lower()
+        if not (pname.startswith("python") or pname.startswith("abm") or pname.startswith("aquarius")):
+            continue
+        try:
+            cmd = p.cmdline() or []
+        except (psutil.Error, OSError):
+            continue
         if "_helper" not in cmd:
             continue
         i = cmd.index("_helper")

@@ -402,6 +402,148 @@
   var feedErr = '';
   setInterval(pollBlocks, 1000);
 
+  // ------------------------------------------------------------------------------------------- signs + map art
+  // Each sign's text and each framed map is a small texture of its own, drawn as a quad on the sign board / frame.
+  // Signs come from /viewer/signs (polled with a fingerprint, so an unchanged world costs a 204); maps from
+  // /viewer/mapimg?id= once per map id. Both need AquariusProxy 5.14.2+; older bots answer 404 and we back off.
+  var signs = [], signHash = '', signBusy = false, signBackoff = 0, signDecals = [];
+  var MAPS = {};          // map id -> {tex, state: 'loading'|'ok'|'fail', at}
+  function glTexFrom(src) {
+    var t = gl.createTexture();
+    gl.bindTexture(gl.TEXTURE_2D, t);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, src);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    gl.bindTexture(gl.TEXTURE_2D, tex);
+    return t;
+  }
+  function pollSigns() {
+    if (!ready || signBusy || Date.now() < signBackoff || !origin) return;
+    signBusy = true;
+    fetch('/api/instances/' + encodeURIComponent(INST) + '/viewer/signs?r=' + radius + '&h=' + signHash, { credentials: 'same-origin', cache: 'no-store' })
+      .then(function (r) {
+        if (r.status === 204) return null;
+        if (!r.ok) throw new Error('signs ' + r.status);
+        return r.json();
+      }).then(function (d) {
+        if (!d) return;
+        if (!d.signs) throw new Error('no signs feed');
+        signHash = d.h || ''; signs = d.signs; buildSignDecals();
+      }).catch(function () { signBackoff = Date.now() + 60000; })        // older proxy / offline: try again in a minute
+      .then(function () { signBusy = false; });
+  }
+  setInterval(pollSigns, 3000);
+  // vanilla sign text colours (DyeColor text colour); plain text is drawn at 40 % brightness, glowing at full + outline
+  var DYE = { white: 0xffffff, orange: 0xff681f, magenta: 0xff00ff, light_blue: 0x9ac0cd, yellow: 0xffff00, lime: 0xbfff00, pink: 0xff69b4,
+    gray: 0x808080, light_gray: 0xd3d3d3, cyan: 0x00ffff, purple: 0xa020f0, blue: 0x0000ff, brown: 0x8b4513, green: 0x00ff00, red: 0xff0000, black: 0x000000 };
+  function rgbHex(c, k) { var r = ((c >> 16) & 255) * k, g = ((c >> 8) & 255) * k, b = (c & 255) * k; return 'rgb(' + (r | 0) + ',' + (g | 0) + ',' + (b | 0) + ')'; }
+  function signCanvas(lines, color, glow) {
+    var c = document.createElement('canvas'); c.width = 256; c.height = 128;
+    var x = c.getContext('2d'), col = DYE[color] != null ? DYE[color] : 0;
+    x.textAlign = 'center'; x.textBaseline = 'middle';
+    var fs = 26; x.font = 'bold ' + fs + 'px monospace';
+    var widest = 0; lines.forEach(function (l) { widest = Math.max(widest, x.measureText(l).width); });
+    if (widest > 244) { fs = Math.max(12, Math.floor(fs * 244 / widest)); x.font = 'bold ' + fs + 'px monospace'; }
+    for (var i = 0; i < 4; i++) {
+      var t = lines[i] || '', y = 16 + i * 32;
+      if (!t) continue;
+      if (glow) {
+        x.lineWidth = 5; x.strokeStyle = col === 0 ? 'rgb(240,235,204)' : rgbHex(col, 0.4);
+        x.strokeText(t, 128, y); x.fillStyle = col === 0 ? 'rgb(240,235,204)' : rgbHex(col, 1);
+      } else x.fillStyle = rgbHex(col, col === 0 ? 1 : 0.4);
+      x.fillText(t, 128, y);
+    }
+    return c;
+  }
+  // sign board geometry, matching buildBE's 'sign' transform (2/3-scale model, wall signs pushed against the block)
+  function signFace(sg, back) {
+    var d = BEDEF[sg.s];
+    if (!d || d[0] !== 'sign') return null;
+    var wall = d[3] === 1, deg = wall ? -F4YROT[d[2]] : -d[2] * 22.5;
+    if (back) deg += 180;
+    var zf = 0.0417 + 0.002, yOff = wall ? -0.3125 : 0, zOff = wall ? -0.4375 : 0;
+    if (back) zOff = -zOff;
+    var pts = [[-0.45, 0.555], [-0.45, 0.111], [0.45, 0.111], [0.45, 0.555]];   // board face, inset a little
+    return pts.map(function (q) {
+      var r = rotY(q[0], zf + zOff, deg);
+      return [sg.x + 0.5 + r[0] - origin[0], sg.y + 0.5 + q[1] + yOff - origin[1], sg.z + 0.5 + r[1] - origin[2]];
+    });
+  }
+  function quadVerts(c, uv) {        // 4 corners (TL, BL, BR, TR) + their uv -> two triangles, pos/uv/colour
+    var o = [], ord = [0, 1, 2, 0, 2, 3];
+    for (var i = 0; i < 6; i++) { var k = ord[i]; o.push(c[k][0], c[k][1], c[k][2], uv[k][0], uv[k][1], 1, 1, 1); }
+    return new Float32Array(o);
+  }
+  var UVQ = [[0, 0], [0, 1], [1, 1], [1, 0]];
+  function buildSignDecals() {
+    signDecals.forEach(function (dc) { gl.deleteTexture(dc.tex); gl.deleteBuffer(dc.buf); });
+    signDecals = [];
+    signs.forEach(function (sg) {
+      [[sg.f, sg.fc, sg.fg, false], [sg.b, sg.bc, sg.bg, true]].forEach(function (side) {
+        if (!side[0] || !side[0].some(function (l) { return l; })) return;
+        var c = signFace(sg, side[3]);
+        if (!c) return;
+        var buf = gl.createBuffer();
+        gl.bindBuffer(gl.ARRAY_BUFFER, buf); gl.bufferData(gl.ARRAY_BUFFER, quadVerts(c, UVQ), gl.STATIC_DRAW);
+        signDecals.push({ tex: glTexFrom(signCanvas(side[0], side[1], side[2])), buf: buf });
+      });
+    });
+  }
+  function mapTex(id) {
+    var m = MAPS[id];
+    if (m && (m.state !== 'fail' || Date.now() - m.at < 30000)) return m.state === 'ok' ? m.tex : null;
+    m = MAPS[id] = { tex: m && m.tex, state: 'loading', at: Date.now() };
+    var img = new Image();
+    img.onload = function () { if (m.tex) gl.deleteTexture(m.tex); m.tex = glTexFrom(img); m.state = 'ok'; m.at = Date.now(); };
+    img.onerror = function () { m.state = 'fail'; m.at = Date.now(); };
+    img.src = '/api/instances/' + encodeURIComponent(INST) + '/viewer/mapimg?id=' + id;
+    return null;
+  }
+  setInterval(function () {             // maps can change (an explorer map filling in): refresh each one every 2 min
+    var now = Date.now();
+    Object.keys(MAPS).forEach(function (id) { if (MAPS[id].state === 'ok' && now - MAPS[id].at > 120000) { MAPS[id].state = 'fail'; MAPS[id].at = 0; } });
+  }, 30000);
+  // a framed map fills the whole block face, just in front of the frame; rot (0..7) turns it in 90° steps
+  function frameMapVerts(en, ep) {
+    var fy = (ep.yaw || 0) * Math.PI / 180, fp = (ep.pitch || 0) * Math.PI / 180;
+    var nrm = [-Math.sin(fy) * Math.cos(fp), -Math.sin(fp), Math.cos(fy) * Math.cos(fp)], rt, upv;
+    if (Math.abs(nrm[1]) > 0.9) { rt = [Math.cos(fy), 0, Math.sin(fy)]; upv = [-Math.sin(fy) * nrm[1], 0, Math.cos(fy) * nrm[1]]; }
+    else { rt = [nrm[2], 0, -nrm[0]]; var rl = Math.hypot(rt[0], rt[2]) || 1; rt = [rt[0] / rl, 0, rt[2] / rl]; upv = [nrm[1] * rt[2] - nrm[2] * rt[1], nrm[2] * rt[0] - nrm[0] * rt[2], nrm[0] * rt[1] - nrm[1] * rt[0]]; }
+    var cx = ep.x - origin[0], cy = ep.y - origin[1], cz = ep.z - origin[2], dz = -0.025;
+    var at = function (a, b) { return [cx + rt[0] * a + upv[0] * b + nrm[0] * dz, cy + rt[1] * a + upv[1] * b + nrm[1] * dz, cz + rt[2] * a + upv[2] * b + nrm[2] * dz]; };
+    var c = [at(-0.5, 0.5), at(-0.5, -0.5), at(0.5, -0.5), at(0.5, 0.5)];
+    var k = ((en.rot || 0) % 4 + 4) % 4, uv = [];
+    for (var i = 0; i < 4; i++) uv.push(UVQ[(i + k) % 4]);
+    return quadVerts(c, uv);
+  }
+  var decalBuf = null;
+  function drawDecals(eye) {
+    var any = signDecals.length;
+    if (!any && !showEnts) return;
+    gl.uniform3f(L.O, -eye[0], -eye[1], -eye[2]);
+    gl.uniform1f(L.A, 0.5);
+    for (var i = 0; i < signDecals.length; i++) {
+      gl.bindTexture(gl.TEXTURE_2D, signDecals[i].tex); bindVerts(signDecals[i].buf); gl.drawArrays(gl.TRIANGLES, 0, 6);
+    }
+    if (showEnts) {
+      var nowT = performance.now();
+      for (i = 0; i < ents.length; i++) {
+        var en = ents[i];
+        if (en.map == null || (en.type !== 'ITEM_FRAME' && en.type !== 'GLOW_ITEM_FRAME')) continue;
+        var t = mapTex(en.map);
+        if (!t) continue;
+        var tk = track[en.id], ep = tk ? entPose(tk, nowT) : en;
+        if (!decalBuf) decalBuf = gl.createBuffer();
+        gl.bindTexture(gl.TEXTURE_2D, t);
+        bindVerts(decalBuf); gl.bufferData(gl.ARRAY_BUFFER, frameMapVerts(en, ep), gl.DYNAMIC_DRAW);
+        gl.drawArrays(gl.TRIANGLES, 0, 6);
+      }
+    }
+    gl.bindTexture(gl.TEXTURE_2D, tex);
+  }
+
   // ------------------------------------------------------------------------------------------- pose stream
   var pose = null, prev = null, poseAt = 0, ents = [], dim = '';
   function applyState(d) {
@@ -922,7 +1064,8 @@
           out.push(pp[0], pp[1], pp[2], uv2[0], uv2[1], 0.9, 0.9, 0.9);
         }
       }
-      if (en.item) emitItem(out, en.item, function (ux, uy, uz) { return place(ux, uy, uz, 0.5, 0.0); });
+      if (en.item && !(en.map != null && MAPS[en.map] && MAPS[en.map].state === 'ok'))
+        emitItem(out, en.item, function (ux, uy, uz) { return place(ux, uy, uz, 0.5, 0.0); });
       return true;
     }
     return false;
@@ -1135,6 +1278,7 @@
         gl.drawArrays(gl.TRIANGLES, 0, ev.length / 8);
       }
     }
+    drawDecals(eye);          // sign text + framed map art
     // translucent (water, glass, ice...)
     gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA); gl.depthMask(false); gl.uniform1f(L.A, 0.0);
     for (i = 0; i < keys.length; i++) {

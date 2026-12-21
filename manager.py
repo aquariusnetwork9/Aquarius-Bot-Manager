@@ -52,7 +52,7 @@ import zipfile
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlparse, parse_qs
 
-__version__ = "4.0.15"
+__version__ = "4.1.0-dev"
 
 SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
 DEFAULT_CONFIG = (os.environ.get("ABM_CONFIG") or os.environ.get("ZP_CONFIG")
@@ -424,13 +424,28 @@ def instance_stats_win(inst):
         import psutil
         p = psutil.Process(pid)
         procs = [p] + p.children(recursive=True)
-        rss_bytes = sum(c.memory_info().rss for c in procs if c.is_running())
-        cpu_pct = round(sum(c.cpu_percent(interval=None) for c in procs if c.is_running()), 1)
+        rss_bytes, cpu_s = 0, 0.0
+        for c in procs:
+            try:
+                with c.oneshot():
+                    rss_bytes += c.memory_info().rss
+                    t = c.cpu_times()
+                    cpu_s += t.user + t.system
+            except psutil.Error:
+                pass
         nproc = len(procs)
     except (psutil.Error, OSError):
         return None
+    # CPU% from the tree's CPU time between two polls (like the Linux path). psutil's cpu_percent(interval=None)
+    # needs the SAME Process object across calls; a fresh one each poll always answered 0.0.
     now = time.time()
-    _CPU_SAMPLES[key] = now
+    prev = _CPU_SAMPLES.get(key)
+    _CPU_SAMPLES[key] = (cpu_s, now)
+    cpu_pct = None
+    if isinstance(prev, tuple):
+        dc, dt = cpu_s - prev[0], now - prev[1]
+        if dt > 0.2 and dc >= 0:
+            cpu_pct = round(100.0 * dc / dt, 1)
     return {"pid": pid, "cpu_pct": cpu_pct, "rss": rss_bytes, "procs": nproc}
 
 
@@ -572,14 +587,93 @@ def set_viewer(inst, cfg, on=True, control=True):
     return port
 
 
-_MOJANG_SKIN_CACHE = {}                 # lowercased name -> (expires, {"skin": hash, "slim": bool, "uuid": id} or None)
+_MOJANG_SKIN_CACHE = {}                 # lowercased name -> (expires, {"skin","slim","uuid"} | {"default":True} | None)
 _MOJANG_SKIN_LOCK = threading.Lock()
+_MOJANG_SKIN_DISK = None                # lowercased name -> {"skin","slim","uuid","t"}: survives manager restarts
+_MOJANG_HDR = {"User-Agent": "aquarius-bot-manager"}
 
 
-def mojang_skin(name):
-    """Skin texture hash + arm model for a Minecraft account name, from Mojang's public profile API (name -> UUID
-    -> textures property). Used by the 3D viewer for the bot itself when its proxy doesn't report a skin.
-    Cached 6 h (30 min after a failure). None when unknown."""
+def _skin_disk_path():
+    return os.path.join(os.path.dirname(os.path.abspath(__file__)), "mcassets", "skins", "profiles.json")
+
+
+def _skin_disk():
+    global _MOJANG_SKIN_DISK
+    if _MOJANG_SKIN_DISK is None:
+        try:
+            with open(_skin_disk_path(), encoding="utf-8") as f:
+                d = json.load(f)
+            _MOJANG_SKIN_DISK = d if isinstance(d, dict) else {}
+        except (OSError, ValueError):
+            _MOJANG_SKIN_DISK = {}
+    return _MOJANG_SKIN_DISK
+
+
+def _skin_disk_put(key, val):
+    d = _skin_disk()
+    d[key] = dict(val, t=int(time.time()))
+    try:
+        path = _skin_disk_path()
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        tmp = path + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(d, f)
+        os.replace(tmp, path)
+    except OSError:
+        pass
+
+
+_MC_UUID_CACHE = {}
+
+
+def mc_uuid(inst):
+    """The bot account's UUID from its mc_auth_cache.json (minecraftProfile.id), so a skin lookup needs no
+    name->UUID call to Mojang. Only that one field is read. None when absent. Cached by file mtime."""
+    path = os.path.join(inst.get("dir") or "", "mc_auth_cache.json")
+    try:
+        mtime = os.path.getmtime(path)
+    except OSError:
+        return None
+    hit = _MC_UUID_CACHE.get(path)
+    if hit and hit[0] == mtime:
+        return hit[1]
+    uid = None
+    try:
+        with open(path, encoding="utf-8") as f:
+            prof = (json.load(f) or {}).get("minecraftProfile") or {}
+        v = str(prof.get("id") or "").replace("-", "").lower()
+        if re.match(r"^[0-9a-f]{32}$", v) and str(prof.get("name") or "").lower() == (mc_username(inst) or "").lower():
+            uid = v
+    except (OSError, ValueError, AttributeError):
+        uid = None
+    _MC_UUID_CACHE[path] = (mtime, uid)
+    return uid
+
+
+class _MojangBusy(Exception):
+    """Rate limited / network trouble: worth retrying soon (unlike 'no such account')."""
+
+
+def _mojang_get(url, limit):
+    try:
+        with urllib.request.urlopen(urllib.request.Request(url, headers=_MOJANG_HDR), timeout=8) as r:
+            if r.status == 204:
+                return None
+            return json.loads(r.read(limit) or b"null")
+    except urllib.error.HTTPError as e:
+        if e.code in (404, 204):
+            return None
+        raise _MojangBusy(f"HTTP {e.code}")
+    except (urllib.error.URLError, OSError, ValueError) as e:
+        raise _MojangBusy(str(e))
+
+
+def mojang_skin(name, uuid=None):
+    """Skin texture hash + arm model for a Minecraft account, from Mojang's public APIs (name -> UUID -> textures
+    property). Pass the account's UUID when known (mc_uuid) to skip the name lookup. Used by the bot cards and the
+    3D viewer. Good answers are kept 6 h in memory and on disk (served stale if Mojang is unreachable or rate
+    limits us); 'no such account / default skin' is kept 30 min; a rate limit or network error only 60 s.
+    Returns {"skin","slim","uuid"}, {"default": True} (account uses a default skin), or None (unknown/try later)."""
     if not name or not re.match(r"^[A-Za-z0-9_]{1,16}$", name):
         return None
     key = name.lower()
@@ -591,16 +685,29 @@ def mojang_skin(name):
         hit = _MOJANG_SKIN_CACHE.get(key)
         if hit and hit[0] > now:
             return hit[1]
-        out = None
+        disk = _skin_disk().get(key)
+        if disk and disk.get("skin") and now - disk.get("t", 0) < 21600:
+            out = {"skin": disk["skin"], "slim": bool(disk.get("slim")), "uuid": disk.get("uuid")}
+            _MOJANG_SKIN_CACHE[key] = (now + 21600, out)
+            return out
+        out, ttl = None, 1800
         try:
-            hdr = {"User-Agent": "aquarius-bot-manager"}
-            with urllib.request.urlopen(urllib.request.Request(
-                    "https://api.mojang.com/users/profiles/minecraft/" + name, headers=hdr), timeout=8) as r:
-                uid = json.loads(r.read(4096)).get("id")
-            if uid and re.match(r"^[0-9a-f]{32}$", uid):
-                with urllib.request.urlopen(urllib.request.Request(
-                        "https://sessionserver.mojang.com/session/minecraft/profile/" + uid, headers=hdr), timeout=8) as r:
-                    prof = json.loads(r.read(65536))
+            uid = uuid if uuid and re.match(r"^[0-9a-f]{32}$", uuid) else None
+            if not uid:
+                prof = None
+                for url in ("https://api.mojang.com/users/profiles/minecraft/" + name,
+                            "https://api.minecraftservices.com/minecraft/profile/lookup/name/" + name):
+                    try:
+                        prof = _mojang_get(url, 4096)
+                        break
+                    except _MojangBusy:
+                        if url.startswith("https://api.minecraftservices"):
+                            raise
+                uid = str((prof or {}).get("id") or "").lower()
+                uid = uid if re.match(r"^[0-9a-f]{32}$", uid) else None
+            if uid:
+                prof = _mojang_get("https://sessionserver.mojang.com/session/minecraft/profile/" + uid, 65536) or {}
+                out = {"default": True}
                 for prop in prof.get("properties") or []:
                     if prop.get("name") != "textures":
                         continue
@@ -609,9 +716,15 @@ def mojang_skin(name):
                     h = str(sk.get("url") or "").rstrip("/").rsplit("/", 1)[-1]
                     if re.match(r"^[0-9a-f]{32,80}$", h):
                         out = {"skin": h, "slim": (sk.get("metadata") or {}).get("model") == "slim", "uuid": uid}
+                        ttl = 21600
+                        _skin_disk_put(key, out)
+        except _MojangBusy:
+            ttl = 60
+            out = ({"skin": disk["skin"], "slim": bool(disk.get("slim")), "uuid": disk.get("uuid")}
+                   if disk and disk.get("skin") else None)        # stale beats nothing
         except Exception:
-            out = None
-        _MOJANG_SKIN_CACHE[key] = (now + (21600 if out else 1800), out)
+            ttl, out = 60, None
+        _MOJANG_SKIN_CACHE[key] = (now + ttl, out)
         return out
 
 
@@ -626,25 +739,29 @@ def mc_username(inst):
 
 
 def mc_account(inst):
-    """(account name or None, has priority queue) from the bot's config.json authentication block."""
+    """(account name or None, priority queue: True/False on 2b2t, None elsewhere — prio is a 2b2t thing) from the
+    bot's config.json."""
     path = os.path.join(inst.get("dir") or "", inst.get("config_file") or "config.json")
     try:
         mtime = os.path.getmtime(path)
     except OSError:
         _MC_USER_CACHE.pop(path, None)
-        return None, False
+        return None, None
     cached = _MC_USER_CACHE.get(path)
     if cached and cached[0] == mtime:
         return cached[1]
-    name, prio = None, False
+    name, prio = None, None
     try:
         with open(path, encoding="utf-8") as f:
-            auth = json.load(f).get("authentication")
+            data = json.load(f)
+        auth = data.get("authentication")
         u = str((auth or {}).get("username") or "").strip() if isinstance(auth, dict) else ""
         name = u if u and u.lower() != "unknown" else None
-        prio = isinstance(auth, dict) and auth.get("prio") is True
+        srv = ((data.get("client") or {}).get("server") or {}).get("address") or "2b2t.org"
+        if _is_2b2t(srv):
+            prio = isinstance(auth, dict) and auth.get("prio") is True
     except (OSError, ValueError, AttributeError):
-        name, prio = None, False
+        name, prio = None, None
     _MC_USER_CACHE[path] = (mtime, (name, prio))
     return name, prio
 
@@ -4139,6 +4256,9 @@ def set_field(cfg, name, field, value):
     return [(i["name"], i[field]) for i in targets]
 
 
+BOOT_AUTOSTART_WINDOW_SEC = 20 * 60   # Windows serve: autostart only this soon after the host booted
+
+
 def boot(cfg):
     """Start every instance flagged autostart=true. Idempotent (skips running ones).
     Intended to be run once at host boot via a systemd oneshot unit (Linux)
@@ -4358,6 +4478,48 @@ def adopt_session(cfg, session, name=None, launch_cmd=None, config_file=None,
 
 DEPLOY_SOURCES = {"aquarius": "aquariusnetwork9/AquariusProxy", "zenith": "rfresh2/ZenithProxy"}
 _REPO_RE = re.compile(r"^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$")
+
+
+# ---------------------------------------------------------------------------
+# /api/instances row cache. Building one bot's row asks its helper for status + console tail and walks its
+# process tree (psutil): ~60 ms a bot, ~1.6 s for 25, and every open dashboard tab asks every 3 s. Rows are
+# built in parallel and shared for ROW_TTL seconds across all tabs/users; any POST (start/stop/command/...)
+# drops the cache so the next refresh shows the change at once.
+# ---------------------------------------------------------------------------
+ROW_TTL = 2.0
+_ROW_CACHE = {}                       # instance name -> (built_at, dir, row)
+_ROW_LOCK = threading.Lock()
+_ROW_BUILDER = [None]                 # set by the /api/instances handler (closure over the request's cfg)
+_ROW_POOL = None
+
+
+def instance_rows_invalidate():
+    with _ROW_LOCK:
+        _ROW_CACHE.clear()
+
+
+def instance_row_cached(cfg, inst):
+    now = time.time()
+    with _ROW_LOCK:
+        hit = _ROW_CACHE.get(inst["name"])
+    if hit and now - hit[0] < ROW_TTL and hit[1] == inst.get("dir"):
+        return dict(hit[2])
+    row = _ROW_BUILDER[0](inst)
+    with _ROW_LOCK:
+        _ROW_CACHE[inst["name"]] = (time.time(), inst.get("dir"), row)
+    return dict(row)
+
+
+def instance_rows_parallel(fn, insts):
+    """fn over insts on a small shared thread pool, results in input order."""
+    global _ROW_POOL
+    insts = list(insts)
+    if len(insts) < 3:
+        return [fn(i) for i in insts]
+    if _ROW_POOL is None:
+        import concurrent.futures
+        _ROW_POOL = concurrent.futures.ThreadPoolExecutor(max_workers=8, thread_name_prefix="abm-row")
+    return list(_ROW_POOL.map(fn, insts))
 
 
 class DeployJob:
@@ -5496,6 +5658,38 @@ def psutil_boot_time():
     return psutil.boot_time()
 
 
+def _sysinfo_pct(info=None):
+    """Host CPU + memory as percentages only, for non-admin users / share links (no totals, paths or counts)."""
+    info = info or _sysinfo()
+    cores = info.get("cpus") or 1
+    if info.get("cpu_pct") is not None:
+        cpu = float(info["cpu_pct"])
+    elif info.get("load"):
+        cpu = 100.0 * float(info["load"][0]) / cores
+    else:
+        cpu = None
+    mt = info.get("mem_total") or 0
+    mem = 100.0 * (info.get("mem_used") or 0) / mt if mt else None
+    return {"pct_only": True,
+            "cpu_pct": None if cpu is None else round(min(100.0, cpu), 1),
+            "mem_pct": None if mem is None else round(mem, 1)}
+
+
+def _scoped_stats(row, info):
+    """A bot row for a non-admin viewer: its CPU / memory as a share of the host, no byte counts or pids."""
+    st = row.get("stats")
+    if not st:
+        return row
+    row = dict(row)
+    cores = info.get("cpus") or 1
+    mt = info.get("mem_total") or 0
+    cpu = st.get("cpu_pct")
+    row["stats"] = {"pct_only": True,
+                    "cpu_pct": None if cpu is None else round(min(100.0, cpu / cores), 1),
+                    "mem_pct": round(100.0 * (st.get("rss") or 0) / mt, 1) if mt else None}
+    return row
+
+
 def _sysinfo():
     """Read-only snapshot of the host. Best-effort; missing pieces -> None."""
     info = {}
@@ -5908,6 +6102,7 @@ CONTROL_MODULES = [
     ("sniffer", "Packet Sniffer", "AquariusSniffer", "control"),
     ("highway", "Highway Builder", "HighwayBuilder", "control"),
     ("schematic", "Schematic Builder", "Litematica", "control"),
+    ("autocrafter", "AutoCrafter", "AutoCrafter", "control"),
     ("boat", "Boat Autopilot", "Boat", "control"),
     ("regear", "Auto Regear", "Regear", "control"),
     ("orderfiller", "Order Filler", "OrderFiller", "control"),
@@ -5952,6 +6147,7 @@ _RAW2MOD = {m[2].lower(): m[0] for m in CONTROL_MODULES}
 _RAW2MOD.setdefault("trader", "trader")            # VillagerTrader switches with `trader on|off`
 _RAW2MOD.update({"liveviewer": "livemap", "pearlmanager": "pearl"})   # live-name aliases (control-live.js)
 _TOGGLE_RE = re.compile(r"^([A-Za-z0-9_]+)\s+(on|off)$", re.I)
+_CRAFTER_CMDS = {"autocraft", "autocrafter", "craft", "banner", "banners", "firework", "fireworks"}
 
 
 def module_catalog():
@@ -9457,7 +9653,7 @@ class Handler(BaseHTTPRequestHandler):
         """Classify a guest request: ('open',) allowed non-instance; ('inst', name, tier) instance-scoped;
         None = deny (owner-only / unknown). Default-deny is the safe posture."""
         if path in ("/", "/index.html", "/logout", "/api/authstatus", "/api/instances",
-                    "/api/notify_prefs", "/api/my_appearance"):
+                    "/api/notify_prefs", "/api/my_appearance", "/api/system/info"):
             return ("open",)
         if path in ("/control", "/control/"):
             name = (q.get("inst", [""])[0] or "").strip()
@@ -9822,7 +10018,7 @@ class Handler(BaseHTTPRequestHandler):
     CONTROL_ASSETS = {"abm-control-data.js", "abm-item-catalog.js", "control-live.js",
                       "index.html", "v2.html", "v3.html",
                       "control-v4-spatial-map.html",
-                      "leaflet.js", "leaflet.css", "view3d.html", "view3d.js"}
+                      "leaflet.js", "leaflet.css", "view3d.html", "view3d.js", "abm-crafter.js"}
     MCASSET_FILES = {"models.json", "textures.json"}
 
     def _serve_mcasset(self, path):
@@ -9949,13 +10145,13 @@ class Handler(BaseHTTPRequestHandler):
         `viewer_port`, else the bot's own config.json `server.viewer.port`, else 2998); ?port= overrides."""
         parts = path.split("/")
         # ['', 'api', 'instances', '<name>', 'viewer', 'state'|'map'|'chunks'|'inventory']
-        if len(parts) < 6 or parts[4] != "viewer" or parts[5] not in ("state", "map", "chunks", "blocks", "inventory", "skin"):
+        if len(parts) < 6 or parts[4] != "viewer" or parts[5] not in ("state", "map", "chunks", "blocks", "inventory", "skin", "signs", "mapimg"):
             return self._json({"error": "not found"}, 404)
         sub = parts[5]
         name = urllib.parse.unquote(parts[3])
         inst = self._cfg()["by_name"].get(name) or {}
         if sub == "skin":                          # the bot account's own skin, from Mojang (no proxy support needed)
-            return self._json(mojang_skin(mc_username(inst)) or {})
+            return self._json(mojang_skin(mc_username(inst), mc_uuid(inst)) or {})
         port = viewer_port_for(inst)
         if q.get("port"):                          # explicit override (ad-hoc / testing)
             try:
@@ -9969,7 +10165,7 @@ class Handler(BaseHTTPRequestHandler):
         if not port:                               # viewer not enabled on this bot — don't fall back to 2998
             return self._json({"offline": True})
         upstream = {"state": "state.json", "map": "map.png", "chunks": "chunks", "blocks": "blocks",
-                    "inventory": "inventory"}[sub]
+                    "inventory": "inventory", "signs": "signs", "mapimg": "mapimg"}[sub]
         url = f"http://127.0.0.1:{port}/viewer/{upstream}"
         if sub == "map":
             try:
@@ -9993,18 +10189,30 @@ class Handler(BaseHTTPRequestHandler):
                 url += f"?r={r}&yb={yb}&ya={ya}&h={h}"
             except (ValueError, TypeError, IndexError):
                 pass
+        elif sub == "signs":                       # sign text near the bot (AquariusProxy 5.14.2+)
+            try:
+                r = max(16, min(96, int(q.get('r', ['48'])[0])))
+                h = re.sub(r"[^0-9a-f]", "", (q.get('h', [''])[0] or "").lower())[:16]
+                url += f"?r={r}&h={h}"
+            except (ValueError, TypeError, IndexError):
+                pass
+        elif sub == "mapimg":                      # one map-art image by map id
+            try:
+                url += f"?id={max(0, min(2_000_000_000, int(q.get('id', ['-1'])[0])))}"
+            except (ValueError, TypeError, IndexError):
+                return self._json({"error": "bad map id"}, 400)
         try:
             resp = urllib.request.urlopen(url, timeout=5)
-            if sub == "blocks" and resp.status == 204:   # world unchanged since the client's hash
+            if sub in ("blocks", "signs") and resp.status == 204:   # unchanged since the client's hash
                 self.send_response(204)
                 self.send_header("X-Hash", resp.headers.get("X-Hash") or "")
                 self.send_header("Cache-Control", "no-store")
                 self.end_headers()
                 return
             body = resp.read()
-            ctype = resp.headers.get("Content-Type") or ("application/json" if sub in ("state", "inventory") else "image/png")
+            ctype = resp.headers.get("Content-Type") or ("application/json" if sub in ("state", "inventory", "signs") else "image/png")
         except Exception as e:
-            if sub in ("state", "inventory"):
+            if sub in ("state", "inventory", "signs"):
                 return self._json({"offline": True, "error": str(e)[:120]})
             self.send_response(502)
             self.send_header("Content-Length", "0")
@@ -10146,6 +10354,9 @@ class Handler(BaseHTTPRequestHandler):
         if sub == "command":
             if perms.get("console"):
                 return True
+            head = (body.get("command") or "").strip().split(" ", 1)[0].lower()
+            if head in _CRAFTER_CMDS:
+                return bool(can_use("autocrafter"))
             m = _TOGGLE_RE.match((body.get("command") or "").strip())
             if not m:
                 return False
@@ -10508,6 +10719,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(PROVISION_JOB.snapshot())
 
         if path == "/api/system/info":
+            if princ and not self._is_owner(princ) and princ.get("type") in ("guest", "user"):
+                return self._json(_sysinfo_pct())          # other users: percentages only
             return self._json(_sysinfo())
 
         # connection info for the reconnect panel (bookmark URL + tunnel command)
@@ -10586,6 +10799,9 @@ class Handler(BaseHTTPRequestHandler):
             cfg = self._cfg()
 
             def _row(i):
+                return instance_row_cached(cfg, i)
+
+            def _row_uncached(i):
                 st = instance_status(i)
                 row = {
                     "name": i["name"],
@@ -10606,6 +10822,7 @@ class Handler(BaseHTTPRequestHandler):
                     except Exception:
                         row["stats"] = None
                 return row
+            _ROW_BUILDER[0] = _row_uncached
 
             insts = cfg["instances"]
             if princ and not self._is_owner(princ) and princ.get("type") in ("guest", "user"):
@@ -10614,7 +10831,7 @@ class Handler(BaseHTTPRequestHandler):
                 sc = princ["scope"]
                 local_names = {t["name"] for t in sc.get("targets", []) if not t.get("node")}
                 local = cfg["instances"] if sc.get("all") else [i for i in insts if i["name"] in local_names]
-                out = [_row(i) for i in local]
+                out = instance_rows_parallel(_row, local)
                 remote = {}
                 for t in sc.get("targets", []):
                     if t.get("node"):
@@ -10631,9 +10848,10 @@ class Handler(BaseHTTPRequestHandler):
                                 out.append(row)
                     except Exception:
                         pass
-                return self._json({"instances": out})
+                info = _sysinfo()
+                return self._json({"instances": [_scoped_stats(r, info) if not r.get("node") else _scoped_stats(r, {}) for r in out]})
 
-            return self._json({"instances": [_row(i) for i in insts]})
+            return self._json({"instances": instance_rows_parallel(_row, insts)})
 
         if path == "/api/shares":
             if not self._guard_owner(princ):
@@ -10686,6 +10904,17 @@ class Handler(BaseHTTPRequestHandler):
         return self._json({"error": "not found"}, 404)
 
     def do_POST(self):
+        # any POST may change what the dashboard shows (start/stop/command/config/...): drop the shared row
+        # cache before and after, so the client's follow-up refresh reads fresh state
+        if self.path.startswith("/api/"):
+            instance_rows_invalidate()
+        try:
+            return self._do_post()
+        finally:
+            if self.path.startswith("/api/"):
+                instance_rows_invalidate()
+
+    def _do_post(self):
         path = urlparse(self.path).path
         cfg = self._cfg()
 
@@ -11931,11 +12160,22 @@ def serve(cfg_path, host, port):
         # Windows has no systemd-oneshot-at-boot idiom (the Linux deployment
         # runs `manager.py boot` as a separate unit before this one starts);
         # inlined here instead, gated by the same bots_autostart_enabled
-        # override boot() already respects.
-        boot_results = boot(cfg)
-        if boot_results:
-            print(f"boot: autostarted {len(boot_results)} instance(s): "
-                  + ", ".join(f"{n} ({r})" for n, r in boot_results.items()))
+        # override boot() already respects. Only when the HOST has just booted: bots run in detached helpers that
+        # outlive a manager restart, so on a plain restart this pass only ever revived bots someone had stopped
+        # on purpose.
+        try:
+            import psutil
+            host_uptime = time.time() - psutil.boot_time()
+        except Exception:
+            host_uptime = 0
+        if host_uptime < BOOT_AUTOSTART_WINDOW_SEC:
+            boot_results = boot(cfg)
+            if boot_results:
+                print(f"boot: autostarted {len(boot_results)} instance(s): "
+                      + ", ".join(f"{n} ({r})" for n, r in boot_results.items()))
+        else:
+            print(f"boot: host up {int(host_uptime // 60)} min, manager restart -- autostart pass skipped "
+                  "(stopped bots stay stopped)")
     httpd = ThreadingHTTPServer((host, port), Handler)
     if auth_configured(cfg):
         auth = "ON (login required)"
@@ -13015,7 +13255,7 @@ select:hover{border-color:var(--acc-dim)}
 select:focus{outline:none;border-color:var(--acc-dim)}
 select option{background:var(--panel-2);color:var(--txt)}
 main{padding:1.6rem;max-width:1200px;margin:0 auto;width:100%;box-sizing:border-box}
-body.guest #hostStrip{display:none}
+body.guest #hostStrip .gauge:nth-child(n+3){display:none}
 .meta{font-family:var(--mono);font-size:.72rem;color:var(--dim);margin-bottom:1rem}
 .meta.inhdr{margin:.15rem 0 0;font-size:.66rem;font-weight:400;letter-spacing:0;white-space:nowrap}
 #metaSlotClient .meta.inhdr{margin:0 0 0 .4rem}
@@ -13067,9 +13307,9 @@ body.guest #hostStrip{display:none}
   -webkit-mask:linear-gradient(#000 0 0) 11px 0/24px 23px no-repeat,linear-gradient(#000 0 0) 0 24px/46px 34px no-repeat,linear-gradient(#000 0 0) 11px 58px/24px 34px no-repeat;
   mask:linear-gradient(#000 0 0) 11px 0/24px 23px no-repeat,linear-gradient(#000 0 0) 0 24px/46px 34px no-repeat,linear-gradient(#000 0 0) 11px 58px/24px 34px no-repeat}
 .card .mcname{font-weight:800;font-size:1.22rem;letter-spacing:-.01em;line-height:1.2;word-break:break-all;display:flex;align-items:center;gap:.4rem}
-.card .mcname.l{font-size:1.08rem}
-.card .mcname.xl{font-size:.96rem}
-.card .mcname.xxl{font-size:.86rem}
+/* the name shrinks to fit the column instead of wrapping mid-word (--n = name length; ~0.62em per glyph + prio icon) */
+.card .top.g .who{container-type:inline-size}
+.card .mcname{white-space:nowrap;font-size:min(1.22rem,calc(100cqw / (0.64 * var(--n,10) + 1.7)))}
 @media(max-width:480px){.card .row{flex-wrap:wrap}}
 .card .botname{font-family:var(--mono);font-size:.72rem;color:var(--dim);margin:.08rem 0 .2rem;word-break:break-all}
 .prio{flex:none;display:inline-flex;width:14px;height:14px;border-radius:50%}
@@ -13124,9 +13364,10 @@ body.guest #hostStrip{display:none}
 .row button.ico{flex:1 1 0;min-width:32px;display:inline-flex;justify-content:center;align-items:center;padding:.5rem .3rem}
 .card .row button.mini{min-width:32px;padding:.5rem .4rem}
 .row button.ico .ic{grid-column:auto;margin:0;justify-self:auto}
-.row button.cbtn{color:#fff;background:#0a84ff;border-color:#0a84ff;font-weight:800;font-family:var(--mono)}
-.row button.cbtn:hover{background:#3b9bff;border-color:#3b9bff}
-.row button.cbtn:disabled{background:#0a84ff55;border-color:#0a84ff33;color:#ffffffaa}
+/* connect / disconnect: outline like the other buttons; green C when disconnected, red D when in queue or in game */
+.row button.cbtn{font-weight:800;font-family:var(--mono)}
+.row button.cbtn.off{color:var(--dim);border-color:var(--line);opacity:.55;cursor:not-allowed}
+.row button.cbtn.off:hover{filter:none;transform:none}
 .row .gap{flex:0 0 .5rem}
 .spin{display:inline-block;width:11px;height:11px;border:2px solid #ffffff33;border-top-color:var(--acc);
   border-radius:50%;animation:sp .7s linear infinite;vertical-align:-1px;margin-right:.3rem}
@@ -13247,6 +13488,11 @@ textarea{width:100%;min-height:55vh;font-family:var(--mono);font-size:.78rem;lin
 .sysgrid .s .b i{display:block;height:100%;background:var(--acc)}
 /* host gauge strip */
 .hoststrip{display:flex;gap:.6rem;flex-wrap:wrap;margin-bottom:1rem}
+/* the host gauges + search/filter row stay pinned under the page header; only the bot list scrolls */
+.dashhead{position:sticky;top:var(--hdrH,0px);z-index:4;margin:-1.6rem -1.6rem 1rem;padding:1.1rem 1.6rem .1rem;
+  background:#0a0e12d9;backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);border-bottom:1px solid var(--line)}
+.dashhead .botbar{margin-bottom:.8rem}
+.dashhead > .meta{margin-bottom:.8rem}
 .gauge{flex:1;min-width:150px;background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:.5rem .7rem}
 .gauge .k{font-family:var(--mono);font-size:.62rem;text-transform:uppercase;letter-spacing:.07em;color:var(--dim);display:flex;justify-content:space-between}
 .gauge .v{font-weight:700;font-size:.88rem;margin:.15rem 0 .35rem}
@@ -13280,7 +13526,7 @@ textarea{width:100%;min-height:55vh;font-family:var(--mono);font-size:.78rem;lin
   border-right:1px solid var(--line);display:flex;flex-direction:column;position:sticky;top:0;height:100vh;width:238px;
   overflow-y:auto}
 .app.right .side{border-right:none;border-left:1px solid var(--line)}
-.sbrand{display:flex;align-items:center;gap:.6rem;padding:1.05rem 1rem .7rem;font-weight:800;letter-spacing:-.02em;font-size:1.02rem}
+.sbrand{display:flex;align-items:center;gap:.6rem;padding:.7rem 1rem .45rem;font-weight:800;letter-spacing:-.02em;font-size:1.02rem}
 .sbrand .dot{width:11px;height:11px;border-radius:50%;background:var(--acc);box-shadow:0 0 14px var(--acc);flex:none}
 .sbrand .txt small{display:block;font-family:var(--mono);font-weight:400;color:var(--dim);font-size:.6rem;letter-spacing:0}
 .boxwrap{position:relative;margin:0 .8rem .55rem}
@@ -13290,9 +13536,9 @@ textarea{width:100%;min-height:55vh;font-family:var(--mono);font-size:.78rem;lin
 .boxchip .bdot{width:8px;height:8px;border-radius:50%;background:var(--run);box-shadow:0 0 8px var(--run);flex:none}
 .boxchip .car{margin-left:auto;color:var(--dim);font-size:.7rem;transition:transform .15s}
 .boxwrap.open .boxchip .car{transform:rotate(180deg)}
-.nav{display:flex;flex-direction:column;gap:.12rem;padding:.3rem .6rem}
-.navg{font-family:var(--mono);font-size:.55rem;text-transform:uppercase;letter-spacing:.14em;color:#586675;padding:.7rem .65rem .25rem}
-.nav a{display:flex;align-items:center;gap:.75rem;padding:.55rem .65rem;border-radius:9px;color:var(--dim);font-weight:600;font-size:.86rem;text-decoration:none;cursor:pointer;position:relative;white-space:nowrap}
+.nav{display:flex;flex-direction:column;gap:.04rem;padding:.15rem .55rem}
+.navg{font-family:var(--mono);font-size:.55rem;text-transform:uppercase;letter-spacing:.14em;color:#586675;padding:.5rem .65rem .15rem}
+.nav a{display:flex;align-items:center;gap:.7rem;padding:.4rem .65rem;border-radius:9px;color:var(--dim);font-weight:600;font-size:.86rem;text-decoration:none;cursor:pointer;position:relative;white-space:nowrap}
 .nav a:hover{background:#ffffff08;color:var(--txt)}
 .nav a.active{background:#3ddc9714;color:var(--acc)}
 .nav a .ic{width:1.15rem;text-align:center;font-size:1.02rem;flex:none}
@@ -13300,12 +13546,12 @@ textarea{width:100%;min-height:55vh;font-family:var(--mono);font-size:.78rem;lin
 .nav a.active .pip{color:var(--acc);background:#3ddc9722}
 .nav a .pip.warn{color:var(--warn);background:#ffb45420}
 .sgrow{flex:1}
-.sfoot{padding:.5rem .6rem;border-top:1px solid var(--line);display:flex;flex-direction:column;gap:.12rem}
+.sfoot{padding:.3rem .55rem;border-top:1px solid var(--line);display:flex;flex-direction:column;gap:.12rem}
 .side.rail{width:64px}
-.side.rail .sbrand{justify-content:center;padding:1.05rem 0 .7rem}
+.side.rail .sbrand{justify-content:center;padding:.7rem 0 .45rem}
 .side.rail .sbrand .txt,.side.rail .navg,.side.rail .nav a .lbl,.side.rail .nav a .pip,
 .side.rail .boxchip .txt,.side.rail .boxchip .car,.side.rail .sfoot .lbl,.side.rail .squick{display:none}
-.side.rail .nav a{justify-content:center;padding:.62rem 0}
+.side.rail .nav a{justify-content:center;padding:.46rem 0}
 .side.rail .boxwrap{margin:0 .55rem .55rem}
 .side.rail .boxchip{justify-content:center;padding:.5rem 0}
 .side.rail .boxwrap .boxswitch-menu{left:auto;right:auto;min-width:220px}
@@ -13592,6 +13838,7 @@ body.tf-client #abmNodeBar{display:none}
 <header id="clientHeader" style="display:none"></header>
 <main>
   <div id="viewDashboard">
+    <div class="dashhead" id="dashHead">
     <div class="meta" id="meta"><span id="metaText">loading…</span> <span id="syncState" class="hint" style="opacity:.6"></span></div>
     <div class="hoststrip" id="hostStrip"></div>
     <div class="botbar" id="botbar">
@@ -13602,6 +13849,7 @@ body.tf-client #abmNodeBar{display:none}
         <select id="bsKey" onchange="bfChange()"><option value="status">Status</option><option value="queue">Queue position</option><option value="ping">Ping</option><option value="name">Name</option><option value="account">Account</option><option value="fork">Software</option><option value="cpu">CPU</option><option value="mem">Memory</option><option value="autostart">Autostart</option></select>
         <button class="mini" id="bsDir" onclick="bsFlip()" title="Reverse the order">↑</button></span>
       <button class="mini" id="bfClear" onclick="bfReset()" style="display:none">✕ Clear</button>
+    </div>
     </div>
     <div class="grid" id="grid"></div>
   </div>
@@ -14178,6 +14426,7 @@ body.tf-client #abmNodeBar{display:none}
       <div class="tab active" id="vwTabMap" onclick="vwSetTab('map')">🗺 Map</div>
       <div class="tab" id="vwTabPov" onclick="vwSetTab('pov')">◳ POV</div>
       <div class="tab" id="vwTabCtl" onclick="vwSetTab('control')">🎛 Control</div>
+      <div class="tab" id="vwTabCraft" onclick="vwSetTab('craft')">🛠 Crafter</div>
     </div>
     <style>
       .vw-ctl{max-height:70vh;overflow-y:auto;padding:.1rem .3rem .4rem}
@@ -14341,6 +14590,7 @@ body.tf-client #abmNodeBar{display:none}
         <div id="vwCmdResult" class="vw-result">—</div>
       </div>
     </div>
+    <div id="vwCraftWrap" class="vw-ctl" style="display:none"></div>
     <div id="vwHud" style="display:flex;flex-wrap:wrap;gap:.45rem 1rem;justify-content:center;margin-top:.7rem;font-family:var(--mono);font-size:.72rem;color:var(--dim)"></div>
     <div style="text-align:center;margin-top:.4rem;color:var(--dim);font-size:.64rem;font-family:var(--mono)">drag to pan · scroll to zoom · ⌖ to follow</div>
   </div>
@@ -15458,8 +15708,9 @@ function connLabel(c){
   return label+(c.detail?(' · '+c.detail):'');
 }
 async function toggleAuto(name,enabled){
-  await api(`/api/instances/${encodeURIComponent(name)}/autostart`,'POST',{enabled});
-  refresh();
+  const d=await api(`/api/instances/${encodeURIComponent(name)}/autostart`,'POST',{enabled}).catch(()=>({error:'no reply from the manager'}));
+  if(d&&d.error) alert('✗ autostart '+name+': '+d.error);
+  refreshFresh();
 }
 function fmtBytes(n){ if(!n)return'0'; if(n>=1e9)return (n/1e9).toFixed(1)+' GB'; if(n>=1e6)return Math.round(n/1e6)+' MB'; return Math.max(1,Math.round(n/1e3))+' KB'; }
 function thr(){ return (SETTINGS&&SETTINGS.thresholds)||{cpu_pct:85,mem_pct:85,disk_pct:90}; }
@@ -15482,13 +15733,26 @@ function hostCpu(h){
 }
 function renderHost(){
   const el=$('hostStrip'); if(!el||!HOST)return;
-  const t=thr(), hc=hostCpu(HOST);
+  const t=thr();
+  if(HOST.pct_only){                 // other users: percentages only, no totals
+    const c=HOST.cpu_pct, m=HOST.mem_pct;
+    el.innerHTML=gauge('CPU',Math.round(c||0),c==null?'—':Math.round(c)+'%',t.cpu_pct)+gauge('Memory',Math.round(m||0),m==null?'—':Math.round(m)+'%',t.mem_pct);
+    return;
+  }
+  const hc=hostCpu(HOST);
   el.innerHTML=
     gauge(hc.label,hc.pct,hc.txt,t.cpu_pct)+
     gauge('Memory',HOST.mem_total?100*HOST.mem_used/HOST.mem_total:0,fmtGB(HOST.mem_used)+' / '+fmtGB(HOST.mem_total),t.mem_pct)+
     gauge('Disk',HOST.disk_total?100*HOST.disk_used/HOST.disk_total:0,fmtGB(HOST.disk_used)+' / '+fmtGB(HOST.disk_total),t.disk_pct);
 }
 function statBars(s,limits){
+  if(s.pct_only){                    // other users: the bot's share of the host, as percentages
+    const t=thr(), c=s.cpu_pct, m=s.mem_pct;
+    return `<div class="cstats">
+    <div class="cs ${lvl(c||0,t.cpu_pct)}"><div class="cl"><span>CPU</span><span>${c==null?'…':c+'%'}</span></div><div class="b"><i style="width:${Math.min(100,c||0)}%"></i></div></div>
+    <div class="cs ${lvl(m||0,t.mem_pct)}"><div class="cl"><span>RAM</span><span>${m==null?'…':m+'%'}</span></div><div class="b"><i style="width:${Math.min(100,m||0)}%"></i></div></div>
+  </div>`;
+  }
   const t=thr(), cores=(HOST&&HOST.cpus)||1, memTotal=(HOST&&HOST.mem_total)||0;
   limits=limits||{};
   // CPU bar: relative to the instance's cpu cap if set, else to all cores
@@ -15817,13 +16081,17 @@ async function refresh(){
   REFRESH_BUSY=true;
   try{ await refreshNow(); } finally { REFRESH_BUSY=false; }
 }
+let LAST_HOST_AT=0, LAST_LIST_JSON='';
 async function refreshNow(){
-  loadHost();
+  if(Date.now()-LAST_HOST_AT>9500){ LAST_HOST_AT=Date.now(); loadHost(); }
   let d;
   try{ d=await api('/api/instances'); }
   catch(e){ syncAgo(); return; }   // keep last-known counts; the pill below shows staleness
   LAST_REFRESH=Date.now();
   const list=d.instances||[];
+  const js=JSON.stringify(list);
+  if(js===LAST_LIST_JSON&&$('grid')&&$('grid').firstElementChild){ syncAgo(); return; }   // nothing changed: no repaint
+  LAST_LIST_JSON=js;
   INSTMAP=Object.fromEntries(list.map(i=>[i.name,i]));
   const run=list.filter(i=>i.status==='running').length;
   const cr=list.filter(i=>i.status==='crashed').length;
@@ -15913,16 +16181,20 @@ function bsCmp(a,b,k){
 }
 /* ---- bot-card skin: flat front view of the account's own skin (both skin layers, no armor) ----
    One small data: URL per bot, cached, so the 3 s grid refresh never re-fetches or flickers. */
-const SKINS={};   // bot name -> {user, src|null, busy}
+const SKINS={};   // bot name -> {user, src|null, busy, fails, retryAt, none}
+const SKIN_Q=[]; let SKIN_ACTIVE=0;               // at most 3 lookups in flight, so a full grid can't stampede Mojang
 function skinImg(i){
   const c=SKINS[i.name];
   if(c&&c.user===i.mc_user&&c.src) return `<img class="skin" src="${c.src}" alt="" title="${esc(i.mc_user)}'s skin">`;
-  return `<div class="skin ph" data-skinbot="${esc(i.name)}"></div>`;
+  const tip=c&&c.user===i.mc_user&&c.none?'uses a default skin':'skin loading…';
+  return `<div class="skin ph" data-skinbot="${esc(i.name)}" title="${esc(i.mc_user)}: ${tip}"></div>`;
 }
 function skinRender(img,slim){
+  // Mojang skins are 64x64 (or legacy 64x32); anything else is not a skin we know how to cut up
+  if(img.naturalWidth!==64||(img.naturalHeight!==64&&img.naturalHeight!==32)) throw new Error('bad skin size');
   const cv=document.createElement('canvas'); cv.width=16; cv.height=32;
   const x=cv.getContext('2d'); x.imageSmoothingEnabled=false;
-  const w=slim?3:4, legacy=img.height===32;
+  const w=slim?3:4, legacy=img.naturalHeight===32;
   const part=(sx,sy,sw,sh,dx,dy,flip)=>{
     if(!flip){ x.drawImage(img,sx,sy,sw,sh,dx,dy,sw,sh); return; }
     x.save(); x.translate(dx+sw,dy); x.scale(-1,1); x.drawImage(img,sx,sy,sw,sh,0,0,sw,sh); x.restore();
@@ -15940,24 +16212,48 @@ function skinRender(img,slim){
   }
   return cv.toDataURL('image/png');
 }
+function skinImgLoad(url){
+  return new Promise((ok,no)=>{ const img=new Image(); const t=setTimeout(()=>no(new Error('timeout')),15000);
+    img.onload=()=>{ clearTimeout(t); ok(img); }; img.onerror=()=>{ clearTimeout(t); no(new Error('load')); }; img.src=url; });
+}
 async function skinLoad(name,user){
-  const c=SKINS[name]={user,src:null,busy:true};
+  const prev=SKINS[name];
+  const c=SKINS[name]={user,src:null,busy:true,fails:prev&&prev.user===user?(prev.fails||0):0,retryAt:0,none:false};
   try{
-    const d=await api(`/api/instances/${encodeURIComponent(name)}/viewer/skin`);
-    if(!d||!d.skin) throw 0;
-    const img=new Image();
-    await new Promise((ok,no)=>{ img.onload=ok; img.onerror=no; img.src='/mcassets/skin/'+d.skin+'.png'; });
-    c.src=skinRender(img,!!d.slim);
-  }catch(e){ c.src=null; }
-  c.busy=false;
-  if(c.src) document.querySelectorAll('[data-skinbot]').forEach(el=>{
+    const r=await fetch(`/api/instances/${encodeURIComponent(name)}/viewer/skin`);
+    const d=r.ok?await r.json():null;
+    if(SKINS[name]!==c) return;                    // superseded (account changed meanwhile)
+    if(d&&d.default){ c.none=true; c.retryAt=Date.now()+30*60e3; }
+    else if(!d||!d.skin) throw new Error('no skin yet');
+    else c.src=skinRender(await skinImgLoad('/mcassets/skin/'+d.skin+'.png'),!!d.slim);
+    c.fails=0;
+  }catch(e){
+    c.src=null; c.fails++; c.retryAt=Date.now()+Math.min(600e3,15e3*Math.pow(2,c.fails-1));   // 15 s, 30 s, 1 m … 10 m
+  }finally{ c.busy=false; }
+  if(SKINS[name]!==c) return;
+  document.querySelectorAll('[data-skinbot]').forEach(el=>{
     if(el.dataset.skinbot!==name) return;
-    const im=document.createElement('img'); im.className='skin'; im.src=c.src; im.alt=''; im.title=user+"'s skin"; el.replaceWith(im);
+    if(c.src){ const im=document.createElement('img'); im.className='skin'; im.src=c.src; im.alt=''; im.title=user+"'s skin"; el.replaceWith(im); }
+    else el.title=user+': '+(c.none?'uses a default skin':'skin unavailable, retrying');
   });
 }
+function skinPump(){
+  while(SKIN_ACTIVE<3&&SKIN_Q.length){
+    const [n,u]=SKIN_Q.shift(); SKIN_ACTIVE++;
+    skinLoad(n,u).catch(()=>{}).finally(()=>{ SKIN_ACTIVE--; skinPump(); });
+  }
+}
 function skinHydrate(list){
-  list.forEach(i=>{ if(!i.mc_user) return; const c=SKINS[i.name];
-    if(!c||c.user!==i.mc_user) skinLoad(i.name,i.mc_user); });
+  const now=Date.now();
+  list.forEach(i=>{
+    if(!i.mc_user) return;
+    const c=SKINS[i.name];
+    if(c&&c.user===i.mc_user&&(c.src||c.busy||now<c.retryAt)) return;
+    if(SKIN_Q.some(q=>q[0]===i.name)) return;
+    if(c) c.busy=true; else SKINS[i.name]={user:i.mc_user,src:null,busy:true,fails:0,retryAt:0};
+    SKIN_Q.push([i.name,i.mc_user]);
+  });
+  skinPump();
 }
 // short fork chip: "Aquarius 5.14.1" / "Zenith 3.8.3" / "Aquarius 5.13.2-dev" (full tag in the tooltip)
 function ptagText(px){
@@ -15966,16 +16262,99 @@ function ptagText(px){
   return brand+(v?' '+v:'');
 }
 function prioIcon(p){
+  if(p==null) return '';                         // not a 2b2t bot: no queue, no badge
   return p?'<span class="prio yes" title="Priority queue"></span>'
     :'<span class="prio no" title="No priority queue"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><circle cx="8" cy="8" r="6.4"/><path d="M8 4.4V8l2.4 1.6"/></svg></span>';
 }
-async function sendConnect(name,btn){
-  const o=btn.innerHTML; btn.disabled=true; btn.innerHTML='<span class="spin" style="margin:0"></span>';
-  const d=await api(`/api/instances/${encodeURIComponent(name)}/command`,'POST',{command:'connect'});
-  btn.innerHTML=d&&d.error?'✗':'✓'; btn.title=d&&d.error?('✗ '+d.error):'connect sent';
-  setTimeout(()=>{ btn.innerHTML=o; btn.disabled=false; btn.title='connect to server'; },1500);
+// one button that follows the bot: D (red outline) while it's in queue or in game, C (green outline) otherwise
+function botLinked(i){ const c=i.conn&&i.conn.state; return i.status==='running'&&(c==='online'||c==='in-queue'); }
+function connBtn(i){
+  const bz=CARD_BUSY[i.name]&&CARD_BUSY[i.name].action;
+  if(i.status!=='running'&&bz!=='connect'&&bz!=='disconnect')    // greyed (not disabled, so the tooltip still shows)
+    return `<button class="cbtn ico off cap-operate" title="Start to connect" aria-disabled="true" onclick="return false"><i class="ic">C</i></button>`;
+  const on=botLinked(i);
+  return `<button class="cbtn ico ${on?'danger':'go'} cap-operate" title="${on?'Disconnect':'Connect to server'}" ${bz?'disabled':''} onclick="sendConnect('${jsq(i.name)}',${on})"><i class="ic">${bz==='connect'||bz==='disconnect'?SPIN:(on?'D':'C')}</i></button>`;
+}
+async function sendConnect(name,on){
+  const i=INSTMAP[name];
+  if(CARD_BUSY[name]||!i||i.status!=='running') return;
+  if(on&&!confirm('Disconnect '+name+' from the server?'+(i.conn&&i.conn.state==='in-queue'?' It will lose its place in the queue.':''))) return;
+  CARD_BUSY[name]={action:on?'disconnect':'connect'}; renderGrid();
+  let d;
+  try{ d=await api(`/api/instances/${encodeURIComponent(name)}/command`,'POST',{command:on?'disconnect':'connect'}); }
+  catch(e){ d={error:'no reply from the manager'}; }
+  if(d&&d.error) alert('✗ '+(on?'disconnect':'connect')+' '+name+': '+d.error);
+  // the console shows the new connection state within a few seconds; keep the spinner until it flips (≤ 12 s)
+  for(let k=0;k<6;k++){
+    await sleepMs(2000); await refreshFresh();
+    const j=INSTMAP[name];
+    if(!j||(d&&d.error)||j.status!=='running'||botLinked(j)!==on) break;
+  }
+  delete CARD_BUSY[name]; renderGrid();
+}
+function cardHTML(i){
+  const bz=CARD_BUSY[i.name]&&CARD_BUSY[i.name].action;
+  return `<div class="card ${i.status} ${cardAcc(i)}${bz?' busy':''}" data-bot="${esc(i.name)}">
+      <div class="top g">
+        ${i.mc_user?skinImg(i):''}
+        <div class="who">
+          ${i.mc_user?`<div class="mcname" style="--n:${i.mc_user.length}" title="Minecraft account this bot plays as">${esc(i.mc_user)}${prioIcon(i.mc_prio)}</div>
+          <div class="botname" title="Bot (instance) name">${esc(i.name)}</div>`
+          :`<div class="name">${esc(i.name)}</div>${i.proxy?'<div class="mcuser none" title="This bot has not signed in to a Minecraft account yet">⛏ no account signed in</div>':''}`}
+        </div>
+        <div class="tr">
+          <span class="star cap-config ${i.autostart?'on':''}" title="${i.autostart?'Autostart on — launches on boot':'Autostart off'}" onclick="toggleAuto('${jsq(i.name)}',${!i.autostart})">${i.autostart?'★':'☆'}</span>
+          ${badge(i.status)}
+        </div>
+        ${i.proxy?`<div class="ptag ${i.proxy.fork==='AquariusProxy'?'aqua':(i.proxy.fork==='ZenithProxy'?'zenith':'')}" title="${esc(i.proxy.version_full||i.proxy.fork)}"><span class="pdot"></span>${esc(ptagText(i.proxy))}${i.proxy.fork==='ZenithProxy'?`<span class="mig owner-only" title="Migrate to AquariusProxy (keeps config + account)" onclick="openMigrate('${jsq(i.name)}')">⇪ Aquarius</span>`:''}</div>`:''}
+        <div class="cstate s-${i.conn?i.conn.state:'offline'}">${connLabel(i.conn)}${routeTag(i.route)}</div>
+      </div>
+      ${i.status==='running'&&i.stats?statBars(i.stats,i.limits):''}
+      <div class="row">
+        <button class="go ico cap-operate" title="Start" ${bz?'disabled':''} onclick="act('${jsq(i.name)}','start')"><i class="ic">${bz==='start'?SPIN:'▶'}</i></button>
+        <button class="warn ico cap-operate" title="Restart" ${bz?'disabled':''} onclick="act('${jsq(i.name)}','restart')"><i class="ic">${bz==='restart'?SPIN:'⟳'}</i></button>
+        <button class="danger ico cap-operate" title="Stop" ${bz?'disabled':''} onclick="act('${jsq(i.name)}','stop')"><i class="ic">${bz==='stop'?SPIN:'■'}</i></button>
+        ${connBtn(i)}
+        <span class="gap"></span>
+        <button class="mini" title="More" onclick="openDrawer('${jsq(i.name)}')">⋯</button>
+        <button class="mini" title="Live viewer" onclick="openViewer('${jsq(i.name)}')">👁</button>
+        <button class="mini owner-only" title="Rename bot" onclick="renameBot('${jsq(i.name)}')">✎</button>
+        <button class="mini danger owner-only" title="Delete instance" onclick="del('${jsq(i.name)}','${i.status}')">🗑</button>
+      </div>
+    </div>`;
+}
+// ---- card buttons ----
+// The grid repaints every 3 s. Repainting a card between mouse-down and mouse-up swaps the button out from under
+// the pointer and the browser drops the click, so (1) only cards whose content changed are repainted, (2) nothing
+// is repainted while a mouse button is held on a card, and (3) an action in progress is part of the card's state
+// (CARD_BUSY), so its spinner survives repaints until the bot has actually reached the new state.
+const CARD_BUSY={};                 // bot name -> {action}
+const SPIN='<span class="spin" style="margin:0"></span>';
+let GRID_PTR=false, GRID_PENDING=false;
+document.addEventListener('pointerdown',e=>{ if(e.target.closest&&e.target.closest('#grid .card')) GRID_PTR=true; },true);
+['pointerup','pointercancel','blur'].forEach(ev=>window.addEventListener(ev,()=>{
+  if(!GRID_PTR) return; GRID_PTR=false;
+  if(GRID_PENDING){ GRID_PENDING=false; setTimeout(renderGrid,0); }   // after the click has been dispatched
+},true));
+const sleepMs=ms=>new Promise(r=>setTimeout(r,ms));
+async function refreshFresh(){            // a refresh that is guaranteed to start after this call
+  for(let k=0;k<60&&REFRESH_BUSY;k++) await sleepMs(100);
+  await refresh();
+}
+function htmlNode(html){ const t=document.createElement('template'); t.innerHTML=html.trim(); return t.content.firstElementChild; }
+// minimal DOM patch: make live node `a` look like detached node `b`, keeping every node that can be kept
+function morphNode(a,b){
+  if(a.nodeType!==b.nodeType||a.nodeName!==b.nodeName){ a.replaceWith(b); return; }
+  if(a.nodeType===3||a.nodeType===8){ if(a.nodeValue!==b.nodeValue) a.nodeValue=b.nodeValue; return; }
+  if(a.nodeType!==1) return;
+  for(const at of [...a.attributes]) if(!b.hasAttribute(at.name)) a.removeAttribute(at.name);
+  for(const at of [...b.attributes]) if(a.getAttribute(at.name)!==at.value) a.setAttribute(at.name,at.value);
+  const ac=[...a.childNodes], bc=[...b.childNodes];
+  for(let k=0;k<bc.length;k++){ if(k<ac.length) morphNode(ac[k],bc[k]); else a.appendChild(bc[k]); }
+  for(let k=bc.length;k<ac.length;k++) ac[k].remove();
 }
 function renderGrid(){
+  if(GRID_PTR){ GRID_PENDING=true; return; }
   const all=LASTLIST, g=$('grid');
   const run=all.filter(i=>i.status==='running').length, cr=all.filter(i=>i.status==='crashed').length;
   const q=$('bfQ').value.trim(), k=$('bsKey').value||'status', nf=bfCount();
@@ -15991,35 +16370,19 @@ function renderGrid(){
   $('botbar').style.display=all.length?'':'none';
   if(!all.length){g.innerHTML='<div class="empty">No bots yet. Click “➕ Add Bot” to create one.</div>';return;}
   if(!list.length){g.innerHTML='<div class="empty">No bots match these filters. <button class="mini" onclick="bfReset()">✕ Clear filters</button></div>';updateSidebarLive();return;}
-  g.innerHTML=list.map(i=>`
-    <div class="card ${i.status} ${cardAcc(i)}">
-      <div class="top g">
-        ${i.mc_user?skinImg(i):''}
-        <div class="who">
-          ${i.mc_user?`<div class="mcname${i.mc_user.length>15?' xxl':i.mc_user.length>13?' xl':(i.mc_user.length>10?' l':'')}" title="Minecraft account this bot plays as">${esc(i.mc_user)}${prioIcon(i.mc_prio)}</div>
-          <div class="botname" title="Bot (instance) name">${esc(i.name)}</div>`
-          :`<div class="name">${esc(i.name)}</div>${i.proxy?'<div class="mcuser none" title="This bot has not signed in to a Minecraft account yet">⛏ no account signed in</div>':''}`}
-        </div>
-        <div class="tr">
-          <span class="star cap-config ${i.autostart?'on':''}" title="${i.autostart?'Autostart on — launches on boot':'Autostart off'}" onclick="toggleAuto('${jsq(i.name)}',${!i.autostart})">${i.autostart?'★':'☆'}</span>
-          ${badge(i.status)}
-        </div>
-        ${i.proxy?`<div class="ptag ${i.proxy.fork==='AquariusProxy'?'aqua':(i.proxy.fork==='ZenithProxy'?'zenith':'')}" title="${esc(i.proxy.version_full||i.proxy.fork)}"><span class="pdot"></span>${esc(ptagText(i.proxy))}${i.proxy.fork==='ZenithProxy'?`<span class="mig owner-only" title="Migrate to AquariusProxy (keeps config + account)" onclick="openMigrate('${jsq(i.name)}')">⇪ Aquarius</span>`:''}</div>`:''}
-        <div class="cstate s-${i.conn?i.conn.state:'offline'}">${connLabel(i.conn)}${routeTag(i.route)}</div>
-      </div>
-      ${i.status==='running'&&i.stats?statBars(i.stats,i.limits):''}
-      <div class="row">
-        <button class="go ico cap-operate" title="Start" onclick="act('${jsq(i.name)}','start',this)"><i class="ic">▶</i></button>
-        <button class="warn ico cap-operate" title="Restart" onclick="act('${jsq(i.name)}','restart',this)"><i class="ic">⟳</i></button>
-        <button class="danger ico cap-operate" title="Stop" onclick="act('${jsq(i.name)}','stop',this)"><i class="ic">■</i></button>
-        <button class="cbtn ico cap-operate" title="connect to server" ${i.status==='running'?'':'disabled'} onclick="sendConnect('${jsq(i.name)}',this)"><i class="ic">C</i></button>
-        <span class="gap"></span>
-        <button class="mini" title="More" onclick="openDrawer('${jsq(i.name)}')">⋯</button>
-        <button class="mini" title="Live viewer" onclick="openViewer('${jsq(i.name)}')">👁</button>
-        <button class="mini owner-only" title="Rename bot" onclick="renameBot('${jsq(i.name)}')">✎</button>
-        <button class="mini danger owner-only" title="Delete instance" onclick="del('${jsq(i.name)}','${i.status}')">🗑</button>
-      </div>
-    </div>`).join('');
+  // Patch, don't rebuild: each card is kept (by bot name) and only the text, attributes and nodes that changed are
+  // touched, so a refresh where one CPU figure moved changes one text node and one bar width.
+  const old={}; [...g.children].forEach(el=>{ if(el.dataset&&el.dataset.bot!=null) old[el.dataset.bot]=el; else el.remove(); });
+  let prev=null;
+  list.forEach(i=>{
+    const html=cardHTML(i); let el=old[i.name];
+    if(el){ delete old[i.name]; if(el.__html!==html){ morphNode(el,htmlNode(html)); el.__html=html; } }
+    else { el=htmlNode(html); el.__html=html; }
+    const want=prev?prev.nextSibling:g.firstChild;
+    if(el!==want) g.insertBefore(el,want);        // only moves a card when the sort order changed
+    prev=el;
+  });
+  Object.values(old).forEach(el=>el.remove());
   skinHydrate(list);
   updateSidebarLive();
 }
@@ -16051,12 +16414,25 @@ async function renameBot(name){
   refresh();
 }
 async function act(name,action,btn){
-  const card=btn.closest('.card');
-  card.querySelectorAll('button').forEach(b=>b.disabled=true);
-  const ic=btn.querySelector('.ic');               // swap just the icon for a spinner
-  if(ic){ ic.innerHTML='<span class="spin"></span>'; } else { btn.innerHTML='<span class="spin"></span>'; }
-  await api(`/api/instances/${encodeURIComponent(name)}/${action}`,'POST');
-  await refresh();
+  if(CARD_BUSY[name]) return;
+  const ext=btn&&!btn.closest('#grid')?btn:null;     // a button outside the grid (telemetry page): spin it directly
+  const extHtml=ext&&ext.innerHTML;
+  if(ext){ ext.disabled=true; ext.innerHTML=SPIN+' '+ext.textContent.replace(/^\W+\s*/,''); }
+  CARD_BUSY[name]={action}; renderGrid();
+  let d;
+  try{ d=await api(`/api/instances/${encodeURIComponent(name)}/${action}`,'POST'); }
+  catch(e){ d={error:'no reply from the manager'}; }
+  if(d&&d.error) alert('✗ '+action+' '+name+': '+d.error);
+  // stop/restart reply once done, start once launched: keep the spinner until the list shows the new state (≤ 20 s)
+  const want=action==='stop'?['stopped','crashed']:['running','crashed'];
+  for(let k=0;k<10;k++){
+    await refreshFresh();
+    const i=INSTMAP[name];
+    if(!i||(d&&d.error)||want.includes(i.status)) break;
+    await sleepMs(2000);
+  }
+  delete CARD_BUSY[name]; renderGrid();
+  if(ext){ ext.disabled=false; ext.innerHTML=extHtml; }
 }
 async function bulk(action){
   if(action==='stop'&&!confirm('Stop ALL instances?'))return;
@@ -16133,6 +16509,7 @@ async function vwDisableViewer(){
 }
 function openViewer(name){
   VW=name; $('vwName').textContent=name;
+  VW_INV_PASSIVE=false; VW_INV_SIG=null; VW_INV_JSON=''; VW_INV_POLLED=0;   // this bot may be an older build
   vwSamples=[]; vwRender={x:0,y:0,z:0,yaw:0,pitch:0,has:false};
   vwMap={img:null,cx:0,cz:0,size:0,loading:false,fetchedAt:0};
   vwCam={x:0,z:0}; vwFollow=true; vwDrag=null; vwBox=null; vwChunkAt=0;
@@ -16151,7 +16528,7 @@ function closeViewer(e){
   $('vwScrim').classList.remove('open');
   clearInterval(vwStateT); vwStateT=null;
   clearTimeout(vwStreamRetry); vwStreamRetry=null;
-  vwCloseStream(); vwControlStop(); vwPov3dStop();
+  vwCloseStream(); vwControlStop(); vwPov3dStop(); if(typeof acrShow==='function') acrShow(null);
   if(vwRAF){ cancelAnimationFrame(vwRAF); vwRAF=null; }
   VW=null;
 }
@@ -16176,13 +16553,14 @@ function vwOpenStream(){
 }
 function vwRecenter(){ vwFollow=true; vwUpdMode(); }
 async function vwTickState(){
+  if(document.hidden) return;                  // background tab: don't poll
   if(!VW) return;
   let d=null;
   try{ d=await (await fetch('/api/instances/'+encodeURIComponent(VW)+'/viewer/state')).json(); }catch(e){}
   vwApplyState(d);
 }
 function vwApplyState(d){
-  if(!d || d.offline){ vwOnlineSet(false); vwData=null; $('vwHud').innerHTML='<span style="color:var(--crash)">● viewer offline</span>'; return; }
+  if(!d || d.offline){ vwOnlineSet(false); vwData=null; const h=$('vwHud'); if(h){ h.__h=null; h.innerHTML='<span style="color:var(--crash)">● viewer offline</span>'; } return; }
   vwOnlineSet(true); vwData=d;
   const s={x:+d.x, y:+d.y, z:+d.z, yaw:+d.yaw||0, pitch:+d.pitch||0};
   const prev=vwSamples[vwSamples.length-1];
@@ -16194,10 +16572,13 @@ function vwApplyState(d){
   if(!vwRender.has){ vwRender.x=s.x; vwRender.y=s.y; vwRender.z=s.z; vwRender.yaw=s.yaw; vwRender.pitch=s.pitch; vwRender.has=true; vwCam.x=s.x; vwCam.z=s.z; }
   if(vwTab==='control'){ vwRenderVitals(); vwRenderFlight(); }
   const band=d.band&&d.band!=='CLEAR'?' <span style="color:var(--warn)">⚠ '+esc(d.band)+'</span>':'';
-  $('vwHud').innerHTML='<span>📍 '+Math.round(d.x)+', '+Math.round(d.y)+', '+Math.round(d.z)+'</span>'
+  vwPatch($('vwHud'),'<span>📍 '+Math.round(d.x)+', '+Math.round(d.y)+', '+Math.round(d.z)+'</span>'
     +'<span>'+esc(d.dimension||'?')+'</span>'
     +'<span>❤ '+(+d.health).toFixed(0)+'</span><span>🍗 '+d.food+'</span>'
-    +'<span>✈ '+esc(d.flightPhase||'-')+band+'</span><span>↻ '+Math.round(d.yaw)+'°</span>';
+    +'<span>✈ '+esc(d.flightPhase||'-')+band+'</span><span>↻ '+Math.round(d.yaw)+'°</span>');
+  // passive inventory: the bot's live state carries an inventory fingerprint ("inv"); fetch the full inventory only
+  // when it changes. Bots without it fall back to a slow poll (vwTickInv).
+  if(d.inv!=null){ VW_INV_PASSIVE=true; if(d.inv!==VW_INV_SIG&&vwTab==='control'){ VW_INV_SIG=d.inv; vwFetchInv(); } }
 }
 async function vwFetchMap(size){
   vwMap.loading=true;
@@ -16332,10 +16713,13 @@ function vwSetTab(t){
   $('vwTabMap').classList.toggle('active', t==='map');
   $('vwTabPov').classList.toggle('active', t==='pov');
   $('vwTabCtl').classList.toggle('active', t==='control');
+  $('vwTabCraft').classList.toggle('active', t==='craft');
   $('vwWrap').style.display = t==='map'?'block':'none';
   $('vwPovWrap').style.display = t==='pov'?'block':'none';
   $('vwControlWrap').style.display = t==='control'?'block':'none';
-  const md=$('vwModal'); if(md) md.style.width = (t==='control'?'min(1040px,96vw)':'min(760px,96vw)');
+  $('vwCraftWrap').style.display = t==='craft'?'block':'none';
+  if(typeof acrShow==='function') acrShow(t==='craft'?VW:null);
+  const md=$('vwModal'); if(md) md.style.width = ((t==='control'||t==='craft')?'min(1040px,96vw)':'min(760px,96vw)');
   if(t!=='pov') vwPov3dStop();
   if(t==='pov'){ vwPovOpen(); vwControlStop(); }
   else if(t==='control'){ vwControlStart(); }
@@ -16530,17 +16914,23 @@ function vwPovRender(){
 // ---- Control tab: live vitals + inventory (real MC item icons), module toggles, command palette, mini-map ----
 let vwInvData=null, vwModData=null, vwCmdData=null, vwInvT=null, vwModT=null, vwCmdLoaded=false, vwSpeed=0, vwLastSampleT=0;
 const VW_ICON='https://raw.githubusercontent.com/InventivetalentDev/minecraft-assets/1.21.4/assets/minecraft/textures/';
-function vwIconFallback(img,next){ if(img.dataset.f){ img.style.display='none'; } else { img.dataset.f='1'; img.src=next; } }
+// which texture path worked for an item, so a repaint goes straight to it instead of failing on item/ again
+const VW_ICON_ALT={};   // item id -> 'block' | 'none'
+function vwIconFallback(img,next,n){
+  if(img.dataset.f){ img.style.display='none'; if(n) VW_ICON_ALT[n]='none'; }
+  else { img.dataset.f='1'; if(n) VW_ICON_ALT[n]='block'; img.src=next; }
+}
 // item ids whose texture file has another name (vanilla draws them from another sprite)
 const VW_ALIAS={enchanted_golden_apple:'golden_apple',compass:'compass_00',recovery_compass:'recovery_compass_00',clock:'clock_00',
   crossbow:'crossbow_standby',debug_stick:'stick',light:'light_00'};
 // items that always shine, enchanted or not
 const VW_GLINT=new Set(['enchanted_golden_apple','enchanted_book','experience_bottle','nether_star','end_crystal','debug_stick','written_book']);
-function vwIconSrc(n){ return VW_ICON+'item/'+(VW_ALIAS[n]||n)+'.png'; }
+function vwIconSrc(n){ return VW_ICON_ALT[n]==='block'?VW_ICON+'block/'+n+'.png':VW_ICON+'item/'+(VW_ALIAS[n]||n)+'.png'; }
 function vwIconHtml(name,it){
   if(!name) return '';
   const n=name.replace('minecraft:',''), src=vwIconSrc(n);
-  let h='<img class="vw-ic" loading="lazy" src="'+src+'" onerror="vwIconFallback(this,\''+VW_ICON+'block/'+n+'.png\')" alt="">';
+  let h=VW_ICON_ALT[n]==='none'?'<img class="vw-ic" alt="" style="display:none">'
+    :'<img class="vw-ic" loading="lazy" src="'+src+'"'+(VW_ICON_ALT[n]?' data-f="1"':'')+' onerror="vwIconFallback(this,\''+VW_ICON+'block/'+n+'.png\',\''+n+'\')" alt="">';
   const tr=it&&it.trim&&vwArmorPart(n);
   if(tr&&it.trim.material){ const key=tr+'|'+it.trim.material+(vwTrimDarker(n,it.trim.material)?'_darker':'');
     h+='<img class="vw-ic vw-trim" data-trim="'+esc(key)+'" alt=""'+(VW_TRIMIMG[key]?' src="'+VW_TRIMIMG[key]+'"':' style="display:none"')+'>';
@@ -16613,6 +17003,14 @@ function vwSlot(it,sid){
   const act=sid!=null?' onclick="'+(can?'vwSlotClick('+sid+')':'')+'" oncontextmenu="vwSlotMenu(event,'+sid+')"':'';
   return '<div class="vw-slot'+(it.ench?' vw-ench':'')+(can?' vw-can':'')+'" title="'+tip+'"'+act+'><span class="vw-lbl">'+esc(vwShort(n))+'</span>'+vwIconHtml(n,it)+extra+'</div>';
 }
+// patch a panel's contents in place (no-op when unchanged): icons and bars stay put instead of being re-created
+function vwPatch(el,html){
+  if(!el||el.__h===html) return; el.__h=html;
+  const t=document.createElement(el.tagName); t.innerHTML=html;
+  const ac=[...el.childNodes], bc=[...t.childNodes];
+  for(let k=0;k<bc.length;k++){ if(k<ac.length) morphNode(ac[k],bc[k]); else el.appendChild(bc[k]); }
+  for(let k=bc.length;k<ac.length;k++) ac[k].remove();
+}
 function vwRenderVitals(){
   const d=vwData||{}, iv=vwInvData||{};
   const hp=+((d.health!=null)?d.health:iv.health)||0, food=+((d.food!=null)?d.food:iv.food)||0;
@@ -16621,16 +17019,16 @@ function vwRenderVitals(){
   if(iv.totems!=null) h+='<div class="vw-chip">⛨ '+iv.totems+' totem'+(iv.totems===1?'':'s')+'</div>';
   if(d.dimension) h+='<div class="vw-chip">'+esc(d.dimension.replace('minecraft:',''))+'</div>';
   if(d.flightPhase&&d.flightPhase!=='IDLE') h+='<div class="vw-chip">✈ '+esc(d.flightPhase)+'</div>';
-  $('vwVitals').innerHTML=h;
+  vwPatch($('vwVitals'),h);
 }
 function vwRenderEquip(){
   const iv=vwInvData||{}, a=iv.armor||{};
   const slots=[['Helm',a.helmet,5],['Chest',a.chestplate,6],['Legs',a.leggings,7],['Boots',a.boots,8],['Main',iv.mainHand,null],['Off',iv.offHand,45]];
-  $('vwEquip').innerHTML=slots.map(s=>'<div class="vw-eq">'+vwSlot(s[1],s[2])+'<span class="vw-eqlab">'+s[0]+'</span></div>').join('');
+  vwPatch($('vwEquip'),slots.map(s=>'<div class="vw-eq">'+vwSlot(s[1],s[2])+'<span class="vw-eqlab">'+s[0]+'</span></div>').join(''));
 }
 function vwRenderInv(){
   const iv=vwInvData||{}, g=(a,base)=>(a||[]).map((it,i)=>vwSlot(it,base+i)).join('');
-  $('vwInv').innerHTML='<div class="vw-grid">'+g(iv.main,9)+'</div><div class="vw-grid vw-hot">'+g(iv.hotbar,36)+'</div>';
+  vwPatch($('vwInv'),'<div class="vw-grid">'+g(iv.main,9)+'</div><div class="vw-grid vw-hot">'+g(iv.hotbar,36)+'</div>');
 }
 function vwFindElytra(){
   const iv=vwInvData||{}; let worn=null, spares=0;
@@ -16651,7 +17049,7 @@ function vwRenderFlight(){
   if(e.worn&&e.worn.max){ const f=Math.max(0,Math.min(1,e.worn.dur/e.worn.max)), c=f>0.5?'#3fb950':(f>0.25?'#d29922':'#f85149');
     h+='<div class="vw-fl-row"><span>elytra</span><div class="vw-bar" style="width:150px"><i style="width:'+(f*100).toFixed(0)+'%;background:'+c+'"></i></div><b>'+e.worn.dur+'/'+e.worn.max+'</b><span class="vw-chip">×'+e.spares+' spare'+(e.spares===1?'':'s')+'</span></div>'; }
   else { h+='<div class="vw-fl-row"><span style="color:var(--dim)">no elytra worn</span><span class="vw-chip">×'+e.spares+' spare'+(e.spares===1?'':'s')+'</span></div>'; }
-  el.innerHTML=h;
+  vwPatch(el,h);
 }
 function vwFlyTo(){ const x=(($('vwFlX')||{}).value||'').trim(), z=(($('vwFlZ')||{}).value||'').trim();
   if(x!==''&&z!=='') vwRunCommand('fly trip nether '+x+' '+z); }
@@ -16755,12 +17153,26 @@ function vwModToggle(name,on){
    }).catch(e=>{ if($('vwCmdResult')) $('vwCmdResult').textContent='✗ '+cmd+': '+e; });
   setTimeout(vwTickMod,700); setTimeout(vwTickMod,1700);
 }
+let VW_INV_PASSIVE=false, VW_INV_SIG=null, VW_INV_JSON='', VW_INV_POLLED=0, VW_INV_BUSY=false;
+async function vwFetchInv(){
+  if(!VW||VW_INV_BUSY) return; VW_INV_BUSY=true;
+  try{ const r=await fetch('/api/instances/'+encodeURIComponent(VW)+'/viewer/inventory'); const txt=await r.text();
+    const d=JSON.parse(txt);
+    if(d&&!d.offline){ const key=txt.replace(/"t":\d+,?/,'');           // ignore the timestamp field
+      if(key!==VW_INV_JSON){ VW_INV_JSON=key; vwInvData=d; vwRenderVitals(); vwRenderEquip(); vwRenderInv(); vwRenderFlight(); } } }
+  catch(e){} finally{ VW_INV_BUSY=false; }
+}
 async function vwTickInv(){
+  if(document.hidden) return;                  // background tab: don't poll
   if(!VW||vwTab!=='control') return;
-  try{ const d=await(await fetch('/api/instances/'+encodeURIComponent(VW)+'/viewer/inventory')).json();
-    if(d&&!d.offline){ vwInvData=d; vwRenderVitals(); vwRenderEquip(); vwRenderInv(); vwRenderFlight(); } }catch(e){}
+  // passive bots push a fingerprint with every state frame; a slow safety refetch every 30 s covers anything missed.
+  // Older bots: poll every 5 s (and only repaint when something actually changed).
+  const every=VW_INV_PASSIVE?30000:5000;
+  if(Date.now()-VW_INV_POLLED<every) return;
+  VW_INV_POLLED=Date.now(); vwFetchInv();
 }
 async function vwTickMod(){
+  if(document.hidden) return;                  // background tab: don't poll
   if(!VW||vwTab!=='control') return;
   try{ const d=await(await fetch('/api/instances/'+encodeURIComponent(VW)+'/control/state')).json();
     if(d&&!d.offline){ vwModData=d; vwRenderModules(); vwCtlBanner(d.control); } }catch(e){}
@@ -16776,7 +17188,8 @@ function vwControlStart(){
   const q=$('vwQuick'); if(q&&!q.dataset.init){ q.dataset.init='1';
     q.innerHTML=[['Connect','connect'],['Disconnect','disconnect'],['Status','info'],['Reconnect','reconnect']]
       .map(a=>'<button class="vw-qbtn" onclick="vwRunCommand(\''+a[1]+'\')">'+a[0]+'</button>').join(''); }
-  vwRenderVitals(); vwRenderFlight(); vwTickInv(); vwTickMod(); vwLoadCommands();
+  VW_INV_SIG=null; VW_INV_JSON=''; VW_INV_POLLED=Date.now(); vwFetchInv();     // fresh bot/tab: load now
+  vwRenderVitals(); vwRenderFlight(); vwTickMod(); vwLoadCommands();
   clearInterval(vwInvT); vwInvT=setInterval(vwTickInv,1500);
   clearInterval(vwModT); vwModT=setInterval(vwTickMod,2800);
 }
@@ -16900,6 +17313,7 @@ function logHoldRelease(){
 }
 document.addEventListener('selectionchange',()=>{ if(LOG_HELD.logBox||LOG_HELD.telLog) logHoldRelease(); });
 async function loadLogs(){
+  if(document.hidden) return;                  // background tab: don't poll
   if(!CUR)return;
   const d=await api(`/api/instances/${encodeURIComponent(CUR)}/logs?lines=400`);
   const box=$('logBox'); if(!box) return;
@@ -17454,7 +17868,7 @@ function renderSidebar(ui){
   else{
     if(style==='rail') h+='<div class="railtoggle" title="Expand" onclick="renderSidebar({sidebar:\'full\',sidebar_side:(SETTINGS.ui&&SETTINGS.ui.sidebar_side)||\'left\'})">»</div>';
     h+='<div class="sgrow"></div>';
-    if(style==='full') h+='<div class="svitals owner-only" id="sbVitals"></div>';
+
   }
   h+=sbFoot();
   sb.style.display='flex'; sb.innerHTML=h;
@@ -17463,7 +17877,7 @@ function renderSidebar(ui){
   updateSidebarLive();
 }
 // instance count + live pill live in whichever header is showing, so they stay in view when scrolling
-function parkMeta(){ const m=$('meta'), home=$('viewDashboard'); if(m&&home&&m.parentNode!==home) home.insertBefore(m,home.firstChild); }
+function parkMeta(){ const m=$('meta'), home=$('dashHead')||$('viewDashboard'); if(m&&home&&m.parentNode!==home) home.insertBefore(m,home.firstChild); }
 function placeMeta(){
   const m=$('meta'); if(!m) return;
   const vis=el=>el&&el.style.display!=='none'&&el.offsetParent!==null;
@@ -17812,6 +18226,7 @@ function openTelemetry(name){
   telTimer=setInterval(telTick,4000);
 }
 function telTick(){
+  if(document.hidden) return;                  // background tab: don't poll
   if(CURVIEW!=='telemetry'){ if(telTimer){clearInterval(telTimer);telTimer=null;} return; }
   const i=(typeof INSTMAP!=='undefined'&&INSTMAP)?INSTMAP[TELBOT]:null; if(!i)return;
   if(i.stats&&i.stats.cpu_pct!=null){ (telSeries[TELBOT]=telSeries[TELBOT]||[]).push(i.stats.cpu_pct); if(telSeries[TELBOT].length>40)telSeries[TELBOT].shift(); }
@@ -19797,12 +20212,25 @@ applyPrincipal();
 bfLoad();
 acWire($('cmdInput'),()=>acBotCmds(CUR));
 refresh();
-setInterval(refresh,3000);
+// poll only while the dashboard is actually visible; catch up the moment it is shown again
+setInterval(()=>{ if(!document.hidden) refresh(); },3000);
+// --hdrH = height of whichever sticky page header is showing, so the pinned dashboard block sits right under it
+(function(){
+  const hs=['classicHeader','slimTop','clientHeader'].map(id=>document.getElementById(id)).filter(Boolean);
+  const upd=()=>{ const h=hs.find(e=>e.offsetParent!==null&&getComputedStyle(e).position==='sticky');
+    document.documentElement.style.setProperty('--hdrH',(h?h.offsetHeight:0)+'px'); };
+  if(window.ResizeObserver){ const ro=new ResizeObserver(upd); hs.forEach(e=>ro.observe(e)); }
+  new MutationObserver(upd).observe(document.body,{attributes:true,subtree:false});
+  hs.forEach(e=>new MutationObserver(upd).observe(e,{attributes:true,attributeFilter:['style','class']}));
+  addEventListener('resize',upd); upd();
+})();
+document.addEventListener('visibilitychange',()=>{ if(!document.hidden){ LAST_HOST_AT=0; refresh(); } });
 // refresh the instant the tab becomes visible / regains focus, so you never
 // stare at stale cards after switching back to the dashboard
 document.addEventListener('visibilitychange',()=>{ if(!document.hidden) refresh(); });
 window.addEventListener('focus',()=>refresh());
 </script>
+<script src="/control/abm-crafter.js"></script>
 </body>
 </html>
 """
