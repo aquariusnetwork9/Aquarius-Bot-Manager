@@ -27,6 +27,7 @@ AquariusProxy is a ZenithProxy fork, so they share the same launch model and con
 
 ## Contents
 
+- [What's new in 4.1](#whats-new-in-41)
 - [What's new in 4.0](#whats-new-in-40)
 - [What it does](#what-it-does)
 - [Quick start](#quick-start)
@@ -37,9 +38,36 @@ AquariusProxy is a ZenithProxy fork, so they share the same launch model and con
 
 ---
 
-## What's new in 4.0
+## What's new in 4.1
 
-The current release is **v4.0.15**. Full notes are on the **[Changelog](https://github.com/aquariusnetwork9/Aquarius-Bot-Manager/wiki/Changelog)**.
+The current release is **v4.1.0**. Full notes are on the **[Changelog](https://github.com/aquariusnetwork9/Aquarius-Bot-Manager/wiki/Changelog)**.
+
+### AutoCrafter
+
+A new **🛠 Crafter** tab in the live viewer runs AquariusProxy's AutoCrafter. Tell a bot what to keep in stock and it crafts until it has that many, pulling ingredients from nearby chests and storing the results in an output chest or shulker boxes. It covers anything with a crafting recipe, plus banners, shields, firework rockets, potions, armor trims, dyed leather, decorated pots, map and book copies, tipped arrows and one-shot repairs. It needs an AquariusProxy version with the AutoCrafter module; the tab tells you if a bot doesn't have it yet. [AutoCrafter guide →](https://github.com/aquariusnetwork9/Aquarius-Bot-Manager/wiki/AutoCrafter)
+
+![Crafter tab](https://raw.githubusercontent.com/wiki/aquariusnetwork9/Aquarius-Bot-Manager/crafter.png)
+
+### Banner and firework designers
+
+Draw a banner with up to 6 layers and see the banner and shield as they'll look in game, with the dyes and pattern items it needs. Import a design or a `/give` command, copy the banner a bot is holding, and save one design to many bots at once. The firework designer does the same for rockets: flight time, star shapes, colours, fades, trails and twinkles.
+
+<p align="center">
+  <img src="https://raw.githubusercontent.com/wiki/aquariusnetwork9/Aquarius-Bot-Manager/banner-designer.png" alt="Banner designer" width="49%"/>
+  <img src="https://raw.githubusercontent.com/wiki/aquariusnetwork9/Aquarius-Bot-Manager/firework-designer.png" alt="Firework designer" width="49%"/>
+</p>
+
+### Dashboard and viewer
+
+- **Connect / Disconnect** button on every card, and a spinner while a bot changes state.
+- The search, Filter and Sort bar stays pinned under the header.
+- Less CPU in the browser and on the server: hidden tabs stop refreshing and cards update in place.
+- The 3D view shows sign text and map art in item frames.
+- Bot CPU use shows correctly on Windows, and restarting the manager no longer starts bots you stopped.
+
+---
+
+## What's new in 4.0
 
 | Feature | What it adds |
 | --- | --- |
@@ -70,6 +98,7 @@ A quick map of the surface — each links to its wiki page for the full guide.
 - **Appearance** — themes, a custom background image, density, selectable fonts, and a selectable sidebar (icon rail / full / command center, left or right) with dedicated Fleet, Activity and per-bot Telemetry pages and a ⌘K command palette.
 - **Self-update & backup** — in-place `git pull` self-update (bots untouched) with an "update available" badge and an optional daily timer; portable config backup/restore.
 - **Live viewer** — a textured 3D view, a live map and the bot's inventory for AquariusProxy bots.
+- **AutoCrafter** — the Crafter tab sets what a bot crafts and where it goes, with banner, shield and firework designers. [AutoCrafter →](https://github.com/aquariusnetwork9/Aquarius-Bot-Manager/wiki/AutoCrafter)
 
 ---
 
@@ -133,7 +162,7 @@ abm serve --host 127.0.0.1 --port 8765   # run the web UI
 - `mcassets_build.py` — bakes block/item textures for the 3D view from your own Minecraft client jar
 - `schema.py` — curated AquariusProxy/ZenithProxy config schema for the structured editor
 - `abm` — short CLI wrapper (`abm restart bot1`)
-- `control/` — the Live Control Surface assets served by the manager
+- `control/` — the Live Control Surface, 3D view and Crafter tab (`abm-crafter.js`) served by the manager
 - `fleet.py` — **experimental** multi-droplet fleet controller (DigitalOcean); `abmfleet` is its wrapper
 - `install.sh` / `cloud-init.yaml` — fresh-VPS installer + first-boot provisioning template
 - `aquarius-bot-manager*.service` — systemd units (web UI + boot autostart, Linux)

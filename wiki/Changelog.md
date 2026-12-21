@@ -2,24 +2,28 @@
 
 Downloads are on the [Releases page](https://github.com/aquariusnetwork9/Aquarius-Bot-Manager/releases). Your version shows in the dashboard header.
 
-## v4.1.0-dev (test build)
+## v4.1.0 (latest)
 
-Not a release. For testing only.
-
-**Live viewer**
-- New **Crafter** tab for bots with the AquariusProxy AutoCrafter: turn it on or off, pick what to craft and how many, choose the output chest, source chests, reserve and crafting stations.
+**AutoCrafter** ([guide](AutoCrafter))
+- New **Crafter** tab in the live viewer for bots with the AquariusProxy AutoCrafter: turn it on or off, pick what to craft and how many, choose the output chest, source chests, free slots and crafting stations, and keep a minimum of any ingredient.
 - **Banner designer**: pick a base colour and up to 6 patterns with a live preview of the banner and shield, see the dyes you need, import a design or a /give command, copy a banner the bot is holding, and save the design to several bots at once.
 - **Firework designer**, plus forms for potions, armor trims, maps, books, tipped arrows, dyed leather, pots and repairs.
-- **3D view** shows sign text and map art in item frames.
+
+**Live viewer**
+- The **3D view** shows sign text and map art in item frames (needs the matching AquariusProxy update).
+- The inventory only reloads when something in it changes.
 
 **Dashboard**
 - Bot cards have a **Connect / Disconnect** button and show a spinner while a bot changes state.
+- The search, Filter and Sort bar stays pinned under the header while you scroll.
+- Long Minecraft names shrink to fit their card.
+- Users who aren't admins see machine and bot usage as percentages.
 - The dashboard uses less CPU: hidden tabs stop refreshing and cards update in place.
 - Bot CPU use now shows correctly on Windows.
 - Restarting the manager no longer starts bots you stopped.
 - Account skins load more reliably.
 
-## v4.0.15 (latest)
+## v4.0.15
 
 **Windows**
 - Runs on Windows with no command line: double-click the start file, click **Yes**, and set up the rest in your browser. Python and Java download by themselves, and it can start at boot.

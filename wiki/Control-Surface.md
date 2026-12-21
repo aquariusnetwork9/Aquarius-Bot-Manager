@@ -56,3 +56,5 @@ The map is centred on the bot and shows nearby players (blue), mobs (red), anima
 | **Combat Assist / Auto Bow / Spawn Patrol** | Anti-cheat risk. |
 
 The full list of modules and what they do is in the [AquariusProxy wiki](https://github.com/aquariusnetwork9/AquariusProxy/wiki).
+
+The AutoCrafter has its own tab next to **Control**. See [[AutoCrafter]].

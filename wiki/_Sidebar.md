@@ -4,6 +4,7 @@
 - [[Installation]]
 - [[Usage]]
 - [[Control Surface]]
+- [[AutoCrafter]]
 - [[Proxies]]
 - [[Notifications]]
 - [[Configuration]]

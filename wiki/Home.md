@@ -6,9 +6,10 @@ Run all your [AquariusProxy](https://github.com/aquariusnetwork9/AquariusProxy) 
 
 ## What it does
 
-- **Start, stop and restart** any bot, or all of them at once.
+- **Start, stop and restart** any bot, or all of them at once. Connect or disconnect a bot from its server with one click.
 - **Live console** for each bot, with quick-command buttons and autocomplete.
-- **Live viewer**: a 3D view of what the bot sees, a live map and its inventory.
+- **Live viewer**: a 3D view of what the bot sees, with sign text and map art, a live map and its inventory.
+- **AutoCrafter**: tell a bot what to craft and how many, and design banners, shields and firework rockets in your browser. See [[AutoCrafter]].
 - **Control Surface**: toggle modules, change settings and fly the bot from a map. See [[Control Surface]].
 - **One-click deploy** of a new bot. It downloads Java and the proxy for you.
 - **Proxies**: give each bot its own IP, import from Webshare, replace dead proxies automatically and pick the fastest routes to 2b2t. See [[Proxies]].

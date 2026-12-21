@@ -6,7 +6,11 @@
 
 Each bot is a **card** showing its status, CPU and memory, with start, stop and restart buttons. The coloured bar on the left tells you its state at a glance: green in game, yellow in queue, orange reconnecting, red offline or crashed, grey stopped.
 
-Above the cards, **search**, **Filter** and **Sort** narrow down a big list. Your choice is remembered.
+The **C / D** button connects a running bot to its server (**C**, green) or disconnects it (**D**, red). Disconnecting asks first, because a bot that leaves the queue loses its place. While a bot starts, stops or connects, its buttons show a spinner until it settles.
+
+![A bot card](https://raw.githubusercontent.com/wiki/aquariusnetwork9/Aquarius-Bot-Manager/card.png)
+
+Above the cards, **search**, **Filter** and **Sort** narrow down a big list, and stay pinned under the header as you scroll. Your choice is remembered.
 
 The main buttons:
 
@@ -28,7 +32,7 @@ Click **⋯** on a card to open its drawer:
 - **Config**: the bot's settings as switches and fields. **Save**, or **Save & Restart** to apply them now.
 - **Limits**: cap how much memory (and on Linux, CPU) the bot may use.
 
-The **👁** button on a card opens the live viewer: the 3D view, map, inventory and [[Control Surface]].
+The **👁** button on a card opens the live viewer: the 3D view, map, inventory, the [[Control Surface]] and the **🛠 Crafter** tab ([[AutoCrafter]]).
 
 ![Console](https://raw.githubusercontent.com/wiki/aquariusnetwork9/Aquarius-Bot-Manager/console.png)
 

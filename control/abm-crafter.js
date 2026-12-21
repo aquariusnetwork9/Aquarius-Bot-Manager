@@ -62,6 +62,8 @@ const NAME_RE=/^[a-z0-9_.+-]{1,32}$/;
 .acr-x:hover{color:var(--crash);border-color:var(--crash)}
 .acr-set{display:grid;grid-template-columns:1fr auto;gap:.42rem .7rem;align-items:center;font-size:.72rem}
 .acr-set>span{color:var(--txt)}
+.acr-set>.vw-sw,.acr-set>input,.acr-set>.acr-seg,.acr-set>.acr-row{justify-self:end}
+.acr-set>.acr-wide{grid-column:1/-1;justify-self:stretch;justify-content:flex-end}
 .acr-set>span small{display:block;color:var(--dim);font-size:.6rem}
 .acr-seg{display:inline-flex;border:1px solid var(--line);border-radius:8px;overflow:hidden}
 .acr-seg button{border:0;border-right:1px solid var(--line);background:var(--panel);color:var(--dim);font-size:.68rem;padding:.3rem .6rem;cursor:pointer;margin:0;width:auto}
@@ -337,7 +339,7 @@ function acrTargetInfo(k){
   if(kind==='tipped') return {pic:vwIconHtml('tipped_arrow'),label:'Tipped arrows',sub:rest.replace(/^minecraft:/,'')};
   if(kind==='dyed'){ const p=rest.split(':'), item=p[0], dyes=(p[1]||'').split(',').filter(Boolean);
     return {pic:vwIconHtml(item),label:'Dyed '+item.replace(/_/g,' '),sub:dyes.join(' + '),sw:leatherHex(dyes),readd:n=>'autocraft add dyed '+item+' '+dyes.join('+')+' '+n}; }
-  if(kind==='pot'){ const f=rest.split(','); return {pic:vwIconHtml('decorated_pot'),label:'Decorated pot',sub:f.map(x=>x.replace('_pottery_sherd','')).join(' · '),readd:f.length===4?(n=>'autocraft add pot '+f.join(' ')+' '+n):null}; }
+  if(kind==='pot'){ const f=rest.split(','); return {pic:vwIconHtml(f.find(x=>x!=='brick')||'brick'),label:'Decorated pot',sub:f.map(x=>x.replace('_pottery_sherd','')).join(' · '),readd:f.length===4?(n=>'autocraft add pot '+f.join(' ')+' '+n):null}; }
   return {pic:vwIconHtml(k),label:k.replace(/_/g,' '),sub:'',readd:n=>'autocraft add '+k+' '+n};
 }
 function leatherHex(dyes){
@@ -449,8 +451,8 @@ function acrRenderSettings(){
     +'<span>Finished items go to<small>shulker = fills shulker boxes and stores them in the output chest</small></span><span class="acr-seg">'+seg+'</span>'
     +'<span>Output chest<small>'+(c.outputSet?('at '+c.outputX+' '+c.outputY+' '+c.outputZ):'not set')+'</small></span><span class="acr-row" style="justify-content:flex-end">'
       +'<button class="vw-qbtn" onclick="acrRun(\'autocraft outputpos here\')" title="the chest, trapped chest or barrel nearest the bot (within 5 blocks)">Nearest chest</button></span>'
-    +'<span class="acr-dim">or set coordinates</span><span class="acr-row" style="justify-content:flex-end">'
-      +['X','Y','Z'].map((a,i)=>'<input class="acr-in" id="acrOut'+a+'" style="width:64px" placeholder="'+a+'" value="'+(c.outputSet?[c.outputX,c.outputY,c.outputZ][i]:'')+'" inputmode="numeric">').join('')
+    +'<span class="acr-row acr-wide"><span class="acr-dim" style="margin-right:auto">or set coordinates</span>'
+      +['X','Y','Z'].map((a,i)=>'<input class="acr-in" id="acrOut'+a+'" style="width:60px" placeholder="'+a+'" value="'+(c.outputSet?[c.outputX,c.outputY,c.outputZ][i]:'')+'" inputmode="numeric">').join('')
       +'<button class="vw-qbtn" onclick="acrSetOut()">Set</button></span>'
     +acrSwitch(c.useSources,'autocraft sources','Pull ingredients from nearby chests')
     +acrNum(c.scanRadius,'autocraft radius','Chest search radius','blocks',1,32)
