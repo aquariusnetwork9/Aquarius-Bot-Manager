@@ -52,7 +52,7 @@ import zipfile
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlparse, parse_qs
 
-__version__ = "4.1.0"
+__version__ = "4.1.1-dev"
 
 SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
 DEFAULT_CONFIG = (os.environ.get("ABM_CONFIG") or os.environ.get("ZP_CONFIG")
@@ -13487,15 +13487,15 @@ textarea{width:100%;min-height:55vh;font-family:var(--mono);font-size:.78rem;lin
 .sysgrid .s .b{height:4px;border-radius:3px;background:#ffffff14;margin-top:.4rem;overflow:hidden}
 .sysgrid .s .b i{display:block;height:100%;background:var(--acc)}
 /* host gauge strip */
-.hoststrip{display:flex;gap:.6rem;flex-wrap:wrap;margin-bottom:1rem}
+.hoststrip{display:flex;gap:.5rem;flex-wrap:wrap;margin-bottom:.55rem}
 /* the host gauges + search/filter row stay pinned under the page header; only the bot list scrolls */
-.dashhead{position:sticky;top:var(--hdrH,0px);z-index:4;margin:-1.6rem -1.6rem 1rem;padding:1.1rem 1.6rem .1rem;
+.dashhead{position:sticky;top:var(--hdrH,0px);z-index:4;margin:-1.6rem -1.6rem .8rem;padding:.7rem 1.6rem .05rem;
   background:#0a0e12d9;backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);border-bottom:1px solid var(--line)}
-.dashhead .botbar{margin-bottom:.8rem}
-.dashhead > .meta{margin-bottom:.8rem}
-.gauge{flex:1;min-width:150px;background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:.5rem .7rem}
+.dashhead .botbar{margin-bottom:.6rem}
+.dashhead > .meta{margin-bottom:.55rem}
+.gauge{flex:1;min-width:150px;background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:.4rem .7rem}
 .gauge .k{font-family:var(--mono);font-size:.62rem;text-transform:uppercase;letter-spacing:.07em;color:var(--dim);display:flex;justify-content:space-between}
-.gauge .v{font-weight:700;font-size:.88rem;margin:.15rem 0 .35rem}
+.gauge .v{font-weight:700;font-size:.88rem;margin:.1rem 0 .28rem}
 .gauge .b{height:5px;border-radius:3px;background:#ffffff14;overflow:hidden}
 .gauge .b i{display:block;height:100%;background:var(--acc);transition:width .4s}
 .gauge.warn .b i{background:var(--warn)} .gauge.warn .v{color:var(--warn)}
@@ -13578,7 +13578,7 @@ textarea{width:100%;min-height:55vh;font-family:var(--mono);font-size:.78rem;lin
 .rrow.crash .rd{background:var(--crash);box-shadow:0 0 7px var(--crash)}
 .rrow .rn{flex:1;font-size:.82rem;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .rrow .rc{font-family:var(--mono);font-size:.6rem;color:var(--dim)}
-.topbar{display:flex;align-items:center;gap:.9rem;padding:.95rem 1.6rem;border-bottom:1px solid var(--line);position:sticky;top:0;background:#0a0e12cc;backdrop-filter:blur(8px);z-index:5}
+.topbar{display:flex;align-items:center;gap:.9rem;padding:.6rem 1.6rem;border-bottom:1px solid var(--line);position:sticky;top:0;background:#0a0e12cc;backdrop-filter:blur(8px);z-index:5}
 .topbar .pt{font-weight:800;font-size:1.08rem;letter-spacing:-.02em}
 .topbar .sub{font-family:var(--mono);font-size:.64rem;color:var(--dim)}
 .topbar .sp{flex:1}
