@@ -10,6 +10,7 @@ Run all your [AquariusProxy](https://github.com/aquariusnetwork9/AquariusProxy) 
 - **Live console** for each bot, with quick-command buttons and autocomplete.
 - **Live viewer**: a 3D view of what the bot sees, with sign text and map art, a live map and its inventory.
 - **AutoCrafter**: tell a bot what to craft and how many, and design banners, shields and firework rockets in your browser. See [[AutoCrafter]].
+- **Builder**: upload schematics from your device, see them in 3D with textures up to Minecraft 26.3, check the materials and let the bot build them. See [[Builder]].
 - **Control Surface**: toggle modules, change settings and fly the bot from a map. See [[Control Surface]].
 - **One-click deploy** of a new bot. It downloads Java and the proxy for you.
 - **Proxies**: give each bot its own IP, import from Webshare, replace dead proxies automatically and pick the fastest routes to 2b2t. See [[Proxies]].

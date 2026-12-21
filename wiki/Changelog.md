@@ -17,6 +17,7 @@ Not a release. For testing only.
 
 **Live viewer**
 - Stairs, walls and other rotated blocks now line their textures up the way the game does.
+- Block items (stairs, slabs, planks, grass...) show as small 3D blocks in inventories and lists, like in the game.
 
 **Dashboard**
 - Tighter header spacing; the Client theme header no longer shows a scrollbar.

@@ -17122,15 +17122,73 @@ const VW_ICON='https://raw.githubusercontent.com/InventivetalentDev/minecraft-as
 // which texture path worked for an item, so a repaint goes straight to it instead of failing on item/ again
 const VW_ICON_ALT={};   // item id -> 'block' | 'none'
 function vwIconFallback(img,next,n){
-  if(img.dataset.f){ img.style.display='none'; if(n) VW_ICON_ALT[n]='none'; }
-  else { img.dataset.f='1'; if(n) VW_ICON_ALT[n]='block'; img.src=next; }
+  if(img.dataset.f){ img.style.display='none'; if(n) VW_ICON_ALT[n]='none'; return; }
+  img.dataset.f='1';
+  if(n&&!img.dataset.iso){ img.dataset.iso='1';
+    vwIsoIcon(n).then(u=>{ if(u){ VW_ICON_ALT[n]='iso'; img.src=u; } else { VW_ICON_ALT[n]='block'; img.src=next; } });
+    return; }
+  if(n) VW_ICON_ALT[n]='block'; img.src=next;
+}
+// block items drawn the way the game's inventory does: the item's 3D model, rendered isometric from the baked bundle
+const VW_ISO={}, VW_ISO_TINT={grass_block:0x91BD59,short_grass:0x91BD59,tall_grass:0x91BD59,fern:0x91BD59,large_fern:0x91BD59,vine:0x77AB2F,lily_pad:0x208030};
+let VW_ISOB=null;
+function vwIsoBundle(){
+  if(!VW_ISOB) VW_ISOB=Promise.all([fetch('/mcassets/1.21.4/models.json?v=4').then(r=>r.ok?r.json():null),fetch('/mcassets/1.21.4/textures.json?v=4').then(r=>r.ok?r.json():null)])
+    .then(([m,t])=>m&&t?{m,t,img:{}}:null).catch(()=>null);
+  return VW_ISOB;
+}
+function vwIsoTex(B,name,tint){
+  const k=name+'|'+(tint||0); if(B.img[k]) return B.img[k];
+  return B.img[k]=new Promise(ok=>{ const b64=B.t[name]; if(!b64) return ok(null);
+    const im=new Image(); im.onload=()=>{ const w=im.width, c=document.createElement('canvas'); c.width=c.height=w; const x=c.getContext('2d');
+      x.drawImage(im,0,0,w,w,0,0,w,w);
+      if(tint){ const d=x.getImageData(0,0,w,w), r=(tint>>16&255)/255, g=(tint>>8&255)/255, bl=(tint&255)/255;
+        for(let i=0;i<d.data.length;i+=4){ d.data[i]*=r; d.data[i+1]*=g; d.data[i+2]*=bl; } x.putImageData(d,0,0); }
+      ok(c); }; im.onerror=()=>ok(null); im.src='data:image/png;base64,'+b64; });
+}
+function vwIsoIcon(n){
+  if(n in VW_ISO) return Promise.resolve(VW_ISO[n]);
+  return VW_ISO[n]=vwIsoBundle().then(async B=>{
+    const it=B&&B.m.items&&B.m.items[n]; if(!it||it[0]!=='m') return VW_ISO[n]=null;
+    const quads=B.m.models[it[1]]||[], S=64, c=document.createElement('canvas'); c.width=c.height=S; const x=c.getContext('2d');
+    x.imageSmoothingEnabled=false;
+    const ry=225*Math.PI/180, rx=30*Math.PI/180, cy=Math.cos(ry), sy=Math.sin(ry), cx=Math.cos(rx), sx=Math.sin(rx), k=S*0.625;
+    const P=(px,py,pz)=>{ px-=.5; py-=.5; pz-=.5; const X=px*cy+pz*sy, Z=-px*sy+pz*cy, Y=py*cx-Z*sx, Z2=py*sx+Z*cx; return [S/2+X*k, S/2-Y*k, Z2]; };
+    const faces=[];
+    for(const q of quads){
+      const p=[0,1,2,3].map(i=>P(q[i*5],q[i*5+1],q[i*5+2]));
+      const nz=(p[1][0]-p[0][0])*(p[3][1]-p[0][1])-(p[1][1]-p[0][1])*(p[3][0]-p[0][0]);
+      if(nz>=0) continue;
+      const ax=q[5]-q[0],ay=q[6]-q[1],az=q[7]-q[2],bx=q[15]-q[0],by=q[16]-q[1],bz=q[17]-q[2];
+      const ny=az*bx-ax*bz, nl=Math.hypot(ay*bz-az*by,ny,ax*by-ay*bx)||1, up=ny/nl;
+      const nxw=(ay*bz-az*by)/nl;
+      const shade=up>0.5?1:(up<-0.5?0.5:(Math.abs(nxw)>0.5?0.6:0.8));
+      faces.push({q,p,d:(p[0][2]+p[1][2]+p[2][2]+p[3][2])/4,shade});
+    }
+    faces.sort((a,b)=>a.d-b.d);
+    for(const f of faces){
+      const q=f.q, tn=B.m.tex[q[20]], img=await vwIsoTex(B,tn,q[23]>=0?(VW_ISO_TINT[n]||0x91BD59):0); if(!img) continue;
+      const w=img.width, s0=[q[3]*w,q[4]*w], s1=[q[8]*w,q[9]*w], s3=[q[18]*w,q[19]*w];
+      const a1=s1[0]-s0[0], b1=s1[1]-s0[1], a3=s3[0]-s0[0], b3=s3[1]-s0[1], det=a1*b3-a3*b1;
+      if(Math.abs(det)<1e-6) continue;
+      const d1x=f.p[1][0]-f.p[0][0], d1y=f.p[1][1]-f.p[0][1], d3x=f.p[3][0]-f.p[0][0], d3y=f.p[3][1]-f.p[0][1];
+      const A=(d1x*b3-d3x*b1)/det, C=(d3x*a1-d1x*a3)/det, Bb=(d1y*b3-d3y*b1)/det, D=(d3y*a1-d1y*a3)/det;
+      x.save(); x.beginPath(); f.p.forEach((pt,i)=>i?x.lineTo(pt[0],pt[1]):x.moveTo(pt[0],pt[1])); x.closePath(); x.clip();
+      x.setTransform(A,Bb,C,D,f.p[0][0]-A*s0[0]-C*s0[1],f.p[0][1]-Bb*s0[0]-D*s0[1]);
+      x.drawImage(img,0,0);
+      x.setTransform(1,0,0,1,0,0);
+      if(f.shade<1){ x.globalCompositeOperation='source-atop'; x.fillStyle='rgba(0,0,0,'+(1-f.shade)+')'; x.fillRect(0,0,S,S); }
+      x.restore();
+    }
+    return VW_ISO[n]=c.toDataURL();
+  });
 }
 // item ids whose texture file has another name (vanilla draws them from another sprite)
 const VW_ALIAS={enchanted_golden_apple:'golden_apple',compass:'compass_00',recovery_compass:'recovery_compass_00',clock:'clock_00',
   crossbow:'crossbow_standby',debug_stick:'stick',light:'light_00'};
 // items that always shine, enchanted or not
 const VW_GLINT=new Set(['enchanted_golden_apple','enchanted_book','experience_bottle','nether_star','end_crystal','debug_stick','written_book']);
-function vwIconSrc(n){ return VW_ICON_ALT[n]==='block'?VW_ICON+'block/'+n+'.png':VW_ICON+'item/'+(VW_ALIAS[n]||n)+'.png'; }
+function vwIconSrc(n){ return VW_ICON_ALT[n]==='iso'&&VW_ISO[n]&&typeof VW_ISO[n]==='string'?VW_ISO[n]:VW_ICON_ALT[n]==='block'?VW_ICON+'block/'+n+'.png':VW_ICON+'item/'+(VW_ALIAS[n]||n)+'.png'; }
 function vwIconHtml(name,it){
   if(!name) return '';
   const n=name.replace('minecraft:',''), src=vwIconSrc(n);

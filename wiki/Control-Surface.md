@@ -57,4 +57,4 @@ The map is centred on the bot and shows nearby players (blue), mobs (red), anima
 
 The full list of modules and what they do is in the [AquariusProxy wiki](https://github.com/aquariusnetwork9/AquariusProxy/wiki).
 
-The AutoCrafter has its own tab next to **Control**. See [[AutoCrafter]].
+The AutoCrafter and the schematic builder have their own tabs next to **Control**. See [[AutoCrafter]] and [[Builder]].

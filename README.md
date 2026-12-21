@@ -27,6 +27,7 @@ AquariusProxy is a ZenithProxy fork, so they share the same launch model and con
 
 ## Contents
 
+- [Coming next: Schematic Builder](#coming-next-schematic-builder)
 - [What's new in 4.1](#whats-new-in-41)
 - [What's new in 4.0](#whats-new-in-40)
 - [What it does](#what-it-does)
@@ -35,6 +36,27 @@ AquariusProxy is a ZenithProxy fork, so they share the same launch model and con
 - [Files](#files)
 - [Security](#security)
 - [Development](#development)
+
+---
+
+## Coming next: Schematic Builder
+
+In the test build on the `dev` branch now, and in the next release. [Builder guide →](https://github.com/aquariusnetwork9/Aquarius-Bot-Manager/wiki/Builder)
+
+A new **🏗 Builder** tab in the live viewer runs AquariusProxy's schematic builder:
+
+- **Upload schematics from your device** into the bot's schematics folder: .litematic, .nbt and .schem (WorldEdit). .schem files are converted to .nbt so the bot can build them.
+- **Textured 3D preview** with Minecraft textures for every block up to 26.3. Step through it layer by layer, or show one layer at a time, and click any block to see exactly what it is.
+- **Materials list**: what the build needs, what the bot carries and what's missing, as stacks and shulkers, with a shopping list to copy.
+- **Build controls**: load, set the origin, start, pause, stop, skip missing blocks, scaffold block, storage area, empties chest and restock options, with progress and time left.
+- **Ghost in the live 3D view**: the build drawn where it will stand, blue for blocks still to place and red where something else is in the way.
+
+![Builder tab](https://raw.githubusercontent.com/wiki/aquariusnetwork9/Aquarius-Bot-Manager/builder.png)
+
+<p align="center">
+  <img src="https://raw.githubusercontent.com/wiki/aquariusnetwork9/Aquarius-Bot-Manager/builder-preview.png" alt="3D preview, layer by layer" width="49%"/>
+  <img src="https://raw.githubusercontent.com/wiki/aquariusnetwork9/Aquarius-Bot-Manager/builder-ghost.png" alt="Ghost of the build in the live 3D view" width="49%"/>
+</p>
 
 ---
 
@@ -98,6 +120,7 @@ A quick map of the surface — each links to its wiki page for the full guide.
 - **Appearance** — themes, a custom background image, density, selectable fonts, and a selectable sidebar (icon rail / full / command center, left or right) with dedicated Fleet, Activity and per-bot Telemetry pages and a ⌘K command palette.
 - **Self-update & backup** — in-place `git pull` self-update (bots untouched) with an "update available" badge and an optional daily timer; portable config backup/restore.
 - **Live viewer** — a textured 3D view, a live map and the bot's inventory for AquariusProxy bots.
+- **Builder** — upload schematics, preview them in 3D, check materials and run the bot's builder; a ghost of the build in the live 3D view. [Builder →](https://github.com/aquariusnetwork9/Aquarius-Bot-Manager/wiki/Builder)
 - **AutoCrafter** — the Crafter tab sets what a bot crafts and where it goes, with banner, shield and firework designers. [AutoCrafter →](https://github.com/aquariusnetwork9/Aquarius-Bot-Manager/wiki/AutoCrafter)
 
 ---
@@ -159,10 +182,12 @@ abm serve --host 127.0.0.1 --port 8765   # run the web UI
 - `bot_api.py` — read-only bot API (`/api/bot/...`) for status boards
 - `platform_win.py` — the Windows process supervisor (background bots, scheduled task, Job Objects)
 - `Start Aquarius Bot Manager.bat` / `bootstrap_win.ps1` — the Windows start file and its first-run bootstrap
-- `mcassets_build.py` — bakes block/item textures for the 3D view from your own Minecraft client jar
+- `mcassets_build.py` — bakes block/item textures for the 3D view from a Minecraft client jar
+- `mcassets_fetch.py` — downloads a version's game files from Mojang and builds its textures, from the Builder tab
+- `schematic_io.py` — reads .litematic / .nbt / .schem, converts to .nbt, counts materials (Builder tab)
 - `schema.py` — curated AquariusProxy/ZenithProxy config schema for the structured editor
 - `abm` — short CLI wrapper (`abm restart bot1`)
-- `control/` — the Live Control Surface, 3D view and Crafter tab (`abm-crafter.js`) served by the manager
+- `control/` — the Live Control Surface, 3D view, Crafter tab (`abm-crafter.js`) and Builder tab (`abm-builder.js`) served by the manager
 - `fleet.py` — **experimental** multi-droplet fleet controller (DigitalOcean); `abmfleet` is its wrapper
 - `install.sh` / `cloud-init.yaml` — fresh-VPS installer + first-boot provisioning template
 - `aquarius-bot-manager*.service` — systemd units (web UI + boot autostart, Linux)

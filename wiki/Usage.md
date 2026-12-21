@@ -32,7 +32,7 @@ Click **⋯** on a card to open its drawer:
 - **Config**: the bot's settings as switches and fields. **Save**, or **Save & Restart** to apply them now.
 - **Limits**: cap how much memory (and on Linux, CPU) the bot may use.
 
-The **👁** button on a card opens the live viewer: the 3D view, map, inventory, the [[Control Surface]] and the **🛠 Crafter** tab ([[AutoCrafter]]).
+The **👁** button on a card opens the live viewer: the 3D view, map, inventory, the [[Control Surface]] and the **🛠 Crafter** tab ([[AutoCrafter]]) and the **🏗 Builder** tab ([[Builder]]).
 
 ![Console](https://raw.githubusercontent.com/wiki/aquariusnetwork9/Aquarius-Bot-Manager/console.png)
 

@@ -5,6 +5,7 @@
 - [[Usage]]
 - [[Control Surface]]
 - [[AutoCrafter]]
+- [[Builder]]
 - [[Proxies]]
 - [[Notifications]]
 - [[Configuration]]
