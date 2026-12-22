@@ -10104,7 +10104,7 @@ class Handler(BaseHTTPRequestHandler):
     CONTROL_ASSETS = {"abm-control-data.js", "abm-item-catalog.js", "control-live.js",
                       "index.html", "v2.html", "v3.html",
                       "control-v4-spatial-map.html",
-                      "leaflet.js", "leaflet.css", "view3d.html", "view3d.js", "abm-crafter.js", "abm-builder.js", "abm-stations.js"}
+                      "leaflet.js", "leaflet.css", "view3d.html", "view3d.js", "camwall.html", "camwall.js", "abm-crafter.js", "abm-builder.js", "abm-stations.js"}
     MCASSET_FILES = {"models.json", "textures.json"}
 
     def _serve_mcasset(self, path):
@@ -14113,6 +14113,7 @@ body.tf-client #abmNodeBar{display:none}
   <div class="brand"><span class="dot"></span>Aquarius Bot Manager <small class="ver">v__ABM_VERSION__</small> <small id="clock"></small><div id="metaSlotClassic"></div></div>
   <div class="bulk">
     <button onclick="manualRefresh(this)" title="Refresh now">🔄 Refresh</button>
+    <button onclick="openCamWall()" title="Several bots' 3D views on one screen">▣ Cam Wall</button>
     <span id="guestBadge" class="guest-badge" style="display:none"></span>
     <button class="scoped-only" onclick="openMyAppearance()" title="Change how the dashboard looks for you">🎨 Appearance</button>
     <button class="owner-only" onclick="openSettings()">⚙ Settings</button>
@@ -18156,6 +18157,7 @@ function navModel(){
   return [
     {g:'Manage'},
     {ic:'▦',lbl:'Dashboard',view:'dashboard'},
+    {ic:'▣',lbl:'Cam Wall',act:'openCamWall()',open:true},
     {ic:'❖',lbl:'Fleet',view:'fleet',own:true},
     {ic:'⚡',lbl:'Activity',view:'activity',pip:cr||null,pipwarn:true,own:true},
     {ic:'⏱',lbl:'Automation',view:'automation',own:true},
@@ -18180,11 +18182,13 @@ function navHtml(){
     // act-based items all open owner/admin-only management modals (Boxes, Proxies, Users, Settings, …);
     // Client theme already hides these via the #clOverflow wrapper being owner-only — tag them here too so
     // Graphite's flat nav list (which has no such wrapper) hides them from guests/non-admin users as well.
-    const cls=[n.view&&n.view===CURVIEW?'active':'',(n.act||n.own)?'owner-only':''].filter(Boolean).join(' ');
+    const cls=[n.view&&n.view===CURVIEW?'active':'',((n.act&&!n.open)||n.own)?'owner-only':''].filter(Boolean).join(' ');
     const pip=n.pip?`<span class="pip${n.pipwarn?' warn':''}">${n.pip}</span>`:'';
     return `<a class="${cls}" data-view="${n.view||''}" onclick="${act}"><span class="ic">${n.ic}</span><span class="lbl">${esc(n.lbl)}</span>${pip}</a>`;
   }).join('')+'</div>';
 }
+// Cam Wall: several bots' textured 3D views in a grid (control/camwall.html), in its own tab for a second screen
+function openCamWall(){ window.open('/control/camwall.html','abm-camwall'); }
 function sbBrand(){ return '<div class="sbrand"><span class="dot"></span><span class="txt">Aquarius<small>BOT MANAGER v'+esc(ABMVER)+'</small></span></div>'; }
 // Name of the box whose UI you're currently viewing: a proxied node page shows that
 // node's label, the controller's own page shows its configured box name ("Controller"
@@ -18278,13 +18282,14 @@ function renderClientChrome(){
   if(top) top.style.display='none';
   cl.style.display='flex';
   const model=navModel();
-  const tabs=model.filter(n=>n.view), overflow=model.filter(n=>n.act);
+  const tabs=model.filter(n=>n.view||n.open), overflow=model.filter(n=>n.act&&!n.open);
   cl.innerHTML=
     '<div class="cl-brand"><span class="dot"></span>Aquarius <small>BOT MANAGER v'+esc(ABMVER)+'</small><span id="metaSlotClient"></span></div>'
     +'<div class="boxswitch owner-only" id="boxswitch"></div>'
     +'<div class="cl-tabs">'+tabs.map(n=>{
         const active=n.view===CURVIEW?' active':'';
         const pip=n.pip?`<span class="pip${n.pipwarn?' warn':''}">${n.pip}</span>`:'';
+        if(!n.view) return `<span class="viewtab" onclick="${n.act}">${esc(n.lbl)}</span>`;   // opens a page (Cam Wall), not a view
         return `<span class="viewtab${active}${n.own?' owner-only':''}" data-view="${n.view}" onclick="showView('${n.view}')">${esc(n.lbl)}${pip}</span>`;
       }).join('')+'</div>'
     +'<div class="cl-overflow owner-only" id="clOverflow">'
@@ -18737,6 +18742,7 @@ function palItems(){
   const views=[
     {ic:'▦',lbl:'Dashboard',go:()=>showView('dashboard')},{ic:'❖',lbl:'Fleet',go:()=>showView('fleet')},
     {ic:'⚡',lbl:'Activity & alerts',go:()=>showView('activity')},{ic:'⏱',lbl:'Automation',go:()=>showView('automation')},
+    {ic:'▣',lbl:'Cam Wall',go:()=>openCamWall()},
   ];
   (side?views.concat(modal):modal).forEach(p=>items.push(Object.assign({kind:'page'},p)));
   const q=($('palInput').value||'').trim().toLowerCase();

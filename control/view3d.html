@@ -22,9 +22,12 @@
   body.embed #hud{left:6px;top:auto;bottom:6px;padding:5px 7px;min-width:0;max-width:62%}
   body.embed #bar{right:6px;top:6px;gap:4px;max-width:96%}
   body.embed #bar button{padding:3px 6px;font-size:10.5px}
+  body.wall #hud,body.wall #bar,body.wall #cross,html.wall #hud,html.wall #bar,html.wall #cross{display:none}
+  body.wall #msg{font-size:12px;padding:1rem}
   #full{display:none}
   body.embed #full{display:inline-block}
 </style>
+<script>if (/[?&]wall=1(&|$)/.test(location.search)) document.documentElement.className = 'wall';</script>
 </head>
 <body>
 <canvas id="cv"></canvas>

@@ -1,0 +1,127 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Cam Wall — Aquarius Bot Manager</title>
+<style>
+  :root{--bg:#0b0d10;--panel:#14181d;--panel2:#1b2027;--line:#2a313a;--txt:#d6dbe1;--dim:#8a949f;--acc:#5fc4ff;--ok:#4ade80;--warn:#fbbf24;--bad:#f87171}
+  *{box-sizing:border-box}
+  html,body{margin:0;height:100%;background:var(--bg);color:var(--txt);font:13px/1.4 system-ui,-apple-system,"Segoe UI",sans-serif;overflow:hidden}
+  button,select,input{font:inherit;color:inherit}
+  .btn{background:var(--panel2);border:1px solid var(--line);border-radius:7px;padding:5px 10px;cursor:pointer;white-space:nowrap}
+  .btn:hover{border-color:#3b4652}
+  .btn.on{color:var(--acc);border-color:var(--acc)}
+  select.btn{padding:4px 6px}
+  #top{height:44px;display:flex;align-items:center;gap:8px;padding:0 10px;background:var(--panel);border-bottom:1px solid var(--line)}
+  #top .title{font-weight:600;letter-spacing:.02em;margin-right:6px;display:flex;align-items:center;gap:7px}
+  #top .title .rec{width:9px;height:9px;border-radius:50%;background:var(--bad);box-shadow:0 0 6px var(--bad);animation:blink 2s infinite}
+  @keyframes blink{50%{opacity:.35}}
+  #top .grow{flex:1}
+  #top label{color:var(--dim);display:flex;align-items:center;gap:5px}
+  #top a.btn{text-decoration:none;color:var(--txt)}
+  .menuwrap{position:relative}
+  .menu{display:none;position:absolute;top:calc(100% + 6px);right:0;z-index:50;background:var(--panel);border:1px solid var(--line);border-radius:9px;padding:8px;min-width:220px;box-shadow:0 10px 30px rgba(0,0,0,.5)}
+  .menu.open{display:block}
+  .menu.left{left:0;right:auto}
+  .menu label.chk{display:flex;gap:8px;align-items:center;padding:5px 6px;border-radius:6px;cursor:pointer;color:var(--txt)}
+  .menu label.chk:hover{background:var(--panel2)}
+  .menu .sep{height:1px;background:var(--line);margin:6px 0}
+  .menu .row{display:flex;gap:6px;align-items:center;padding:4px 6px}
+  .menu .hint{color:var(--dim);font-size:11.5px;padding:2px 6px 4px}
+  #wall{position:absolute;top:44px;left:0;right:0;bottom:0;display:grid;gap:4px;padding:4px}
+  .tile{position:relative;background:#000;border:1px solid var(--line);border-radius:6px;overflow:hidden;min-width:0;min-height:0}
+  .tile iframe{position:absolute;inset:0;width:100%;height:100%;border:0;display:block;background:#000}
+  .tile.focus{position:absolute;inset:4px;z-index:20;border-color:var(--acc)}
+  .tile.droptgt{outline:2px dashed var(--acc);outline-offset:-3px}
+  .tile.dragging{opacity:.45}
+  .ov{position:absolute;pointer-events:none;text-shadow:0 1px 2px #000,0 0 4px #000;font:12px/1.35 ui-monospace,Consolas,monospace;color:#fff}
+  .ov.tl{left:8px;top:6px}
+  .ov.bl{left:8px;bottom:6px}
+  .ov.tr{right:8px;top:6px;text-align:right}
+  .ov .nm{font-weight:700;font-size:13px}
+  .ov .ign{color:#cfe8ff}
+  .ov .dimtag{display:inline-block;padding:0 5px;border-radius:4px;font-size:11px;margin-left:4px}
+  .ov .dimtag.ow{background:rgba(60,140,60,.7)} .ov .dimtag.ne{background:rgba(160,40,40,.75)} .ov .dimtag.en{background:rgba(110,70,160,.75)}
+  .badge{display:inline-flex;align-items:center;gap:5px;font-size:11px;padding:1px 7px;border-radius:9px;background:rgba(0,0,0,.55)}
+  .badge .d{width:7px;height:7px;border-radius:50%}
+  .ov .clock{color:#ddd;font-size:11px}
+  .hpbar{display:flex;gap:8px;font-size:11.5px}
+  .tools{position:absolute;right:6px;bottom:6px;display:flex;gap:4px;opacity:0;transition:opacity .15s;z-index:5}
+  .tile:hover .tools,.tile.focus .tools{opacity:1}
+  .tools button{background:rgba(0,0,0,.65);border:1px solid #444;border-radius:6px;color:#ddd;padding:3px 7px;font-size:11.5px;cursor:pointer}
+  .tools button.on{color:var(--acc);border-color:var(--acc)}
+  .tools .handle{cursor:grab}
+  .shade{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;background:rgba(0,0,0,.55);pointer-events:none;text-align:center;padding:1rem}
+  .shade b{font:700 18px/1.2 ui-monospace,Consolas,monospace;letter-spacing:.12em}
+  .shade span{color:#bbb;font-size:12px}
+  .shade.nosig{background:repeating-linear-gradient(0deg,rgba(255,255,255,.03) 0 2px,rgba(0,0,0,.0) 2px 4px),rgba(0,0,0,.7)}
+  .empty{display:flex;align-items:center;justify-content:center;background:repeating-linear-gradient(45deg,#0d1014 0 12px,#10141a 12px 24px)}
+  .empty .add{background:var(--panel2);border:1px dashed #3b4652;border-radius:9px;padding:10px 16px;color:var(--dim);cursor:pointer}
+  .empty .add:hover{color:var(--txt);border-color:var(--acc)}
+  .empty .slotno{position:absolute;left:8px;top:6px;color:#3b4652;font:12px ui-monospace,Consolas,monospace}
+  #picker{position:fixed;z-index:60;background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:8px;width:300px;max-height:60vh;overflow:auto;box-shadow:0 14px 40px rgba(0,0,0,.6);display:none}
+  #picker.open{display:block}
+  #picker input{width:100%;background:var(--panel2);border:1px solid var(--line);border-radius:7px;padding:6px 8px;margin-bottom:6px}
+  #picker .it{display:flex;align-items:center;gap:8px;padding:6px 8px;border-radius:7px;cursor:pointer}
+  #picker .it:hover{background:var(--panel2)}
+  #picker .it.dis{opacity:.45;cursor:default}
+  #picker .it .d{width:8px;height:8px;border-radius:50%;flex:none}
+  #picker .it small{color:var(--dim);margin-left:auto;font-size:11px}
+  #toast{position:fixed;left:50%;bottom:18px;transform:translateX(-50%);background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:7px 12px;display:none;z-index:70}
+  body.hidetop #top{display:none}
+  body.hidetop #wall{top:0}
+  #showtop{position:fixed;top:6px;left:50%;transform:translateX(-50%);z-index:40;display:none;opacity:.15}
+  body.hidetop #showtop{display:block}
+  #showtop:hover{opacity:1}
+</style>
+</head>
+<body>
+<div id="top">
+  <div class="title"><span class="rec"></span>Cam Wall</div>
+  <label>Grid
+    <select class="btn" id="cols" title="Columns"></select>×<select class="btn" id="rows" title="Rows"></select>
+  </label>
+  <div class="menuwrap">
+    <button class="btn" id="layoutsBtn">Layouts ▾</button>
+    <div class="menu left" id="layoutsMenu">
+      <div class="hint">Saved in this browser</div>
+      <div id="layoutList"></div>
+      <div class="sep"></div>
+      <div class="row"><input class="btn" id="layoutName" placeholder="Layout name" style="flex:1;min-width:0"><button class="btn" id="layoutSave">Save</button></div>
+    </div>
+  </div>
+  <div class="menuwrap">
+    <button class="btn" id="ovBtn">Overlays ▾</button>
+    <div class="menu" id="ovMenu" style="right:auto;left:0">
+      <label class="chk"><input type="checkbox" data-ov="name"> Bot name</label>
+      <label class="chk"><input type="checkbox" data-ov="ign"> In-game name</label>
+      <label class="chk"><input type="checkbox" data-ov="coords"> Coordinates</label>
+      <label class="chk"><input type="checkbox" data-ov="dim"> Dimension</label>
+      <label class="chk"><input type="checkbox" data-ov="hp"> Health &amp; food</label>
+      <label class="chk"><input type="checkbox" data-ov="status"> Connection status</label>
+      <label class="chk"><input type="checkbox" data-ov="clock"> Clock</label>
+      <div class="sep"></div>
+      <div class="row"><button class="btn" id="ovAll">Show all</button><button class="btn" id="ovNone">Hide all</button></div>
+    </div>
+  </div>
+  <label title="How far around each bot the world is drawn">View
+    <select class="btn" id="radius"><option value="32">32</option><option value="48">48</option><option value="64">64</option></select>
+  </label>
+  <label title="Frame rate of each camera. A camera you make big always runs at full speed.">FPS
+    <select class="btn" id="fps"><option value="5">5</option><option value="10">10</option><option value="15">15</option><option value="20">20</option><option value="30">30</option><option value="0">Full</option></select>
+  </label>
+  <label class="chk" style="color:var(--txt)" title="Draw mobs, players and items"><input type="checkbox" id="ents"> Entities</label>
+  <div class="grow"></div>
+  <span id="count" style="color:var(--dim)"></span>
+  <button class="btn" id="hideTop" title="Hide this bar (show it again with the button at the top)">⌃</button>
+  <button class="btn" id="fs" title="Full screen">⛶</button>
+  <a class="btn" href="/" title="Back to the dashboard">Dashboard</a>
+</div>
+<button class="btn" id="showtop">⌄ Show bar</button>
+<div id="wall"></div>
+<div id="picker"><input id="pickQ" placeholder="Search bots…"><div id="pickList"></div></div>
+<div id="toast"></div>
+<script src="/control/camwall.js"></script>
+</body>
+</html>

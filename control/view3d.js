@@ -17,6 +17,10 @@
   document.title = SCHEM ? SCHEM + ' — 3D preview' : INST + ' — textured 3D';
   if (SCHEM) document.body.classList.add('schem');
   var EMBED = new URLSearchParams(location.search).get('embed') === '1';
+  // Cam Wall tile (control/camwall.html): no HUD/buttons/crosshair (the wall draws its own overlays), an optional
+  // frame-rate cap (?fps=N) so many tiles share one GPU, and a postMessage link to the wall page (see wallLink below).
+  var WALL = !SCHEM && new URLSearchParams(location.search).get('wall') === '1';
+  if (WALL) { EMBED = true; document.body.classList.add('wall'); }
   if (EMBED) {
     document.body.classList.add('embed');
     $('full').onclick = function () {
@@ -471,7 +475,8 @@
   worker.postMessage({ t: 'init', url: location.origin + '/mcassets/' + VER + '/models.json?v=4' });
 
   // ------------------------------------------------------------------------------------------- world feed
-  var radius = 48, hash = '', polling = false;
+  var radius = ({ 32: 1, 48: 1, 64: 1, 96: 1 })[new URLSearchParams(location.search).get('r')] ? +new URLSearchParams(location.search).get('r') : 48;
+  var hash = '', polling = false;
   function pollBlocks() {
     if (SCHEM || !ready || polling || workerBusy) return;
     polling = true;
@@ -776,17 +781,41 @@
   function curPose() {
     if (!pose) return null;
     if (!prev) return pose;
-    var t = Math.min(1, (performance.now() - poseAt) / 50);
+    var t = Math.min(1, (performance.now() - poseAt) / poseSpan);
     var dy = ((pose.yaw - prev.yaw + 540) % 360) - 180;
     return { x: prev.x + (pose.x - prev.x) * t, y: prev.y + (pose.y - prev.y) * t, z: prev.z + (pose.z - prev.z) * t,
              yaw: prev.yaw + dy * t, pitch: prev.pitch + (pose.pitch - prev.pitch) * t };
   }
-  (function openStream() {
-    if (SCHEM) return;
-    var es = new EventSource('/api/instances/' + encodeURIComponent(INST) + '/viewer/stream');
+  var poseSpan = 50;           // ms to glide between two poses: one SSE tick (~20 Hz), or one poll in Cam Wall mode
+  var es = null, esRetry = 0;
+  function openStream() {
+    if (SCHEM || es) return;
+    es = new EventSource('/api/instances/' + encodeURIComponent(INST) + '/viewer/stream');
     es.onmessage = function (ev) { try { applyState(JSON.parse(ev.data)); } catch (_) {} };
-    es.onerror = function () { es.close(); setTimeout(openStream, 3000); };
-  })();
+    es.onerror = function () { if (es) es.close(); es = null; clearTimeout(esRetry); esRetry = setTimeout(feedMode, 3000); };
+  }
+  // A browser keeps only ~6 connections open per server (HTTP/1.1, e.g. http://127.0.0.1:8765), and every SSE stream
+  // holds one for good. A Cam Wall with many tiles would use them all up and nothing else could load, so wall tiles
+  // poll the bot's state 4x a second instead; only the camera shown big (uncapped) gets the smooth live stream.
+  var statePoll = 0, statePolling = false;
+  function pollState() {
+    if (statePolling) return;
+    statePolling = true;
+    fetch('/api/instances/' + encodeURIComponent(INST) + '/viewer/state', { credentials: 'same-origin', cache: 'no-store' })
+      .then(function (r) { return r.ok ? r.json() : null; }).then(function (d) { if (d) applyState(d); })
+      .catch(function () {}).then(function () { statePolling = false; });
+  }
+  function feedMode() {
+    if (SCHEM) return;
+    if (!WALL || !maxFps) {
+      if (statePoll) { clearInterval(statePoll); statePoll = 0; }
+      poseSpan = 50; openStream();
+    } else {
+      if (es) { es.close(); es = null; } clearTimeout(esRetry);
+      poseSpan = 250;
+      if (!statePoll) { statePoll = setInterval(pollState, 250); pollState(); }
+    }
+  }
 
   // ------------------------------------------------------------------------------------------- camera + input
   var QS = new URLSearchParams(location.search);
@@ -826,6 +855,34 @@
     drag = { x: e.clientX, y: e.clientY };
   });
   cv.addEventListener('wheel', function (e) { e.preventDefault(); orbit.dist = Math.max(2, Math.min(SCHEM ? 4000 : 120, orbit.dist * (e.deltaY > 0 ? 1.12 : 0.89))); }, { passive: false });
+
+  // Cam Wall link: the wall page (same origin, our parent) sends {abmWall:1, cam, fps, r, ents, reset} and gets this
+  // tile's position / dimension / health back twice a second for its overlays.
+  if (WALL && window.parent !== window) {
+    addEventListener('message', function (e) {
+      var m = e.data;
+      if (e.origin !== location.origin || !m || m.abmWall !== 1) return;
+      if (m.cam && ({ '1st': 1, '3rd': 1, orbit: 1 })[m.cam]) {
+        cam = m.cam;
+        document.querySelectorAll('#bar button[data-cam]').forEach(function (o) { o.classList.toggle('on', o.dataset.cam === cam); });
+      }
+      if (m.fps !== undefined) { maxFps = Math.max(0, Math.min(120, +m.fps || 0)); lastDraw = 0; feedMode(); }
+      if (m.r && ({ 32: 1, 48: 1, 64: 1, 96: 1 })[m.r] && +m.r !== radius) { radius = +m.r; hash = ''; }
+      if (m.ents !== undefined) showEnts = !!m.ents;
+      if (m.reset) { orbit.yaw = 30; orbit.pitch = 25; orbit.dist = 12; }
+    });
+    addEventListener('keydown', function (e) {            // Esc inside a big camera goes back to the grid
+      if (e.key === 'Escape') try { window.parent.postMessage({ abmCam: 1, key: 'Escape' }, location.origin); } catch (_) {}
+    });
+    setInterval(function () {
+      var p = pose ? curPose() : null, s = lastState || {};
+      try {
+        window.parent.postMessage({ abmCam: 1, inst: INST, cam: cam,
+          pos: p ? [p.x, p.y, p.z] : null, dim: dim || '', health: s.health, food: s.food,
+          err: feedErr || '', live: !!(stats.lastBox && Date.now() - stats.lastBox < 8000) }, location.origin);
+      } catch (_) {}
+    }, 500);
+  }
 
   function mul(a, b) { var o = new Float32Array(16); for (var c = 0; c < 4; c++) for (var r = 0; r < 4; r++) { var s = 0; for (var k = 0; k < 4; k++) s += a[k * 4 + r] * b[c * 4 + k]; o[c * 4 + r] = s; } return o; }
   function persp(fy, asp, n, f) { var t = 1 / Math.tan(fy / 2), nf = 1 / (n - f); return new Float32Array([t / asp, 0, 0, 0, 0, t, 0, 0, 0, 0, (f + n) * nf, -1, 0, 0, 2 * f * n * nf, 0]); }
@@ -1406,8 +1463,15 @@
     gl.vertexAttribPointer(L.T, 2, gl.FLOAT, false, 32, 12);
     gl.vertexAttribPointer(L.C, 3, gl.FLOAT, false, 32, 20);
   }
+  var maxFps = Math.max(0, Math.min(120, +new URLSearchParams(location.search).get('fps') || 0)), lastDraw = 0;
+  feedMode();
   function frame() {
     requestAnimationFrame(frame);
+    if (maxFps) {                     // capped (Cam Wall background tile): skip this frame, the canvas keeps the last one
+      var tnow = performance.now();
+      if (tnow - lastDraw < 1000 / maxFps - 4) return;
+      lastDraw = tnow;
+    }
     var dpr = Math.min(2, devicePixelRatio || 1), w = Math.round(cv.clientWidth * dpr), h = Math.round(cv.clientHeight * dpr);
     if (cv.width !== w || cv.height !== h) { cv.width = w; cv.height = h; }
     gl.viewport(0, 0, w, h);
