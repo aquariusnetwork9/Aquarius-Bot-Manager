@@ -4973,6 +4973,77 @@ def _launcher_files(root):
     return {"launch": launch}
 
 
+def import_pearlplus_plugin_data(directory, log=print):
+    """Copy the external PearlPlus plugin's pearl list (plugins/config/pearlplus.json) into the
+    built-in PearlPlus of AquariusProxy (config.json client.extra.pearlPlus), which never reads the
+    plugin file. Only for a STOPPED bot: a running bot rewrites config.json from memory.
+
+    If config.json has no pearlPlus block yet (a ZenithProxy config), the whole plugin config is
+    copied (settings + pearls + whitelist). Otherwise only pearls and whitelist entries are merged,
+    and what the built-in already has wins: an old pearl is skipped when that player already has the
+    same pearl id, or when any player already has a pearl at the same coordinates (the chamber was
+    registered again). The plugin file is left untouched. Returns the number of pearls added."""
+    src = os.path.join(directory, "plugins", "config", "pearlplus.json")
+    cfg_file = os.path.join(directory, "config.json")
+    if not (os.path.isfile(src) and os.path.isfile(cfg_file)):
+        return 0
+    try:
+        with open(src, encoding="utf-8") as f:
+            old = json.load(f)
+        with open(cfg_file, encoding="utf-8") as f:
+            conf = json.load(f)
+    except (OSError, ValueError) as e:
+        log(f"[warn] pearl import skipped: {e}")
+        return 0
+    old_players = old.get("players") or {}
+    old_wl = old.get("whitelist") or {}
+    if not isinstance(old_players, dict) or not (old_players or old_wl):
+        return 0
+    extra = conf.setdefault("client", {}).setdefault("extra", {})
+    pp = extra.get("pearlPlus")
+    if not isinstance(pp, dict):
+        extra["pearlPlus"] = pp = {k: v for k, v in old.items() if k not in ("players", "whitelist")}
+    players = pp.setdefault("players", {})
+    wl = pp.setdefault("whitelist", {})
+    taken = {(p.get("x"), p.get("y"), p.get("z"))
+             for e in players.values() for p in (e.get("pearls") or {}).values()}
+    added = skipped = 0
+    for uuid, e in old_players.items():
+        pearls = e.get("pearls") or {}
+        for pid in sorted(pearls, key=lambda k: k != e.get("defaultPearlId")):
+            p = pearls[pid]
+            c = (p.get("x"), p.get("y"), p.get("z"))
+            cur = players.get(uuid)
+            if (cur and pid in (cur.get("pearls") or {})) or c in taken:
+                skipped += 1
+                continue
+            if cur is None:
+                cur = players[uuid] = {"playerName": e.get("playerName"),
+                                       "defaultPearlId": e.get("defaultPearlId") or pid, "pearls": {}}
+            cur.setdefault("pearls", {})[pid] = {"pearlId": pid, "x": c[0], "y": c[1], "z": c[2]}
+            if not cur.get("defaultPearlId"):
+                cur["defaultPearlId"] = pid
+            taken.add(c)
+            added += 1
+    wl_added = 0
+    for uuid, w in old_wl.items():
+        if uuid not in wl:
+            wl[uuid] = w
+            wl_added += 1
+    if not (added or wl_added):
+        if skipped:
+            log(f"pearls: all {skipped} PearlPlus plugin pearl(s) already in the built-in list")
+        return 0
+    tmp = cfg_file + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(conf, f, indent=2)
+    os.replace(tmp, cfg_file)
+    log(f"pearls: imported {added} pearl(s) from the PearlPlus plugin into the built-in PearlPlus"
+        + (f", {skipped} already there" if skipped else "")
+        + (f", {wl_added} whitelist entr{'y' if wl_added == 1 else 'ies'}" if wl_added else ""))
+    return added
+
+
 def migrate_to_aquarius(cfg_path, name):
     """Migrate a ZenithProxy bot to AquariusProxy IN PLACE, keeping config.json + the account
     (mc_auth_cache.json). Background job; poll MIGRATE_JOB.
@@ -5072,6 +5143,12 @@ def migrate_to_aquarius(cfg_path, name):
                     json.dump(lc, f, indent=2)
                 os.replace(ltmp, lc_path)
                 log(f"placed launcher/AquariusProxy.jar and pinned launch_config.json -> {tag} (auto_update off)")
+                # 7) carry the PearlPlus plugin's pearl list over (the built-in ignores the plugin
+                #    file). config.json is in the backup, so Roll back undoes this too.
+                try:
+                    import_pearlplus_plugin_data(directory, log)
+                except Exception as e:      # never undo a good migration over the pearl list
+                    log(f"[warn] pearl import failed: {e} (run `manager.py import-pearls {name}` with the bot stopped)")
             except Exception as e:
                 log(f"[error] {e} — putting the backup back")
                 aq = os.path.join(directory, "launcher", "AquariusProxy.jar")
@@ -5086,7 +5163,7 @@ def migrate_to_aquarius(cfg_path, name):
                 raise ValueError(f"migration failed and was undone: {e}")
         finally:
             shutil.rmtree(tmp, ignore_errors=True)
-        # 7) start
+        # 8) start
         log("starting bot…")
         start(inst)
         log("✓ migration done — AquariusProxy jar pinned, account + settings kept.")
@@ -12572,6 +12649,9 @@ def main():
     p = sub.add_parser("send", help="send a command to an instance's live console")
     p.add_argument("name")
     p.add_argument("command", nargs="+", help="the command (quote it or pass as words)")
+    p = sub.add_parser("import-pearls", help="copy the PearlPlus plugin's pearls into the built-in "
+                                             "AquariusProxy PearlPlus (bot must be stopped)")
+    p.add_argument("name")
     p = sub.add_parser("discover")
     p.add_argument("basedir")
 
@@ -12782,6 +12862,14 @@ def main():
             print(f"{args.name}: sent")
         except ValueError as e:
             die(str(e))
+    elif args.cmd == "import-pearls":
+        inst = cfg["by_name"].get(args.name) or die(f"no such instance: {args.name}")
+        if instance_status(inst) == "running":
+            die(f"{args.name} is running: stop it first (a running bot overwrites config.json), "
+                f"or use `pearlplus add` in its console")
+        n = import_pearlplus_plugin_data(inst["dir"], lambda m: print(f"{args.name}: {m}"))
+        if not n:
+            print(f"{args.name}: nothing to import")
     elif args.cmd == "add":
         sk = [s for s in args.stop_keys.split(",") if s.strip()] if args.stop_keys else None
         try:
