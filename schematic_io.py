@@ -16,7 +16,7 @@ import threading
 import zlib
 
 EXTS = (".litematic", ".nbt", ".schem", ".schematic")
-BUILDABLE = (".litematic", ".nbt")
+BUILDABLE = (".litematic", ".nbt", ".schem", ".schematic")
 AIR = ("minecraft:air", "minecraft:cave_air", "minecraft:void_air", "minecraft:structure_void")
 
 # names Mojang changed: old -> current (applied before any lookup), and current -> what 1.21.4 calls it

@@ -122,14 +122,14 @@ async function bldLoadFiles(){
   let d; try{ d=await(await fetch(bldApi(),{cache:'no-store'})).json(); }catch(e){ d={error:String(e)}; }
   if(BLD.inst!==inst) return;
   if(d.error){ const f=$('bldFiles'); if(f) f.innerHTML='<div class="acr-dim">'+esc(d.error)+'</div>'; return; }
-  BLD.files=d.files||[]; BLD.versions=d.versions||[]; BLD.maxUp=d.max_upload||BLD.maxUp;
+  BLD.files=d.files||[]; BLD.series=d.series||[]; BLD.versions=d.versions||[]; BLD.maxUp=d.max_upload||BLD.maxUp;
   if(!BLD.ver||BLD.versions.indexOf(BLD.ver)<0) BLD.ver=BLD.versions[BLD.versions.length-1]||'';
   const vs=$('bldVer'); if(vs&&(acrChanged('bldv',[BLD.versions,BLD.ver])||!vs.options.length)){ vs.innerHTML=BLD.versions.map(v=>'<option'+(v===BLD.ver?' selected':'')+'>'+esc(v)+'</option>').join(''); }
   const dir=$('bldDir'); if(dir) dir.textContent=d.dir?('Folder: '+d.dir):'';
   bldTexCheck();
   if(BLD.sel&&!BLD.files.some(f=>f.name===BLD.sel)){ BLD.sel=null; BLD.info=null; bldPreview(true); bldRenderMats(); }
   if(!BLD.sel){ const lit=bldCfgLit(); const cur=lit&&lit.schematicFile; const pick=BLD.files.find(f=>f.name===cur)||null; if(pick) bldSelect(pick.name); }
-  bldRenderFiles();
+  bldRenderFiles(); bldRenderSeries();
 }
 function bldRenderFiles(){
   const el=$('bldFiles'); if(!el) return;
@@ -349,7 +349,7 @@ function bldRenderCtl(force){
   const seg=(v,cmd,opts)=>'<span class="acr-seg">'+opts.map(o=>'<button class="'+(v===o?'on':'')+'" onclick="bldRun(\''+cmd+' '+o+'\')">'+o+'</button>').join('')+'</span>';
   el.innerHTML='<div class="bld-grid">'
     +'<span>Loaded schematic<small>'+(loaded?esc(loaded):'none')+'</small></span><span class="acr-row">'
-      +(BLD.sel?'<button class="vw-qbtn"'+(canLoad?'':' disabled title="the bot builds .litematic and .nbt"')+' onclick="bldRun(\'litematica load '+jsq(BLD.sel)+'\')">Load '+esc(BLD.sel.length>22?BLD.sel.slice(0,20)+'…':BLD.sel)+'</button>':'<span class="acr-dim">pick a file</span>')+'</span>'
+      +(BLD.sel?'<button class="vw-qbtn"'+(canLoad?'':' disabled title="not a schematic the bot can build"')+' onclick="bldRun(\'litematica load '+jsq(BLD.sel)+'\')">Load '+esc(BLD.sel.length>22?BLD.sel.slice(0,20)+'…':BLD.sel)+'</button>':'<span class="acr-dim">pick a file</span>')+'</span>'
     +'<span>Build origin<small>the schematic\'s lowest corner goes here</small></span><span class="acr-row"><button class="vw-qbtn" onclick="bldRun(\'litematica origin here\')" title="where the bot stands now">Bot\'s position</button></span>'
     +'<span class="acr-row wide" style="justify-content:flex-end"><span class="acr-dim" style="margin-right:auto">or type it</span>'+bldXYZ('bldO',lit.originSet?[lit.originX,lit.originY,lit.originZ]:null)
       +'<button class="vw-qbtn" onclick="const v=bldReadXYZ(\'bldO\');if(!v)return alert(\'Enter whole-number X, Y and Z.\');bldRun(\'litematica origin \'+v.join(\' \'))">Set</button></span>'
@@ -363,6 +363,18 @@ function bldRenderCtl(force){
       +'<button class="vw-qbtn" onclick="const v=$(\'bldScaf\').value.trim().toLowerCase().replace(/ /g,\'_\');if(v)bldRun(\'litematica scaffold \'+v)">Set</button></span>'
     +'<span>Reach<small>blocks, 2 to 6</small></span><span class="acr-row"><input class="acr-in n" id="bldReach" type="number" min="2" max="6" step="0.5" value="'+(lit.reach||4.5)+'">'
       +'<button class="vw-qbtn" onclick="const v=parseFloat($(\'bldReach\').value);if(v>=2&&v<=6)bldRun(\'litematica reach \'+v);else alert(\'2 to 6\')">Set</button></span>'
+    +'<span class="wide" style="border-top:1px dashed #ffffff14;margin-top:.3rem;padding-top:.45rem;color:var(--dim);font-size:.66rem;text-transform:uppercase;letter-spacing:.06em">Convert &amp; split</span>'
+    +'<span>Convert selected<small>'+(BLD.sel?esc(BLD.sel):'pick a file')+'</small></span><span class="acr-row">'+['litematic','schem','nbt'].map(f=>'<button class="vw-qbtn"'+(BLD.sel?'':' disabled')+' onclick="bldRun(\'litematica convert '+jsq(BLD.sel||'')+' --to='+f+'\');setTimeout(bldLoadFiles,4000)">.'+f+'</button>').join('')+'</span>'
+    +'<span>Split selected<small>cut a huge build into parts; several bots can share them</small></span><span class="acr-row"><input class="acr-in n" id="bldSplitN" type="number" min="500" step="1000" value="'+(lit.splitBlocks||20000)+'" title="blocks per part"><span class="acr-dim">per part</span></span>'
+    +'<span>Leave out natural terrain<small>stone, deepslate, blackstone, dirt, grass, ores… (for builds saved with the ground)</small></span><span class="vw-sw'+(BLD.splitTerrain?' on':'')+'" onclick="BLD.splitTerrain=!BLD.splitTerrain;bldRenderCtl(true)"><i></i></span>'
+    +'<span class="acr-row wide" style="justify-content:flex-end"><input class="acr-in" id="bldSplitEx" style="flex:1;min-width:0" placeholder="also leave out (comma list, optional)"><input class="acr-in" id="bldSplitArea" style="width:150px" placeholder="area x0,z0,x1,z1 (optional)">'
+      +'<button class="vw-qbtn"'+(BLD.sel?'':' disabled')+' onclick="bldSplit()">Split</button><button class="vw-qbtn" onclick="bldRun(\'litematica tools\')" title="progress of the last split / convert">Progress</button></span>'
+    +'<span class="wide" style="border-top:1px dashed #ffffff14;margin-top:.3rem;padding-top:.45rem;color:var(--dim);font-size:.66rem;text-transform:uppercase;letter-spacing:.06em">Series &amp; fleet</span>'
+    +'<span class="wide" id="bldSeries"></span>'
+    +'<span>Fleet name<small>the name this bot claims parts under</small></span><span class="acr-row"><input class="acr-in" id="bldFleet" style="width:120px" value="'+esc(lit.fleetName||'')+'" placeholder="account name">'
+      +'<button class="vw-qbtn" onclick="const v=$(\'bldFleet\').value.trim();if(v)bldRun(\'litematica fleet name \'+v)">Set</button></span>'
+    +'<span>Schematics folder<small>give every fleet bot the same folder</small></span><span class="acr-row wide" style="justify-content:flex-end"><input class="acr-in" id="bldFolder" style="flex:1;min-width:0" value="'+esc(lit.schematicsDir||'run/schematics')+'">'
+      +'<button class="vw-qbtn" onclick="const v=$(\'bldFolder\').value.trim();if(v)bldRun(\'litematica folder \'+v);setTimeout(bldLoadFiles,1500)">Set</button></span>'
     +'<span class="wide" style="border-top:1px dashed #ffffff14;margin-top:.3rem;padding-top:.45rem;color:var(--dim);font-size:.66rem;text-transform:uppercase;letter-spacing:.06em">Restocking</span>'
     +'<span>Storage area<small>'+(lit.storageSet?lit.storageX1+' '+lit.storageY1+' '+lit.storageZ1+' to '+lit.storageX2+' '+lit.storageY2+' '+lit.storageZ2:'chests within '+(lit.restockRadius||16)+' of the origin')+'</small></span>'
       +(lit.storageSet?'<span class="acr-row"><button class="vw-qbtn" onclick="bldRun(\'litematica storage clear\')">Clear</button></span>':'<span></span>')
@@ -381,6 +393,31 @@ function bldRenderCtl(force){
     +'<span>Search radius<small>when no storage area is set</small></span><span class="acr-row"><input class="acr-in n" id="bldRad" type="number" min="1" max="64" value="'+(lit.restockRadius||16)+'">'
       +'<button class="vw-qbtn" onclick="const v=parseInt($(\'bldRad\').value,10);if(v>0)bldRun(\'litematica restock radius \'+v)">Set</button></span>'
     +'</div>';
+  bldRenderSeries();
+}
+function bldSplit(){
+  if(!BLD.sel) return;
+  const n=parseInt(($('bldSplitN')||{}).value,10)||20000, ex=(($('bldSplitEx')||{}).value||'').trim().replace(/\s+/g,''), ar=(($('bldSplitArea')||{}).value||'').trim().replace(/\s+/g,'');
+  if(ar&&!/^-?\d+,-?\d+,-?\d+,-?\d+$/.test(ar)) return alert('Area is x0,z0,x1,z1 inside the schematic, e.g. 0,0,255,255');
+  bldRun('litematica split '+BLD.sel+' --blocks='+n+(BLD.splitTerrain?' --terrain':'')+(ex?' --exclude='+ex:'')+(ar?' --area='+ar:''));
+  setTimeout(bldLoadFiles,5000);
+}
+function bldRenderSeries(){
+  const el=$('bldSeries'); if(!el||el.contains(document.activeElement)) return;
+  const lit=bldCfgLit()||{}, cur=lit.seriesDir||'', S=BLD.series||[];
+  if(!S.length){ el.innerHTML='<div class="acr-dim">No split builds yet. Split a schematic above; its parts show up here.</div>'; return; }
+  el.innerHTML=S.map(x=>{
+    const pc=x.blocks?Math.floor(x.doneBlocks*1000/x.blocks)/10:0, on=x.name===cur;
+    return '<div class="bld-f'+(on?' on':'')+'" style="cursor:default;display:block">'
+      +'<div style="display:flex;align-items:center;gap:.4rem"><b>'+esc(x.name)+'</b>'+(on?'<span class="bld-tag cur">this bot</span>':'')+'<span style="flex:1"></span>'
+      +(on?'<button class="vw-qbtn" onclick="bldRun(\'litematica series status\')">Status</button><button class="vw-qbtn" onclick="bldRun(\'litematica series materials\')" title="writes materials.txt with what the whole series needs">Materials</button><button class="vw-qbtn" onclick="bldRun(\'litematica series off\')">Leave</button>'
+          :'<button class="vw-qbtn" onclick="bldRun(\'litematica series '+jsq(x.name)+'\');setTimeout(bldLoadFiles,1500)">Use on this bot</button>')
+      +'<button class="vw-qbtn" onclick="if(confirm(\'Forget which parts are done in '+jsq(x.name)+'? Every part becomes free again.\'))bldRun(\'litematica series reset\')"'+(on?'':' disabled')+'>Reset</button></div>'
+      +'<small class="acr-dim">'+x.parts+' parts · '+(x.blocks||0).toLocaleString()+' blocks'+(x.excluded?' · '+x.excluded+' terrain types left out':'')+' · from '+esc(x.source||'?')
+      +(x.origin?' · origin '+x.origin.join(' '):' · origin not set')+'</small>'
+      +'<div class="bld-bar"><i style="width:'+pc+'%"></i></div><small class="acr-dim">'+x.done+' / '+x.parts+' parts done ('+pc+'%)'
+      +(x.active.length?' · building: '+x.active.map(a=>esc(a.bot)+' #'+a.part+' '+a.placed+'/'+a.blocks).join(', '):'')+'</small></div>';
+  }).join('');
 }
 function bldGhost(){
   try{ localStorage.setItem('abm3dGhost','1'); }catch(e){}

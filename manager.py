@@ -10503,6 +10503,39 @@ class Handler(BaseHTTPRequestHandler):
             pass
         return sorted(out, key=lambda v: [int(x) if x.isdigit() else 0 for x in v.split(".")]), base
 
+    @staticmethod
+    def _schem_series(d):
+        out = []
+        try:
+            names = sorted(os.listdir(d))
+        except OSError:
+            return out
+        now = time.time() * 1000
+        for fn in names:
+            mf = os.path.join(d, fn, "series.json")
+            if not os.path.isfile(mf):
+                continue
+            try:
+                with open(mf, encoding="utf-8") as f:
+                    m = json.load(f)
+                claims = {}
+                cf = os.path.join(d, fn, "claims.json")
+                if os.path.isfile(cf):
+                    with open(cf, encoding="utf-8") as f:
+                        claims = (json.load(f) or {}).get("parts") or {}
+            except (OSError, ValueError):
+                continue
+            parts = m.get("parts") or []
+            done = [k for k, c in claims.items() if c.get("state") == "done"]
+            active = [{"bot": c.get("bot"), "part": int(k) + 1, "placed": c.get("placed", 0),
+                       "blocks": parts[int(k)]["blocks"] if int(k) < len(parts) else 0}
+                      for k, c in claims.items() if c.get("state") == "active" and now - (c.get("heartbeat") or 0) < 600000]
+            out.append({"name": fn, "source": m.get("source"), "parts": len(parts), "blocks": m.get("totalBlocks", 0),
+                        "done": len(done), "doneBlocks": sum(parts[int(k)]["blocks"] for k in done if int(k) < len(parts)),
+                        "active": active, "origin": [m.get("originX"), m.get("originY"), m.get("originZ")] if m.get("originSet") else None,
+                        "excluded": len(m.get("excluded") or [])})
+        return out
+
     def _schem_info(self, g):
         vers, base = self._schem_versions()
         info = g.summary()
@@ -10533,7 +10566,8 @@ class Handler(BaseHTTPRequestHandler):
                 pass
             files.sort(key=lambda f: -f["mtime"])
             vers, _ = self._schem_versions()
-            return self._json({"dir": d, "files": files, "versions": vers, "max_upload": self.SCHEM_MAX_UPLOAD})
+            return self._json({"dir": d, "files": files, "series": self._schem_series(d), "versions": vers,
+                               "max_upload": self.SCHEM_MAX_UPLOAD})
         fn, fp = self._schem_file(inst, q)
         if not fp:
             return self._json({"error": "no such schematic"}, 404)
