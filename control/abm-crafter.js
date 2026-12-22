@@ -233,6 +233,7 @@ function acrBuild(){
             <option value="potion">Potion (brewing stand)</option><option value="trim">Armor trim (smithing table)</option>
             <option value="mapzoom">Zoom out carried map (once)</option><option value="maplock">Lock carried map (once)</option>
             <option value="repair">Repair damaged copies (once)</option>
+            <option value="recolor">Recolour shulker boxes (once)</option>
           </select>
         </div>
         <div id="acrAdd"></div>
@@ -336,6 +337,8 @@ function acrTargetInfo(k){
     return {pic:vwIconHtml(p[0],{trim:{pattern:p[1],material:p[2]}}),label:p[0].replace(/_/g,' ')+' · '+p[1]+' trim',sub:p[2]+' material',readd:p.length===3?(n=>'autocraft add trim '+p.join(' ')+' '+n):null}; }
   if(kind==='repair') return {pic:rest==='all'?vwIconHtml('anvil'):vwIconHtml(rest),label:'Repair '+(rest==='all'?'all damaged items':rest.replace(/_/g,' '))+' (once)',sub:'combines damaged unenchanted copies, removes itself when done'};
   if(kind==='mapzoom'||kind==='maplock') return {pic:vwIconHtml('filled_map'),label:kind==='mapzoom'?'Zoom out map (once)':'Lock map (once)',sub:'map #'+rest+', removes itself when done'};
+  if(kind==='recolor') return {pic:vwIconHtml(rest+'_shulker_box'),label:'Recolour shulker boxes · '+DYE_NAME(rest),sub:'other colours in the source chests turn '+rest.replace('_',' ')+', contents and names kept; removes itself when done',sw:DYE_RGB[rest]!=null?DYE_HEX(rest):null,
+    all:true,readd:n=>'autocraft add recolor '+rest+' '+n};
   if(kind==='tipped') return {pic:vwIconHtml('tipped_arrow'),label:'Tipped arrows',sub:rest.replace(/^minecraft:/,'')};
   if(kind==='dyed'){ const p=rest.split(':'), item=p[0], dyes=(p[1]||'').split(',').filter(Boolean);
     return {pic:vwIconHtml(item),label:'Dyed '+item.replace(/_/g,' '),sub:dyes.join(' + '),sw:leatherHex(dyes),readd:n=>'autocraft add dyed '+item+' '+dyes.join('+')+' '+n}; }
@@ -353,7 +356,8 @@ function acrRenderTargets(){
   el.innerHTML=keys.map(k=>{ const f=acrTargetInfo(k);
     return '<div class="acr-tgt"><div class="vw-slot" style="display:flex;align-items:center;justify-content:center">'+f.pic+'</div>'
       +'<div class="acr-k" title="'+esc(k)+'">'+esc(f.label)+(f.sw?' <span class="fw-dot" style="background:'+f.sw+'"></span>':'')+'<small>'+esc(f.sub||k)+'</small></div>'
-      +(f.readd?'<input class="acr-in n" type="number" min="1" value="'+t[k]+'" title="target count" onchange="acrSetCount(\''+esc(jsq(k))+'\',this.value)">'
+      +(f.all&&t[k]>=100000?'<span style="font-family:var(--mono);font-size:.74rem" title="every shulker box of another colour">all</span>'
+       :f.readd?'<input class="acr-in n" type="number" min="1" value="'+t[k]+'" title="target count" onchange="acrSetCount(\''+esc(jsq(k))+'\',this.value)">'
                :'<span style="font-family:var(--mono);font-size:.74rem" title="to change, remove it and add again while the bot carries the original">×'+t[k]+'</span>')
       +'<button class="acr-x" title="remove" onclick="acrRun(\'autocraft del '+esc(jsq(k))+'\')">✕</button></div>'; }).join('')
     +'<div class="acr-row" style="justify-content:flex-end;margin-top:.4rem"><button class="acr-x" onclick="if(confirm(\'Remove every AutoCrafter target on '+jsq(ACR.inst)+'?\'))acrRun(\'autocraft clear\')">Clear all</button></div>';
@@ -397,6 +401,12 @@ function acrRenderAdd(keep){
       +'<label class="bd-bot acr-dim" style="display:flex;align-items:center;gap:.25rem"><input type="checkbox" id="acrRepAll" onchange="$(\'acrRepItem\').disabled=this.checked">every damaged item</label>'+go+'</div>'
       +'<datalist id="acrRepList">'+REPAIRABLE.map(i=>'<option value="'+i+'">').join('')+'</datalist>'
       +'<div class="acr-dim" style="margin-top:.3rem">Takes damaged copies from the source chests, joins the two most worn ones in the 2x2 grid when their durability fits in one item, and puts the results back. Enchanted, trimmed, renamed, dyed and unbreakable items are never touched.</div>';
+  } else if(k==='recolor'){
+    const col=ACR.recolorColor||'red', all=ACR.recolorAll!==false;
+    h='<div class="acr-row">'+swatches(col,'ACR.recolorColor=\'$C\';acrRenderAdd()')+'<span class="acr-dim">'+DYE_NAME(col)+'</span></div>'
+      +'<div class="acr-row" style="margin-top:.4rem"><span class="acr-seg">'+[['all','All of them'],['n','How many']].map(([v,l])=>'<button class="'+((v==='all')===all?'on':'')+'" onclick="ACR.recolorAll='+(v==='all')+';acrRenderAdd()">'+l+'</button>').join('')+'</span>'
+      +(all?'':cnt)+go+'</div>'
+      +'<div class="acr-dim" style="margin-top:.3rem">Takes shulker boxes of other colours from the source chests, dyes them '+col.replace('_',' ')+' in the 2x2 grid (1 dye each) and puts them back, or in the output chest when one is set. Contents and names are kept. If there isn’t enough '+col+'_dye it crafts it first from what the chests hold, such as flowers. The bot’s own shulker boxes are never touched. The target removes itself when done.</div>';
   } else if(k==='mapzoom'||k==='maplock'){
     h='<div class="acr-row">'+go+'</div><div class="acr-dim" style="margin-top:.3rem">The bot must carry the filled map. '+(k==='mapzoom'?'Zooms it out one level (1 paper)':'Locks it (1 glass pane)')+' at a cartography table, then the target removes itself.</div>';
   } else {
@@ -418,7 +428,7 @@ function acrDyePick(c){ const i=ACR.dyes.indexOf(c); if(i>=0) ACR.dyes.splice(i,
 function acrDyeOut(){ const o=$('acrDyeOut'); if(!o) return; const hx=leatherHex(ACR.dyes);
   o.innerHTML=ACR.dyes.length?('<span class="fw-dot" style="background:'+hx+'"></span>'+hx+' · '+ACR.dyes.join(' + ')):'pick 1-8 dyes'; }
 function acrAdd(){
-  const k=ACR.addKind, n=parseInt(($('acrN')||{}).value,10); if(!(n>=1)&&k!=='mapzoom'&&k!=='maplock'&&k!=='repair') return alert('Enter a count of 1 or more.');
+  const k=ACR.addKind, n=parseInt(($('acrN')||{}).value,10); if(!(n>=1)&&k!=='mapzoom'&&k!=='maplock'&&k!=='repair'&&!(k==='recolor'&&ACR.recolorAll!==false)) return alert('Enter a count of 1 or more.');
   let cmd;
   if(k==='item'){ const it=(($('acrItem')||{}).value||'').trim().toLowerCase().replace(/^minecraft:/,'').replace(/ /g,'_'); if(!it) return alert('Type an item name.'); cmd='autocraft add '+it+' '+n; }
   else if(k==='banner'||k==='shield'||k==='firework'){ const d=($('acrDesign')||{}).value; if(!d) return; cmd='autocraft add '+k+' '+d+' '+n; }
@@ -428,6 +438,7 @@ function acrAdd(){
   else if(k==='mapzoom'||k==='maplock') cmd='autocraft add '+k;
   else if(k==='repair'){ const all=($('acrRepAll')||{}).checked, it=(($('acrRepItem')||{}).value||'').trim().toLowerCase().replace(/^minecraft:/,'').replace(/ /g,'_');
     if(!all&&!it) return alert('Type an item, or tick "every damaged item".'); cmd='autocraft add repair '+(all?'all':it); }
+  else if(k==='recolor') cmd='autocraft add recolor '+(ACR.recolorColor||'red')+' '+(ACR.recolorAll!==false?'all':n);
   else if(k==='pot') cmd='autocraft add pot '+['back','left','right','front'].map(f=>$('acrPot_'+f).value).join(' ')+' '+n;
   else cmd='autocraft add '+k+' '+n;
   acrRun(cmd);
