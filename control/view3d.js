@@ -3,7 +3,8 @@
  * Data:  /api/instances/<bot>/viewer/blocks  (AquariusProxy /viewer/blocks: raw block-state ids around the bot,
  *        section-aligned, deflated, 204 when unchanged)          — polled ~1 s
  *        /api/instances/<bot>/viewer/stream  (SSE ~20 Hz pose + entities)
- *        /mcassets/1.21.4/models.json, textures.json             — baked from the 1.21.4 client jar
+ *        /mcassets/<ver>/models.json, textures.json              — baked from that version's client jar; <ver> is
+ *        ?ver=, else the bot's own Minecraft version (/viewer/mcver), else 1.21.4
  * Meshing runs in a worker, one mesh per 16^3 section; only sections whose blocks (or border) changed are rebuilt.
  * Plain WebGL1, no external libraries.
  */
@@ -12,6 +13,7 @@
   var INST = new URLSearchParams(location.search).get('inst') || '';
   var SCHEM = new URLSearchParams(location.search).get('schem') || '';
   var VER = new URLSearchParams(location.search).get('ver') || '1.21.4';
+  var VER_GIVEN = !!new URLSearchParams(location.search).get('ver');
   var ATLAS = 2048, SLOT = 16, PER_ROW = 64, WHITE_SLOT = PER_ROW * PER_ROW - 1;   // block slots: top-left 1024 px
   var $ = function (id) { return document.getElementById(id); };
   document.title = SCHEM ? SCHEM + ' — 3D preview' : INST + ' — textured 3D';
@@ -472,7 +474,20 @@
       picked = d.h; hud(curPose());
     }
   };
-  worker.postMessage({ t: 'init', url: location.origin + '/mcassets/' + VER + '/models.json?v=4' });
+  function initWorker() { worker.postMessage({ t: 'init', url: location.origin + '/mcassets/' + VER + '/models.json?v=4' }); }
+  // a live view opened without ?ver (Cam Wall tiles, the pop-out window) asks ABM which textures this bot's version needs
+  if (SCHEM || VER_GIVEN) initWorker();
+  else fetch('/api/instances/' + encodeURIComponent(INST) + '/viewer/mcver', { credentials: 'same-origin', cache: 'no-store' })
+    .then(function (r) { return r.ok ? r.json() : null; })
+    .then(function (j) {
+      if (j && j.assets) VER = j.assets;
+      if (j && j.built === false) {
+        $('msg').style.display = 'flex';
+        $('msg').textContent = 'This bot runs Minecraft ' + VER + '. Its textures aren\u2019t built on this ABM yet: the owner can build them from the bot\u2019s live view (POV tab).';
+        return;
+      }
+      initWorker();
+    }, initWorker);
 
   // ------------------------------------------------------------------------------------------- world feed
   var radius = ({ 32: 1, 48: 1, 64: 1, 96: 1 })[new URLSearchParams(location.search).get('r')] ? +new URLSearchParams(location.search).get('r') : 48;

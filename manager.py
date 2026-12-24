@@ -808,6 +808,19 @@ def proxy_info(directory):
     return info
 
 
+def bot_mc_version(inst):
+    """The Minecraft version a bot's proxy is built for, from its launcher version ("3.8.4+java.26.4.1" -> "26.4.1").
+    "1.21.4" when it can't tell: AquariusProxy only ships 1.21.4."""
+    meta = ((proxy_info(inst.get("dir") or "") or {}).get("version_full") or "").partition("+")[2]
+    m = re.match(r"^(?:java|linux)\.(\d+\.\d+(?:\.\d+)?)", meta)
+    return m.group(1) if m else "1.21.4"
+
+
+def mc_assets_version(mc):
+    """Texture bundle (mcassets/<v>) for a Minecraft version, named by Mojang's id, which drops a trailing .0."""
+    return re.sub(r"^(\d+\.\d+)\.0$", r"\1", mc or "1.21.4")
+
+
 _QUEUE_RE = re.compile(r"(?:queue\s*position|position\s+in\s+queue|in\s+queue)\D*?(\d+)", re.I)
 # leading "[YYYY/MM/DD HH:MM:SS]" stamp ZenithProxy/AquariusProxy prefix every log line with
 _TS_RE = re.compile(r"^\[(\d{4})/(\d{2})/(\d{2}) (\d{2}):(\d{2}):(\d{2})\]")
@@ -10259,13 +10272,18 @@ class Handler(BaseHTTPRequestHandler):
         `viewer_port`, else the bot's own config.json `server.viewer.port`, else 2998); ?port= overrides."""
         parts = path.split("/")
         # ['', 'api', 'instances', '<name>', 'viewer', 'state'|'map'|'chunks'|'inventory']
-        if len(parts) < 6 or parts[4] != "viewer" or parts[5] not in ("state", "map", "chunks", "blocks", "inventory", "skin", "signs", "mapimg"):
+        if len(parts) < 6 or parts[4] != "viewer" or parts[5] not in ("state", "map", "chunks", "blocks", "inventory", "skin", "signs", "mapimg", "mcver"):
             return self._json({"error": "not found"}, 404)
         sub = parts[5]
         name = urllib.parse.unquote(parts[3])
         inst = self._cfg()["by_name"].get(name) or {}
         if sub == "skin":                          # the bot account's own skin, from Mojang (no proxy support needed)
             return self._json(mojang_skin(mc_username(inst), mc_uuid(inst)) or {})
+        if sub == "mcver":                         # which texture bundle the textured 3D view needs for this bot
+            mc = bot_mc_version(inst)
+            ver = mc_assets_version(mc)
+            return self._json({"mc": mc, "assets": ver, "built": ver in self._schem_versions()[0],
+                               "owner": self._is_owner(self._principal(self._cfg()))})
         port = viewer_port_for(inst)
         if q.get("port"):                          # explicit override (ad-hoc / testing)
             try:
@@ -10300,7 +10318,9 @@ class Handler(BaseHTTPRequestHandler):
                 yb = max(16, min(96, int(q.get('yb', ['32'])[0])))
                 ya = max(16, min(96, int(q.get('ya', ['32'])[0])))
                 h = re.sub(r"[^0-9a-f]", "", (q.get('h', [''])[0] or "").lower())[:16]
-                url += f"?r={r}&yb={yb}&ya={ya}&h={h}"
+                # block-state ids are per Minecraft version: name it, so a ZenithProxy bridge on 26.x knows this ABM
+                # has the matching textures (it refuses older managers, which only know 1.21.4)
+                url += f"?r={r}&yb={yb}&ya={ya}&h={h}&mc={bot_mc_version(inst)}"
             except (ValueError, TypeError, IndexError):
                 pass
         elif sub == "signs":                       # sign text near the bot (AquariusProxy 5.14.2+)
@@ -14968,6 +14988,7 @@ body.tf-client #abmNodeBar{display:none}
       <canvas id="vwPov" style="position:absolute;inset:0;width:100%;height:100%"></canvas>
       <iframe id="vwPov3d" title="3D view" allow="fullscreen" style="display:none;position:absolute;inset:0;width:100%;height:100%;border:0;z-index:4;background:#000"></iframe>
       <div id="vwPovMsg" style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;text-align:center;color:var(--dim);font-family:var(--mono);font-size:.74rem;padding:1rem">loading 3D…</div>
+      <div id="vwTexNote" style="display:none;position:absolute;left:.5rem;right:.5rem;bottom:.5rem;z-index:5;padding:.5rem .65rem;background:var(--panel);border:1px solid var(--line);border-radius:8px;font-size:.74rem;color:var(--txt);text-align:center"></div>
       <div style="position:absolute;top:.4rem;right:.4rem;display:flex;gap:.3rem">
         <button id="vwCam1" onclick="vwSetCam('1st')" style="font-size:.62rem;padding:.2rem .45rem;border:1px solid var(--acc-dim);background:var(--panel);color:var(--acc);border-radius:6px;cursor:pointer">1st</button>
         <button id="vwCam3" onclick="vwSetCam('3rd')" style="font-size:.62rem;padding:.2rem .45rem;border:1px solid var(--line);background:var(--panel);color:var(--txt);border-radius:6px;cursor:pointer">3rd</button>
@@ -17195,9 +17216,9 @@ function vwSetTab(t){
   else if(t==='control'){ vwControlStart(); }
   else { vwControlStop(); }
 }
-// POV: the textured 3D view (control/view3d.html) is the default whenever the bot's proxy serves /viewer/blocks;
-// bots without it (stock ZenithProxy, older AquariusProxy) fall back to the basic voxel view below.
-let vwPov3dFor=null, vwPov3dOk={};
+// POV: the textured 3D view (control/view3d.html) is the default whenever the bot's proxy serves /viewer/blocks
+// and this box has the textures for the bot's Minecraft version; otherwise the basic voxel view below.
+let vwPov3dFor=null, vwPov3dOk={}, vwTexJob=null;
 async function vwPovOpen(){
   const name=VW; if(!name) return;
   let ok=vwPov3dOk[name];
@@ -17208,16 +17229,47 @@ async function vwPovOpen(){
     }catch(_){ ok=false; }
     if(ok) vwPov3dOk[name]=true;          // a "no" isn't cached: the bot may just be offline right now
   }
+  let tex=null;
+  if(ok){ try{ tex=await(await fetch('/api/instances/'+encodeURIComponent(name)+'/viewer/mcver',{cache:'no-store'})).json(); }catch(_){} }
   if(VW!==name || vwTab!=='pov') return;
   const fr=$('vwPov3d');
-  if(ok){
+  if(ok && !(tex&&tex.built===false)){
+    vwTexNote(null);
     fr.style.display='block';
-    if(vwPov3dFor!==name){ fr.src='/control/view3d.html?embed=1&inst='+encodeURIComponent(name); vwPov3dFor=name; }
+    const src='/control/view3d.html?embed=1&inst='+encodeURIComponent(name)+(tex&&tex.assets?'&ver='+encodeURIComponent(tex.assets):'');
+    if(vwPov3dFor!==name){ fr.src=src; vwPov3dFor=name; }
   } else {
     vwPov3dStop(); vwInitPov();
+    vwTexNote(ok?tex:null);
   }
 }
+// the bot's Minecraft version has no textures on this box yet: say so over the basic view, owners get a build button
+function vwTexNote(tex){
+  const el=$('vwTexNote'); if(!el) return;
+  if(!tex||!tex.assets){ el.style.display='none'; el.innerHTML=''; return; }
+  const v=esc(tex.assets);
+  el.innerHTML=vwTexJob?'⏳ Building Minecraft '+v+' textures: '+esc(vwTexJob.step||'')
+    :'This bot runs Minecraft '+v+'. Its textured 3D view needs the '+v+' textures, which aren\'t built on this ABM yet.'
+     +(tex.owner?' <button class="vw-qbtn" data-v="'+v+'" onclick="vwTexBuild(this.dataset.v)" title="Downloads the official '+v+' game files from Mojang (about 100 MB) and builds the textures here. Takes a minute or two.">Build '+v+' textures</button>'
+                :' The owner can build them from this view.');
+  el.style.display='block';
+}
+async function vwTexBuild(ver){
+  const r=await fetch('/api/mcassets/build',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({version:ver})});
+  const d=await r.json().catch(()=>({error:'HTTP '+r.status}));
+  if(d.error) return alert(d.error);
+  vwTexJob=d.job||{state:'running'}; vwTexNote({assets:ver,owner:true}); setTimeout(()=>vwTexPoll(ver),2500);
+}
+async function vwTexPoll(ver){
+  let d=null; try{ d=await(await fetch('/api/mcassets/status',{cache:'no-store'})).json(); }catch(_){}
+  const job=d&&d.jobs?d.jobs[ver]:null;
+  if(job&&job.state==='running'){ vwTexJob=job; if(VW&&vwTab==='pov') vwTexNote({assets:ver,owner:true}); setTimeout(()=>vwTexPoll(ver),2500); return; }
+  vwTexJob=null;
+  if(job&&job.state==='error') alert('Building the '+ver+' textures failed: '+(job.error||'unknown error'));
+  if(VW&&vwTab==='pov') vwPovOpen(); else vwTexNote(null);
+}
 function vwPov3dStop(){
+  if(!vwTexJob) vwTexNote(null);
   const fr=$('vwPov3d'); if(!fr) return;
   if(vwPov3dFor!==null){ fr.src='about:blank'; vwPov3dFor=null; }   // unload: stops its world/stream polling
   fr.style.display='none';

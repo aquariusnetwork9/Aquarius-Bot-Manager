@@ -414,6 +414,13 @@ def name_table(blocks):
 
 def main(jar, report, out, version="1.21.4"):
     b = Baker(jar)
+    try:
+        _bake(b, report, out, version)
+    finally:
+        b.z.close()        # Windows can't delete the downloaded jar afterwards while it is still open
+
+
+def _bake(b, report, out, version):
     blocks = json.load(open(report))
     nstates = 1 + max(s["id"] for v in blocks.values() for s in v["states"])
     state_model = [-1] * nstates
