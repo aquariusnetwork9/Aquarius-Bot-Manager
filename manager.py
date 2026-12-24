@@ -1197,6 +1197,111 @@ def write_instance_config(inst, text):
 
 
 # ---------------------------------------------------------------------------
+# secrets in a bot's config: only the owner (and admin users) ever see or change them
+# ---------------------------------------------------------------------------
+# A secret is a non-empty string whose field name ends in password/token/secret/key (Discord token, the stats
+# database and Redis passwords, the PearlPlus API token, ...), or a proxy's username (half of its login).
+# Everyone else gets these fields blank, and a config they save keeps the stored values.
+
+_SECRET_LEAF_RE = re.compile(r"(password|passwd|pwd|token|secret|key)$", re.I)
+_MISSING = object()
+
+
+def _secret_leaf(path, value):
+    if not isinstance(value, str) or not value or not path or not isinstance(path[-1], str):
+        return False
+    if _SECRET_LEAF_RE.search(path[-1]):
+        return True
+    return path[-1].lower() in ("user", "username") and len(path) > 1 and "proxy" in str(path[-2]).lower()
+
+
+def secret_paths(obj, prefix=()):
+    """Every path (tuple of keys / list indexes) in a parsed config that holds a secret."""
+    out = []
+    items = obj.items() if isinstance(obj, dict) else enumerate(obj) if isinstance(obj, list) else ()
+    for k, v in items:
+        p = prefix + (k,)
+        if isinstance(v, (dict, list)):
+            out.extend(secret_paths(v, p))
+        elif _secret_leaf(p, v):
+            out.append(p)
+    return out
+
+
+def _path_get(obj, path):
+    for k in path:
+        if isinstance(obj, dict) and k in obj:
+            obj = obj[k]
+        elif isinstance(obj, list) and isinstance(k, int) and 0 <= k < len(obj):
+            obj = obj[k]
+        else:
+            return _MISSING
+    return obj
+
+
+def _path_set(obj, path, value):
+    for k in path[:-1]:
+        if isinstance(obj, dict):
+            if not isinstance(obj.get(k), (dict, list)):
+                obj[k] = {}
+            obj = obj[k]
+        elif isinstance(obj, list) and isinstance(k, int) and 0 <= k < len(obj):
+            obj = obj[k]
+        else:
+            return
+    if isinstance(obj, dict):
+        obj[path[-1]] = value
+    elif isinstance(obj, list) and isinstance(path[-1], int) and 0 <= path[-1] < len(obj):
+        obj[path[-1]] = value
+
+
+def redact_secrets(obj):
+    """Blank every secret in a parsed config (in place) and return it."""
+    for p in secret_paths(obj):
+        _path_set(obj, p, "")
+    return obj
+
+
+def redact_config_text(text):
+    """A bot's config text with its secrets blanked. Raises ValueError if it isn't JSON (then it isn't shown)."""
+    return json.dumps(redact_secrets(json.loads(text)), indent=2)
+
+
+def keep_secrets(stored, incoming):
+    """Put the stored secrets back into a config a non-owner is saving. A secret left blank (as they were shown
+    it), unchanged or removed keeps its stored value; changing one raises PermissionError. A secret the bot
+    doesn't have yet may be set (it's their bot)."""
+    for p in secret_paths(stored):
+        old, new = _path_get(stored, p), _path_get(incoming, p)
+        if new is _MISSING or new == "" or new == old:
+            _path_set(incoming, p, old)
+        else:
+            raise PermissionError("only the owner can change " + ".".join(str(k) for k in p))
+    return incoming
+
+
+def merge_config_text_for_nonowner(stored_text, new_text):
+    """The text to write when a non-owner saves a bot's config (keep_secrets on the parsed JSON)."""
+    stored = json.loads(stored_text) if stored_text else {}
+    return json.dumps(keep_secrets(stored, json.loads(new_text)), indent=2)
+
+
+def control_post_touches_secret(body):
+    """True if a /control/config write (JSON body {path, key?, value?}) targets a secret field."""
+    try:
+        b = json.loads(body or b"{}")
+    except ValueError:
+        return True
+    parts = [x for x in str(b.get("path") or "").split(".") if x]
+    if not parts:
+        return False
+    if _SECRET_LEAF_RE.search(parts[-1]) or (parts[-1].lower() in ("user", "username") and len(parts) > 1
+                                              and "proxy" in parts[-2].lower()):
+        return True
+    return isinstance(b.get("key"), str) and bool(_SECRET_LEAF_RE.search(b["key"]))
+
+
+# ---------------------------------------------------------------------------
 # proxy quick-edit  (find host/port fields for IP-proxy instances)
 # ---------------------------------------------------------------------------
 
@@ -10044,6 +10149,19 @@ class Handler(BaseHTTPRequestHandler):
                .replace("__ABM_LABEL__", html.escape(label or current or "", quote=True)))
         return text.replace("<body>", "<body>" + bar, 1)
 
+    def _port_override(self, q):
+        """?port= points a viewer/control relay at another loopback port (ad-hoc / testing). Owners only: anyone
+        else could reach other bots' feeds and consoles through a bot they were given."""
+        if not q.get("port") or not self._is_owner(self._principal(self._cfg())):
+            return None
+        try:
+            p = int(q["port"][0])
+            return p if 1024 <= p <= 65535 else None
+        except (ValueError, TypeError, IndexError):
+            return None
+
+    _SECRET_ROUTE_RE = re.compile(r"^/api/instances/[^/]+/(?:config|(control/config))$")
+
     def _proxy_to_node(self, node):
         """Forward this request verbatim to the node's manager over its loopback tunnel,
         inject the node's Basic-auth, and splice the switcher bar into HTML responses."""
@@ -10057,10 +10175,37 @@ class Handler(BaseHTTPRequestHandler):
         u, pw = node_creds(node)
         if u:
             fwd["Authorization"] = "Basic " + base64.b64encode(f"{u}:{pw}".encode()).decode()
+        # the node trusts the controller as its owner, so a non-owner's secret rules are applied here
+        sroute = self._SECRET_ROUTE_RE.match(urlparse(self.path).path)
+        scrub = bool(sroute) and not self._is_owner(self._principal(self._cfg()))
+        if scrub and self.command == "POST":
+            if sroute.group(2):                                   # /control/config field write
+                if control_post_touches_secret(data):
+                    return self._json({"error": "only the owner can change this field"}, 403)
+            else:                                                 # whole config save: keep the node's secrets
+                try:
+                    cur = json.loads(urllib.request.urlopen(urllib.request.Request(url, headers=fwd), timeout=15).read())
+                    payload = json.loads(data or b"{}")
+                    payload["config"] = merge_config_text_for_nonowner(cur.get("config") or "", payload.get("config", ""))
+                    data = json.dumps(payload).encode()
+                except PermissionError as e:
+                    return self._json({"error": str(e)}, 403)
+                except Exception as e:
+                    return self._json({"error": "couldn't check the config: " + str(e)[:120]}, 502)
         req = urllib.request.Request(url, data=data, method=self.command, headers=fwd)
         try:
             resp = urllib.request.urlopen(req, timeout=30)
             status, rheaders, rbody = resp.status, resp.getheaders(), resp.read()
+            if scrub and self.command == "GET" and status == 200:
+                try:
+                    j = json.loads(rbody)
+                    if sroute.group(2):
+                        redact_secrets(j)
+                    elif j.get("config"):
+                        j["config"] = redact_config_text(j["config"])
+                    rbody = json.dumps(j).encode()
+                except ValueError:
+                    rbody = b"{}"
         except urllib.error.HTTPError as e:
             status = e.code
             rheaders = list(e.headers.items()) if e.headers else []
@@ -10285,14 +10430,10 @@ class Handler(BaseHTTPRequestHandler):
             return self._json({"mc": mc, "assets": ver, "built": ver in self._schem_versions()[0],
                                "owner": self._is_owner(self._principal(self._cfg()))})
         port = viewer_port_for(inst)
-        if q.get("port"):                          # explicit override (ad-hoc / testing)
-            try:
-                p = int(q["port"][0])
-                if 1024 <= p <= 65535:
-                    port = p
-            except (ValueError, TypeError, IndexError):
-                pass
-        if port and not q.get("port") and viewer_port_foreign(inst, port):
+        override = self._port_override(q)
+        if override:
+            port = override
+        if port and not override and viewer_port_foreign(inst, port):
             port = None                            # another bot holds this port: show offline, never the wrong bot
         if not port:                               # viewer not enabled on this bot — don't fall back to 2998
             return self._json({"offline": True})
@@ -10726,14 +10867,10 @@ class Handler(BaseHTTPRequestHandler):
         name = urllib.parse.unquote(parts[3])
         inst = self._cfg()["by_name"].get(name) or {}
         port = viewer_port_for(inst)
-        if q.get("port"):
-            try:
-                p = int(q["port"][0])
-                if 1024 <= p <= 65535:
-                    port = p
-            except (ValueError, TypeError, IndexError):
-                pass
-        if port and not q.get("port") and viewer_port_foreign(inst, port):
+        override = self._port_override(q)
+        if override:
+            port = override
+        if port and not override and viewer_port_foreign(inst, port):
             port = None                            # another bot holds this port: show offline, never the wrong bot
         if not port:                               # viewer not enabled on this bot — don't fall back to 2998
             return self._json({"offline": True})
@@ -10742,10 +10879,13 @@ class Handler(BaseHTTPRequestHandler):
         is_post = sub == "command" or (sub == "config" and self.command == "POST")
         # read the POST body ONCE up front so we can both authorize it (per-module/console) and relay it
         data = self._read_body() if (is_post and self.command == "POST") else b"{}"
+        princ = self._principal(self._cfg())
+        owner = self._is_owner(princ)
         if is_post and self.command == "POST":
-            princ = self._principal(self._cfg())
             if princ and princ.get("type") == "user" and not self._control_post_allowed(princ, sub, data, name):
                 return self._json({"error": "forbidden"}, 403)
+            if sub == "config" and not owner and control_post_touches_secret(data):
+                return self._json({"error": "only the owner can change this field"}, 403)
         try:
             if is_post:
                 req = urllib.request.Request(url, data=data or b"{}", method="POST",
@@ -10755,6 +10895,11 @@ class Handler(BaseHTTPRequestHandler):
                 resp = urllib.request.urlopen(url, timeout=8)
             body = resp.read()
             ctype = resp.headers.get("Content-Type") or "application/json"
+            if sub == "config" and not is_post and not owner:
+                try:
+                    body = json.dumps(redact_secrets(json.loads(body))).encode()
+                except ValueError:
+                    body = b"{}"
         except urllib.error.HTTPError as e:                       # forward the bot's status (e.g. 403 control off)
             try:
                 body = e.read()
@@ -10796,14 +10941,10 @@ class Handler(BaseHTTPRequestHandler):
         else:
             inst = self._cfg()["by_name"].get(name) or {}
             port = viewer_port_for(inst)
-            if q.get("port"):
-                try:
-                    p = int(q["port"][0])
-                    if 1024 <= p <= 65535:
-                        port = p
-                except (ValueError, TypeError, IndexError):
-                    pass
-            if port and not q.get("port") and viewer_port_foreign(inst, port):
+            override = self._port_override(q)
+            if override:
+                port = override
+            if port and not override and viewer_port_foreign(inst, port):
                 port = None                            # another bot holds this port: show offline, never the wrong bot
             if not port:                           # viewer not enabled — EventSource sees 503 and stops retrying hard
                 self.send_response(503)
@@ -11265,6 +11406,11 @@ class Handler(BaseHTTPRequestHandler):
             if not inst:
                 return self._json({"error": "no such instance"}, 404)
             text, p = read_instance_config(inst)
+            if text and not self._is_owner(princ):
+                try:
+                    text = redact_config_text(text)
+                except ValueError:
+                    return self._json({"error": "only the owner can open this config"}, 403)
             return self._json({"path": p, "exists": text is not None, "config": text or ""})
 
         return self._json({"error": "not found"}, 404)
@@ -12460,8 +12606,15 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json({"error": "no such instance"}, 404)
             try:
                 payload = json.loads(self._read_body() or b"{}")
-                p = write_instance_config(inst, payload.get("config", ""))
+                text = payload.get("config", "")
+                if not self._is_owner(princ):
+                    if not inst["config_file"].endswith(".json"):
+                        return self._json({"error": "only the owner can edit this config"}, 403)
+                    text = merge_config_text_for_nonowner(read_instance_config(inst)[0], text)
+                p = write_instance_config(inst, text)
                 return self._json({"ok": True, "path": p})
+            except PermissionError as e:
+                return self._json({"error": str(e)}, 403)
             except json.JSONDecodeError as e:
                 return self._json({"error": f"invalid JSON: {e}"}, 400)
             except Exception as e:
