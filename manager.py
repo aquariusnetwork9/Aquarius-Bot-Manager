@@ -18343,21 +18343,29 @@ function dcBoardHtml(b,i){
     +'<span class="k">Show</span><div class="dc-seg">'
       +'<label class="'+(b.show_account!==false?'on':'')+'"><input type="checkbox" '+(b.show_account!==false?'checked':'')+' onchange="dcSet('+i+',\'show_account\',this.checked)">Minecraft names</label>'
       +'<label class="'+(b.show_stopped!==false?'on':'')+'"><input type="checkbox" '+(b.show_stopped!==false?'checked':'')+' onchange="dcSet('+i+',\'show_stopped\',this.checked)">Stopped bots</label></div>'
-    +'</div><div class="dc-st">'+dcBoardState(b)+'</div></div>';
+    +'</div><div class="dc-st" id="dcSt'+i+'">'+dcBoardState(b)+'</div></div>';
+}
+function dcSumHtml(){
+  const me=DC.me, nB=DC.boards.length;
+  const errs=DC.boards.filter(b=>b.state&&b.state.last_error).length+(DC.token_error?1:0);
+  const status=!DC.token_set?'Not set up':(DC.token_error?'Token rejected':(!DC.enabled?'Paused':(errs?'Live, '+errs+' problem'+(errs===1?'':'s'):'Live')));
+  return '<div class="s"><div class="k">Discord bot</div><div class="v" style="font-size:1.1rem">'+(me?dcE(me.name):(DC.token_set?'saved':'—'))+'</div></div>'
+    +'<div class="s '+(status.startsWith('Live')&&!errs?'good':(errs||DC.token_error?'bad':''))+'"><div class="k">Board</div><div class="v" style="font-size:1.1rem">'+dcE(status)+'</div></div>'
+    +'<div class="s"><div class="k">Boards</div><div class="v">'+nB+'</div></div>'
+    +'<div class="s"><div class="k">Last update</div><div class="v" style="font-size:1.1rem">'+(DC.last_run?dcAgo(DC.last_run):'—')+'</div></div>';
+}
+// what decides the page's layout: when only this stays the same, a refresh patches text instead of redrawing
+function dcShape(){
+  return JSON.stringify([DC.token_set,DC.token_error,DC.enabled,DC.interval,DCEDITTOK,DCDIRTY,(DC.me||{}).name,DC.invite_url,
+    DC.boards.map(b=>[b.id,b.guild_id,b.channel_id,b.scope,b.title,b.picked,b.show_account,b.show_stopped])]);
 }
 function dcDraw(keepScroll){
   const el=$('viewDiscord'); if(!el||!DC) return;
   if(CURVIEW!=='discord') return;
   const y=window.scrollY;
   const me=DC.me, nB=DC.boards.length;
-  const errs=DC.boards.filter(b=>b.state&&b.state.last_error).length+(DC.token_error?1:0);
-  const status=!DC.token_set?'Not set up':(DC.token_error?'Token rejected':(!DC.enabled?'Paused':(errs?'Live, '+errs+' problem'+(errs===1?'':'s'):'Live')));
   let h='<div class="pagehd"><h1>Discord</h1><span class="sub">a live status board of every bot, kept up to date in your Discord server</span></div>'
-    +'<div class="sumstrip">'
-    +'<div class="s"><div class="k">Discord bot</div><div class="v" style="font-size:1.1rem">'+(me?dcE(me.name):(DC.token_set?'saved':'—'))+'</div></div>'
-    +'<div class="s '+(status.startsWith('Live')&&!errs?'good':(errs||DC.token_error?'bad':''))+'"><div class="k">Board</div><div class="v" style="font-size:1.1rem">'+dcE(status)+'</div></div>'
-    +'<div class="s"><div class="k">Boards</div><div class="v">'+nB+'</div></div>'
-    +'<div class="s"><div class="k">Last update</div><div class="v" style="font-size:1.1rem">'+(DC.last_run?dcAgo(DC.last_run):'—')+'</div></div></div>';
+    +'<div class="sumstrip" id="dcSum">'+dcSumHtml()+'</div>';
   // ---- the bot itself
   const tokForm='<div class="dc-row" style="margin-top:.4rem"><input class="dc-in" id="dcTok" type="password" autocomplete="off" placeholder="paste the bot token here" style="flex:1;min-width:260px">'
     +'<button class="go" onclick="dcSaveToken(this)">Save token</button>'+(DC.token_set?'<button onclick="DCEDITTOK=false;dcDraw(true)">Cancel</button>':'')+'</div><div class="dc-msg" id="dcTokMsg"></div>';
@@ -18395,7 +18403,8 @@ function dcDraw(keepScroll){
       +'<button class="go" id="dcSaveBtn" onclick="dcSave(this)" '+(DCDIRTY?'':'disabled')+'>Save boards</button></div></div>';
   }
   // ---- preview
-  const prevP=(DC.token_set&&!DCEDITTOK&&nB)?'<div class="panel" style="position:sticky;top:calc(var(--hdrH,0px) + 1rem)"><h3>Preview<span class="sub" id="dcPrevSub">what the board shows right now</span></h3><div id="dcPrev"><div class="dc-empty">loading preview…</div></div></div>':'';
+  const oldPrev=$('dcPrev'), oldSub=$('dcPrevSub');
+  const prevP=(DC.token_set&&!DCEDITTOK&&nB)?'<div class="panel" style="position:sticky;top:calc(var(--hdrH,0px) + 1rem)"><h3>Preview<span class="sub" id="dcPrevSub">'+(oldSub?dcE(oldSub.textContent):'what the board shows right now')+'</span></h3><div id="dcPrev">'+((oldPrev&&oldPrev.innerHTML)||'<div class="dc-empty">loading preview…</div>')+'</div></div>':'';
   h+='<div class="dc-grid"><div>'+botP+boardsP+'</div><div>'+prevP+'</div></div>';
   el.innerHTML=h;
   if(keepScroll) window.scrollTo(0,y);
@@ -18465,10 +18474,14 @@ async function dcInterval(v){
 }
 // refresh the per-board status lines without touching unsaved edits
 async function dcRefreshState(){
-  let d; try{ d=await api('/api/discord'); }catch(e){ return; } if(!d||d.error) return;
+  let d; try{ d=await api('/api/discord'); }catch(e){ return; } if(!d||d.error||!DC) return;
+  const shape=dcShape();
   if(DCDIRTY){ const st={}; (d.boards||[]).forEach(b=>st[b.id]=b.state); DC.boards.forEach(b=>{ if(st[b.id]) b.state=st[b.id]; }); DC.last_run=d.last_run; DC.enabled=d.enabled; DC.token_error=d.token_error; }
   else dcTake(d);
-  dcDraw(true);
+  if(!$('dcSum')||dcShape()!==shape){ dcDraw(true); return; }
+  $('dcSum').innerHTML=dcSumHtml();
+  DC.boards.forEach((b,i)=>{ const n=$('dcSt'+i); if(n) n.innerHTML=dcBoardState(b); });
+  if($('dcPrev')) dcPreviewSoon(0);
 }
 function dcPreviewSoon(ms){ clearTimeout(DCPREVT); DCPREVT=setTimeout(dcPreview,ms); }
 function dcMd(s,names){
@@ -18488,9 +18501,17 @@ async function dcPreview(){
   const e=r.embed||{}, me=DC.me||{};
   const col='#'+(e.color||0).toString(16).padStart(6,'0');
   const now=new Date(), hm=now.toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'});
-  box.innerHTML='<div class="dc-prev"><div class="au">'+(me.avatar_url?'<img src="'+dcE(me.avatar_url)+'" alt="">':'<img alt="">')
+  const ex=box.querySelector('.dc-prev'), ed=dcMd(e.description||'',r.channel_names);
+  if(ex){
+    const set=(sel,f)=>{ const n=ex.querySelector(sel); if(n) f(n); };
+    set('.when',n=>n.textContent='Today at '+hm);
+    set('.dc-emb',n=>n.style.borderLeftColor=col);
+    set('.et',n=>{ if(n.textContent!==(e.title||'')) n.textContent=e.title||''; });
+    set('.ed',n=>{ if(n.innerHTML!==ed) n.innerHTML=ed; });
+    set('.ef',n=>n.textContent=((e.footer||{}).text||'')+' • Today at '+hm);
+  } else box.innerHTML='<div class="dc-prev"><div class="au">'+(me.avatar_url?'<img src="'+dcE(me.avatar_url)+'" alt="">':'<img alt="">')
     +'<div style="min-width:0;flex:1"><div><span class="who">'+dcE(me.name||'Bot')+'</span><span class="dc-app">APP</span><span class="when">Today at '+dcE(hm)+'</span></div>'
-    +'<div class="dc-emb" style="border-left-color:'+col+'"><div class="et">'+dcE(e.title)+'</div><div class="ed">'+dcMd(e.description||'',r.channel_names)+'</div>'
+    +'<div class="dc-emb" style="border-left-color:'+col+'"><div class="et">'+dcE(e.title)+'</div><div class="ed">'+ed+'</div>'
     +'<div class="ef">'+dcE((e.footer||{}).text||'')+' • Today at '+dcE(hm)+'</div></div></div></div></div>';
   const sub=$('dcPrevSub'); if(sub) sub.textContent=r.bots+' bot'+(r.bots===1?'':'s')+' on this board · #'+(b.channel_name||'channel');
 }
