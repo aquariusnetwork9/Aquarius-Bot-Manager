@@ -189,6 +189,13 @@
       chip.innerHTML = (LO.chipCls==='statchip' ? '<span class="d"></span>' : '') + statusWord(m.status);
     }
     var tg=$('.enbox .tgl'); if(tg) tg.classList.toggle('on', !!m.enabled);
+    if(cur==='kitmaker'){ var st=kitStatus(), mt=$(LO.metric); if(st && mt) mt.textContent=kmMetric(st); }   // live, not the mockup's line
+  }
+  function kmMetric(st){
+    var k=st.kits||0, kits=k+' kit'+(k===1?'':'s');
+    var head = st.paused ? 'Paused after '+kits : st.running ? 'Building · '+(st.phase||'working') : st.complete ? 'Done · '+kits+' made' : 'Idle';
+    return head+' · template '+(st.templateSlots||0)+' slots'+(st.maxKits>0?' · max '+st.maxKits:'')
+      +(st.kitsBuildable!=null && st.kitsBuildable>=0 ? ' · materials for '+st.kitsBuildable : '');
   }
 
   /* ---------------- enable toggle + action wiring (layout-aware) ---------------- */
@@ -232,7 +239,7 @@
       var label=(btn.textContent||'').trim();
       btn.addEventListener('click', function(){
         if(/fullscreen/i.test(label)){ openFullscreenMap(); return; }
-        if(SAVE_RE.test(label)){ toast('saved locally — live config save arrives in v3.1','ok',3000); return; }
+        if(SAVE_RE.test(label)){ toast('Nothing to save: settings apply on the bot the moment you change them','ok',3500); return; }
         if(cur==='elytra' && /fly/i.test(label)){ elytraFly(); return; }
         if(cur==='pearl' && /load/i.test(label) && ppCfg()){ ppLoadDefault(); return; }   // load a player's default pearl
         if(STOP_RE.test(label)) setEnabled(cur, false);
@@ -260,13 +267,53 @@
      works regardless of each theme's own CSS */
   function lockConfig(){
     var g=$(LO.cfg); if(!g || g.dataset.ro) return; g.dataset.ro='1';
-    var b=document.createElement('div');
+    var b=document.createElement('div'); b.className='roBanner';
     b.style.cssText='display:flex;align-items:center;gap:.5rem;font-size:.74rem;color:#ffb454;background:#ffb4540d;'+
       'border:1px solid #5a3b1f;border-radius:10px;padding:.55rem .75rem;margin-bottom:.6rem';
     b.innerHTML='ℹ Friendly overview (read-only). Edit the bot’s real, live values in <b>⚙ Live configuration</b> above.';
     g.insertBefore(b, g.firstChild);
     [].forEach.call(g.querySelectorAll('input,select'), function(e){ e.setAttribute('disabled','disabled'); e.style.opacity='.65'; });
     [].forEach.call(g.querySelectorAll('.tgl,.seg button,.chip .x,.chip.add'), function(e){ e.style.pointerEvents='none'; e.style.opacity='.65'; });
+  }
+
+  /* Overview rows that name a config key (data-p, see bindAttr in abm-control-data.js) show the bot's real value and,
+     with a config grant, edit it in place; the rest of the overview stays read-only. */
+  function bindOverview(){
+    var g=$(LO.cfg), m=MAP[cur]; if(!g || !m || !LIVE.config) return;
+    var root=moduleRoot(m); if(!root) return;
+    var rows=g.querySelectorAll('[data-p]'); if(!rows.length) return;
+    var can=moduleConfig(cur), bound=0;
+    function unlock(e){ e.removeAttribute('disabled'); e.style.opacity=''; e.style.pointerEvents=''; }
+    [].forEach.call(rows, function(row){
+      var p=row.dataset.p, vals=row.dataset.vals?row.dataset.vals.split('|'):null;
+      var tg=row.querySelector('.tgl'), sel=row.querySelector('select'), ins=row.querySelectorAll('input');
+      if(p.indexOf(',')>=0){                                   // coord: three keys
+        var ks=p.split(','), have=ks.every(function(k){ return getPath(LIVE.config, root+'.'+k)!==undefined; });
+        if(!have){ row.style.display='none'; return; }
+        ks.forEach(function(k,i){ var inp=ins[i]; if(!inp) return; inp.value=getPath(LIVE.config, root+'.'+k);
+          if(can){ unlock(inp); inp.onchange=function(){ var n=parseInt(inp.value,10); if(isNaN(n)){ toast('not a whole number','err'); return; } setConfig(root+'.'+k, n, inp); }; } });
+      } else {
+        var v=getPath(LIVE.config, root+'.'+p);
+        if(v===undefined || v===null){ row.style.display='none'; return; }   // this bot's build has no such setting
+        if(tg){ tg.classList.toggle('on', !!v);
+          if(can){ unlock(tg); tg.onclick=function(e){ if(e) e.stopPropagation(); var on=!tg.classList.contains('on'); tg.classList.toggle('on',on); setConfig(root+'.'+p, on, tg); }; } }
+        else if(sel){ var i=vals?vals.indexOf(String(v)):-1; if(i>=0) sel.selectedIndex=i;
+          if(can && vals){ unlock(sel); sel.onchange=function(){ setConfig(root+'.'+p, vals[sel.selectedIndex], sel); }; } }
+        else if(ins.length){ var inp=ins[0]; inp.value=v;
+          if(can){ unlock(inp); inp.onchange=function(){ var n=typeof v==='number'?parseFloat(inp.value):inp.value;
+            if(typeof v==='number' && !isFinite(n)){ toast('not a number','err'); return; } setConfig(root+'.'+p, n, inp); }; } }
+      }
+      row.classList.add('lvBound'); bound++;
+    });
+    var b=g.querySelector('.roBanner');
+    if(b && bound) b.innerHTML = can
+      ? 'ℹ Rows marked <b style="color:#3ddc97">●</b> show and edit the bot’s live values; the rest is a read-only overview (all settings are also in <b>⚙ Live configuration</b>).'
+      : 'ℹ Rows marked <b style="color:#3ddc97">●</b> show the bot’s live values (read-only for your access).';
+    if(!document.getElementById('lvBoundCss')){
+      var st=document.createElement('style'); st.id='lvBoundCss';
+      st.textContent='.lvBound .flabel::before,.lvBound > label::before,.lvBound .lb::before{content:"\\25CF";color:#3ddc97;font-size:.6em;margin-right:.35em;vertical-align:middle}';
+      document.head.appendChild(st);
+    }
   }
 
   /* ---------------- live Map (shared across all themes) ---------------- */
@@ -1877,6 +1924,7 @@
     wireActions();
     lockConfig();
     buildLiveConfig();
+    bindOverview();                                                // overview rows tied to real config keys
     wireLivePickers();                                             // make the chip+dropdown pickers live + persistent
     if(cur==='trader'){ buildListEditor(); buildGroupsPanel(); }   // trader: trades editor (right) + groups (left)
     else if(cur==='kitmaker'){ buildKitMaker(); }                 // kit maker: live grid (left) + setup/status (right)
@@ -1905,8 +1953,10 @@
     // learn our capability (shared-access guests) before first render so gating applies immediately
     fetchPrincipal().then(function(){
       injectTopbar();
-      // default the surface to the Live Map (the headline) on first load
-      if(typeof cur!=='undefined' && MAP['livemap']){ try{ cur='livemap'; render(); }catch(e){} }
+      // default the surface to the Live Map (the headline) on first load, unless the link names a module (?m=<id>)
+      var want=Q.get('m');
+      if(typeof cur!=='undefined' && want && MAP[want]){ try{ cur=want; render(); }catch(e){} }
+      else if(typeof cur!=='undefined' && MAP['livemap']){ try{ cur='livemap'; render(); }catch(e){} }
       else { try{ render(); }catch(e){} }
     });
     pollState(); setInterval(pollState, 3000);

@@ -48,6 +48,10 @@ const MATCH    = ['Loose (item type)','Smart (ignore cosmetic)','Exact (all part
 const SNIFDIR  = ['Incoming','Outgoing','Both'];
 
 const T = (l,k,v,o)=>Object.assign({l,k,v},o||{});  // field helper
+/* A row with a `p` (config key under the module's config root; a coord lists its three keys comma-separated, a
+   select gives the stored value for each option in `vals`) is filled from the bot's live config by control-live.js
+   and edits it in place. Rows without `p` stay a read-only overview. */
+function bindAttr(f){ return f && f.p ? ' data-p="'+f.p+'"'+(f.vals?' data-vals="'+f.vals.join('|')+'"':'') : ''; }
 
 /* ============================ MODULES ====================================
    Item shape:  { n, c, tag, tk, trade, ench, detail, patch, mx, my, route }
@@ -193,11 +197,10 @@ const MODULES = [
   metric:'Kit “PvP” · 18 / 27 slots defined · 4 kits queued', hint:'Kit template defined at base. Edit slots & matching below.', station:'Kit room · 10, 64, 10', signature:'kitGrid',
   actions:[['go','▶ Build kits'],['danger','■ Stop'],['','💾 Save']],
   groups:[
-    {title:'Template', open:true, rows:[T('Template chest (0=auto)','coord',[0,0,0]),T('Scan radius','num',8,{unit:'blocks'}),T('Floor band down','num',2),T('Floor band up','num',2)]},
-    {title:'Item matching', open:true, rows:[T('Match strictness','select','Smart (ignore cosmetic)',{opts:MATCH}),T('Ignore enchant levels','toggle',true)]},
-    {title:'Build run', open:false, rows:[T('Max kits (0 = unlimited)','num',0),T('Allow partial kits','toggle',false)]},
-    {title:'Sources', open:false, rows:[T('Empty-shulker source','coord',[10,64,10]),T('Finished-kit chest','coord',[12,64,10])], extra:'kitSrcs'},
-    {title:'Pacing', open:false, rows:[T('Settle ticks','num',6),T('Action delay','num',2,{unit:'ticks'}),T('Fill delay','num',2,{unit:'ticks'}),T('Place verify','num',4,{unit:'ticks'})]},
+    {title:'Template', open:true, rows:[T('Template chest (0=auto)','coord',[0,0,0],{p:'templateChestX,templateChestY,templateChestZ'}),T('Scan radius','num',20,{unit:'blocks',p:'scanRadius'}),T('Floor band down','num',1,{p:'floorBandDown'}),T('Floor band up','num',1,{p:'floorBandUp'})]},
+    {title:'Item matching', open:true, rows:[T('Match strictness','select','Smart (ignore cosmetic)',{opts:MATCH,p:'matchMode',vals:['Loose','Smart','Exact']}),T('Ignore enchant levels','toggle',true,{p:'ignoreEnchantLevels'})]},
+    {title:'Build run', open:false, rows:[T('Max kits (0 = unlimited)','num',0,{p:'maxKits'}),T('Allow partial kits','toggle',true,{p:'allowPartial'}),T('Pause near players','toggle',true,{p:'pauseOnPlayer'}),T('Player pause range','num',48,{unit:'blocks',p:'playerPauseRange'}),T('Disconnect when done','toggle',false,{p:'autoDisconnect'})]},
+    {title:'Pacing', open:false, note:'fast = bursts inside the 2b2t click limit', rows:[T('Fast pace','toggle',true,{p:'fastPace',hint:'Gathers and fills in bursts (never more than the server allows) and stops waiting as soon as the server answers.'}),T('Settle ticks','num',8,{p:'settleTicks'}),T('Action delay','num',5,{unit:'ticks',p:'actionDelayTicks'}),T('Fill delay','num',2,{unit:'ticks',p:'fillDelayTicks'}),T('Place verify','num',10,{unit:'ticks',p:'placeVerifyTicks'})]},
   ]},
 
 { id:'sniffer', name:'Packet Sniffer', raw:'AquariusSniffer', icon:'📡', cat:'control',

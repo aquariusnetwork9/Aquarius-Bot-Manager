@@ -231,7 +231,7 @@ main{padding:1.4rem;width:100%}
 </div>
 <script>
 /* ============ icon helper ============ */
-let cur='elytra', sel={};
+let cur=(function(){ try{ const m=new URLSearchParams(location.search).get('m'); return m&&MODULES.some(x=>x.id===m)?m:'elytra'; }catch(e){ return 'elytra'; } })(), sel={};   // ?m=<module id> opens that module
 
 /* ============ field renderer ============ */
 function field(f){
@@ -246,7 +246,7 @@ function field(f){
   const unit=f.unit?`<span class="unit">${f.unit}</span>`:'';
   const hint=f.hint?`<div class="fhint">${f.hint}</div>`:'';
   const idattr=f.id?`data-fid="${f.id}"`:'';
-  return `<div class="frow"><div class="flabel">${f.l}${unit}${hint}</div><div class="fctrl" ${idattr}>${c}</div></div>`;
+  return `<div class="frow"${bindAttr(f)}><div class="flabel">${f.l}${unit}${hint}</div><div class="fctrl" ${idattr}>${c}</div></div>`;
 }
 function segPick(b){[...b.parentNode.children].forEach(x=>x.classList.remove('on'));b.classList.add('on');}
 function extraBlock(kind){

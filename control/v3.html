@@ -153,7 +153,7 @@ function field(f){
   else if(f.k==='pass') c='<span class="passwrap"><input type="text" value="'+(f.v||'')+'"><span class="eye" onclick="togglePass(this)">👁</span></span>';
   else if(f.k==='seg') c=`<div class="seg">${f.opts.map((o,i)=>`<button class="${i===f.v?'on':''}" onclick="segPick(this)">${o}</button>`).join('')}</div>`;
   const unit=f.unit?`<span class="unit">${f.unit}</span>`:'';
-  return `<div class="frow"><div class="flabel">${f.l}${unit}</div><div class="fctrl" ${f.id?`data-fid="${f.id}"`:''}>${c}</div></div>`;
+  return `<div class="frow"${bindAttr(f)}><div class="flabel">${f.l}${unit}</div><div class="fctrl" ${f.id?`data-fid="${f.id}"`:''}>${c}</div></div>`;
 }
 function segPick(b){[...b.parentNode.children].forEach(x=>x.classList.remove('on'));b.classList.add('on');}
 function extraBlock(kind){

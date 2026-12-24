@@ -197,7 +197,7 @@ async function acrGetCfg(inst){
   try{ const d=await(await fetch('/api/instances/'+encodeURIComponent(inst)+'/control/config',{cache:'no-store'})).json();
     if(!d||d.offline) return {offline:true};
     const ac=d.client&&d.client.extra&&d.client.extra.autoCrafter;
-    return {ac:ac||null,control:!!(d.server&&d.server.viewer&&d.server.viewer.control)};
+    return {ac:ac||null,inv:(d.client&&d.client.inventory)||null,control:!!(d.server&&d.server.viewer&&d.server.viewer.control)};
   }catch(e){ return {offline:true}; }
 }
 function apBots(){ const m=(typeof INSTMAP!=='undefined'&&INSTMAP)||{};
@@ -260,7 +260,7 @@ function acrBuild(){
 async function acrLoad(force){
   const inst=ACR.inst; if(!inst) return;
   const r=await acrGetCfg(inst); if(inst!==ACR.inst) return;
-  ACR.offline=!!r.offline; ACR.control=r.control!==false; ACR.cfg=r.ac||null;
+  ACR.offline=!!r.offline; ACR.control=r.control!==false; ACR.cfg=r.ac||null; ACR.inv=r.inv||null;
   acrRender(force);
   if(force&&ACR.cfg) acrPollState(true);
 }
@@ -298,7 +298,7 @@ function acrRender(force){
   const sw=$('acrSw'); if(sw){ sw.classList.toggle('on',!!c.enabled); sw.classList.toggle('na',!ACR.cfg); }
   const st=$('acrStatus'); if(st) st.textContent=ACR.cfg?(ACR.status||(c.enabled?'running…':'stopped')):(ACR.offline?'offline':'not available');
   if(acrChanged('t',[c.targets,c.bannerDesigns,c.fireworkDesigns])) acrRenderTargets();
-  const se=$('acrSettings'); if(se&&!se.contains(document.activeElement)&&acrChanged('s',[c.output,c.outputSet,c.outputX,c.outputY,c.outputZ,c.useSources,c.scanRadius,c.reserveSlots,c.recursive,c.placeTable,c.fireworkFlight,c.recheckSeconds,c.keep,c.debug,c.stations])) acrRenderSettings();
+  const se=$('acrSettings'); if(se&&!se.contains(document.activeElement)&&acrChanged('s',[c.output,c.outputSet,c.outputX,c.outputY,c.outputZ,c.useSources,c.scanRadius,c.reserveSlots,c.recursive,c.placeTable,c.fireworkFlight,c.recheckSeconds,c.keep,c.debug,c.stations,c.fastPace,c.clickDelayTicks,c.settleTicks,c.actionDelayTicks,ACR.inv&&ACR.inv.clickBudget,ACR.inv&&ACR.inv.clickBudgetWindowMs])) acrRenderSettings();
   if(acrChanged('b',c.bannerDesigns)) acrRenderBanners();
   if(acrChanged('f',c.fireworkDesigns)) acrRenderFireworks();
   if(acrChanged('a',[c.bannerDesigns,c.fireworkDesigns])) acrRenderAdd(true);
@@ -473,11 +473,18 @@ function acrRenderSettings(){
     +(c.stations!==undefined?acrSwitch(c.stations,'autocraft stations','Use stonecutter + smithing table','stairs/walls by stonecutter, netherite upgrades'):'')
     +'<span>Plain rocket flight<small>for firework_rocket item targets</small></span><span class="acr-seg">'+[1,2,3].map(n=>'<button class="'+(c.fireworkFlight===n?'on':'')+'" onclick="acrRun(\'autocraft flight '+n+'\')">'+n+'</button>').join('')+'</span>'
     +acrNum(c.recheckSeconds,'autocraft recheck','Recheck every (seconds)','0 = stop when every target is met',0,86400)
+    +(c.fastPace!==undefined?acrSwitch(c.fastPace,'autocraft fast','Fast pace','clicks in bursts inside the server’s click limit; waits end when the server answers'):'')
+    +'<span>Pace (ticks)<small>'+(c.fastPace?'fast pace: click is ignored, settle is the longest wait':'click = between clicks, settle = wait for the server, action = between steps')+'</small></span>'
+      +'<span class="acr-row" style="justify-content:flex-end">'+[['clickDelayTicks','click',0],['settleTicks','settle',1],['actionDelayTicks','action',1]].map(x=>'<input class="acr-in n" style="width:52px" id="acrP'+x[0]+'" type="number" min="'+x[2]+'" max="100" title="'+x[1]+'" value="'+(c[x[0]]!=null?c[x[0]]:'')+'">').join('')
+      +'<button class="vw-qbtn" onclick="acrSetPace()">Set</button></span>'
+    +(ACR.inv&&ACR.inv.clickBudget!==undefined?acrNum(ACR.inv.clickBudget,'inventory clickBudget','Click budget (all modules)','clicks per '+((ACR.inv.clickBudgetWindowMs||4500)/1000)+' s · 2b2t kicks on the 80th click in 4 s · 0 = no limit',0,10000):'')
     +'</div>'
     +'<div style="border-top:1px dashed #ffffff14;margin-top:.55rem;padding-top:.5rem"><div class="acr-dim" style="margin-bottom:.3rem">Never use an ingredient below</div>'
     +(keep.length?keep.map(([k,v])=>'<div class="acr-tgt"><div class="vw-slot">'+vwIconHtml(k)+'</div><div class="acr-k">'+esc(k)+'</div><span style="font-family:var(--mono)">'+v+'</span><button class="acr-x" onclick="acrRun(\'autocraft keep '+esc(jsq(k))+' 0\')">✕</button></div>').join(''):'')
     +'<div class="acr-row" style="margin-top:.3rem"><input class="acr-in" id="acrKeepItem" list="acrItemList" placeholder="item" style="flex:1;min-width:110px"><input class="acr-in n" id="acrKeepN" type="number" min="1" value="64"><button class="vw-qbtn" onclick="acrAddKeep()">＋ Floor</button></div></div>';
 }
+function acrSetPace(){ const v=['clickDelayTicks','settleTicks','actionDelayTicks'].map(k=>parseInt(($('acrP'+k)||{}).value,10));
+  if(v.some(isNaN)||v[0]<0||v[1]<1||v[2]<1) return alert('Enter whole numbers: click 0 or more, settle and action 1 or more.'); acrRun('autocraft pace '+v.join(' ')); }
 function acrSetOut(){ const v=['X','Y','Z'].map(a=>parseInt(($('acrOut'+a)||{}).value,10)); if(v.some(isNaN)) return alert('Enter whole-number X, Y and Z.'); acrRun('autocraft outputpos '+v.join(' ')); }
 function acrAddKeep(){ const it=(($('acrKeepItem')||{}).value||'').trim().toLowerCase().replace(/ /g,'_'), n=parseInt(($('acrKeepN')||{}).value,10); if(!it||!(n>=1)) return; acrRun('autocraft keep '+it+' '+n); }
 

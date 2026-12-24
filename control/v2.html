@@ -173,15 +173,15 @@ let cur='all', sel={};
 function statusWord(s){return s==='run'?'running':s==='busy'?'working':'idle';}
 /* field renderer (floating-label) */
 function field(f){
-  if(f.k==='toggle') return `<div class="ffrow"><span class="lb">${f.l}</span><div class="tgl ${f.v?'on':''}" onclick="this.classList.toggle('on')"></div></div>`;
-  if(f.k==='seg') return `<div class="ff span"><label>${f.l}</label><div class="seg">${f.opts.map((o,i)=>`<button class="${i===f.v?'on':''}" onclick="segPick(this)">${o}</button>`).join('')}</div></div>`;
+  if(f.k==='toggle') return `<div class="ffrow"${bindAttr(f)}><span class="lb">${f.l}</span><div class="tgl ${f.v?'on':''}" onclick="this.classList.toggle('on')"></div></div>`;
+  if(f.k==='seg') return `<div class="ff span"${bindAttr(f)}><label>${f.l}</label><div class="seg">${f.opts.map((o,i)=>`<button class="${i===f.v?'on':''}" onclick="segPick(this)">${o}</button>`).join('')}</div></div>`;
   let c='';const unit=f.unit?` · ${f.unit}`:'';
   if(f.k==='num') c=`<input class="n" value="${f.v}">`;
   else if(f.k==='text') c=`<input type="text" value="${f.v||''}">`;
   else if(f.k==='select') c=`<select ${f.id?`data-id="${f.id}"`:''}>${f.opts.map(o=>`<option ${o===f.v?'selected':''}>${o}</option>`).join('')}</select>`;
   else if(f.k==='pass') c='<span class="passwrap"><input type="text" value="'+(f.v||'')+'"><span class="eye" onclick="togglePass(this)">👁</span></span>';
-  else if(f.k==='coord'){const v=f.v||[0,0,0];return `<div class="ff span" ${f.id?`data-id="${f.id}"`:''}><label>${f.l} · x y z</label><div class="coord"><input value="${v[0]}"><input value="${v[1]}"><input value="${v[2]}"></div></div>`;}
-  return `<div class="ff ${f.span?'span':''}" ${f.id?`data-fid="${f.id}"`:''}><label>${f.l}${unit}</label>${c}</div>`;
+  else if(f.k==='coord'){const v=f.v||[0,0,0];return `<div class="ff span"${bindAttr(f)} ${f.id?`data-id="${f.id}"`:''}><label>${f.l} · x y z</label><div class="coord"><input value="${v[0]}"><input value="${v[1]}"><input value="${v[2]}"></div></div>`;}
+  return `<div class="ff ${f.span?'span':''}"${bindAttr(f)} ${f.id?`data-fid="${f.id}"`:''}><label>${f.l}${unit}</label>${c}</div>`;
 }
 function segPick(b){[...b.parentNode.children].forEach(x=>x.classList.remove('on'));b.classList.add('on');}
 function extraBlock(kind){
