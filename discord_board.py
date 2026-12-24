@@ -251,8 +251,8 @@ def render(bots, board, now, chan_ids=(), down=()):
 
     def who(b):
         ch = b.get("discord_channel")
-        if ch and ch in chan_ids:
-            head = "<#%s>" % ch                       # Discord shows its clickable channel name
+        if ch:                                        # like Bot Herder: always link the bot's own channel.
+            head = "<#%s>" % ch                       # Discord shows it as a clickable name (other servers: only to members)
         else:
             head = "`%s`" % b["name"]
         acct = (" · **%s**" % b["account"]) if (board.get("show_account", True) and b.get("account")) else ""

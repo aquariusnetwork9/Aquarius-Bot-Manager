@@ -18473,7 +18473,7 @@ async function dcRefreshState(){
 function dcPreviewSoon(ms){ clearTimeout(DCPREVT); DCPREVT=setTimeout(dcPreview,ms); }
 function dcMd(s,names){
   let h=dcE(s);
-  h=h.replace(/&lt;#(\d+)&gt;/g,(m,id)=>'<span class="mn">#'+dcE((names&&names[id])||'unknown-channel')+'</span>');
+  h=h.replace(/&lt;#(\d+)&gt;/g,(m,id)=>'<span class="mn">#'+dcE((names&&names[id])||'channel-in-another-server')+'</span>');
   h=h.replace(/&lt;t:(\d+):R&gt;/g,(m,t)=>dcAgo(+t).replace(/^0s ago$/,'just now'));
   h=h.replace(/\*\*(.+?)\*\*/g,'<b>$1</b>').replace(/`([^`]+)`/g,'<code>$1</code>').replace(/(^|[\s(])_([^_\n]+)_(?=[\s).,]|$)/gm,'$1<i>$2</i>');
   return h.replace(/\n/g,'<br>');
