@@ -25,6 +25,8 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
+import discord_gateway
+
 API = (os.environ.get("ABM_DISCORD_API") or "https://discord.com/api/v10").rstrip("/")
 # View Channel + Send Messages + Embed Links + Read Message History: all a board needs
 INVITE_PERMS = 1024 | 2048 | 16384 | 65536
@@ -44,6 +46,10 @@ _FORCE = set()           # board ids to update at once ("*" = all), set by the p
 _THREAD = None
 _FLEET_CACHE = {"t": 0.0, "data": None}
 _CHAN_CACHE = {}         # guild id -> (time, [channels])
+_LABEL_CACHE = {}        # channel id -> (time, {name, guild_id} or None): names for the page preview's links
+_GUILD_CACHE = {}        # guild id -> (time, {name, icon})
+_GW = None               # discord_gateway.Gateway: keeps the bot "online" in Discord while the board is on
+_GW_URL = {"t": 0.0, "url": ""}
 
 
 class DiscordError(Exception):
@@ -232,6 +238,81 @@ def guild_channels(token, gid, max_age=600):
     return out
 
 
+def _bot_tokens(cfg):
+    """channel id -> the Discord token of the bot (on this box) that posts there. Each bot's own Discord bot can
+    read its own channel, which the board's bot usually can't (it's in another server). Read-only lookups only."""
+    out = {}
+    for inst in cfg.get("instances", []):
+        try:
+            text, _ = _MGR.read_instance_config(inst)
+            disc = (json.loads(text) if text else {}).get("discord") or {}
+        except Exception:
+            continue
+        ch, tok = str(disc.get("channelId") or ""), disc.get("token") or ""
+        if disc.get("enable") and _ID_RE.match(ch) and _TOKEN_RE.match(tok):
+            out.setdefault(ch, []).append(tok)
+    return out
+
+
+def _guild_info(tokens, gid, max_age=1800):
+    hit = _GUILD_CACHE.get(gid)
+    if hit and time.time() - hit[0] < max_age:
+        return hit[1]
+    for tok in tokens:
+        try:
+            g = _req(tok, "GET", "/guilds/%s" % gid, timeout=8)
+        except DiscordError:
+            continue
+        info = {"name": g.get("name") or "", "icon": _guild_icon(g)}
+        _GUILD_CACHE[gid] = (time.time(), info)
+        return info
+    return None
+
+
+def channel_labels(cfg, board_token, board_gid, ids):
+    """How a Discord user sees each <#id> link: {id: {name, guild_id, guild_name, guild_icon} or None (= "unknown")}.
+    Board's own server first (already cached), then the linked bot's own token. Cached 30 min (unknown: 10 min)."""
+    out, todo, now = {}, [], time.time()
+    if board_token and board_gid:
+        try:
+            for c in guild_channels(board_token, board_gid):
+                out[c["id"]] = {"name": c["name"], "guild_id": board_gid}
+        except DiscordError:
+            pass
+    for cid in ids:
+        if cid in out:
+            continue
+        hit = _LABEL_CACHE.get(cid)
+        if hit and now - hit[0] < (1800 if hit[1] else 600):
+            out[cid] = dict(hit[1]) if hit[1] else None
+        else:
+            todo.append(cid)
+    if todo:
+        toks = _bot_tokens(cfg)
+
+        def one(cid):
+            for tok in toks.get(cid, []) + ([board_token] if board_token else []):
+                try:
+                    c = _req(tok, "GET", "/channels/%s" % cid, timeout=8)
+                except DiscordError:
+                    continue
+                gid = str(c.get("guild_id") or "")
+                g = _guild_info([tok], gid) if gid else None
+                return {"name": c.get("name") or "?", "guild_id": gid,
+                        "guild_name": (g or {}).get("name", ""), "guild_icon": (g or {}).get("icon", "")}
+            return None
+        from concurrent.futures import ThreadPoolExecutor
+        with ThreadPoolExecutor(max_workers=8) as ex:
+            for cid, info in zip(todo, ex.map(one, todo)):
+                _LABEL_CACHE[cid] = (time.time(), info)
+                out[cid] = dict(info) if info else None
+    for cid, info in out.items():                     # server name/icon for links into other servers
+        if info and info.get("guild_id") and info["guild_id"] != board_gid and "guild_name" not in info:
+            g = _GUILD_CACHE.get(info["guild_id"])
+            info["guild_name"], info["guild_icon"] = (g[1]["name"], g[1]["icon"]) if g else ("", "")
+    return {cid: out.get(cid) for cid in ids}
+
+
 def pick_bots(bots, board, chan_ids):
     if board["scope"] == "pick":
         want = set(board["picked"])
@@ -400,6 +481,62 @@ def _run_boards(cfg, only):
     return cur
 
 
+# ---------------------------------------------------------------- online presence (gateway)
+def _gateway_url(token):
+    if time.time() - _GW_URL["t"] < 3600 and _GW_URL["url"]:
+        return _GW_URL["url"]
+    try:
+        url = _req(token, "GET", "/gateway/bot", timeout=10).get("url") or ""
+    except Exception:
+        url = ""
+    _GW_URL.update(t=time.time(), url=url)
+    return url or discord_gateway.DEFAULT_URL
+
+
+def fleet_activity(bots):
+    """'Watching 7 in game · 9 in queue · 8 offline' under the bot's name in Discord."""
+    run = [b for b in bots if b.get("status") == "running"]
+    n_in = sum(1 for b in run if b.get("state") == "online")
+    n_q = sum(1 for b in run if b.get("state") == "in-queue")
+    n_off = len(run) - n_in - n_q + sum(1 for b in bots if b.get("status") == "crashed")
+    parts = ["%d in game" % n_in, "%d in queue" % n_q] + (["%d offline" % n_off] if n_off else [])
+    return " · ".join(parts)
+
+
+def sync_gateway(cfg):
+    """Online in Discord exactly while the board is on with a working token; follow token changes."""
+    global _GW
+    s = settings_of(cfg)
+    st = load_state()
+    token = s["token"]
+    refused = bool(st.get("token_error")) and st.get("token_fp") == _fp(token)
+    want = bool(s["enabled"] and token and not refused)
+    with _LOCK:
+        gw = _GW
+        if gw and (not want or gw.token != token):
+            gw.stop()
+            _GW = gw = None
+        if want and gw is None:
+            _GW = gw = discord_gateway.Gateway(token, lambda: _gateway_url(token), _ua())
+    if gw and gw.state == "error" and "4004" in gw.error:
+        with _LOCK:                                   # same as a 401 from the REST API: stop using the token
+            cur = load_state()
+            cur["token_error"], cur["token_fp"] = "Discord refused the bot token: paste a fresh one", _fp(token)
+            save_state(cur)
+    if gw and want:
+        try:
+            gw.set_activity(fleet_activity(collect(cfg)[0]))
+        except Exception:
+            pass
+
+
+def gateway_view():
+    gw = _GW
+    if not gw:
+        return {"state": "offline", "error": "", "since": None}
+    return {"state": gw.state, "error": gw.error, "since": gw.since}
+
+
 # ---------------------------------------------------------------- background loop
 def _loop():
     next_due = time.time() + 15                          # let the manager finish starting first
@@ -419,6 +556,7 @@ def _loop():
                 next_due = time.time() + s["interval"]
             if s["enabled"] and s["token"] and s["boards"]:
                 run_boards(cfg, None if (due or "*" in forced) else forced)
+            sync_gateway(cfg)
         except Exception as e:
             print("[discord] board loop error: %s: %s" % (type(e).__name__, e))
             next_due = time.time() + 60
@@ -463,7 +601,7 @@ def view(cfg):
     return {"enabled": s["enabled"], "interval": s["interval"], "intervals": list(INTERVALS),
             "token_set": bool(s["token"]), "token_error": st.get("token_error") if st.get("token_fp") == _fp(s["token"]) else "",
             "me": me, "boards": boards, "last_run": st.get("last_run"), "max_boards": MAX_BOARDS,
-            "running": _THREAD is not None and _THREAD.is_alive(),
+            "running": _THREAD is not None and _THREAD.is_alive(), "presence": gateway_view(),
             "invite_url": ("https://discord.com/oauth2/authorize?client_id=%s&scope=bot&permissions=%d"
                            % (app_id, INVITE_PERMS)) if app_id else ""}
 
@@ -504,6 +642,12 @@ def set_token(cfg, token):
         st.update(me=me, token_fp=_fp(token), token_error="")
         save_state(st)
     _CHAN_CACHE.clear()
+    global _GW
+    with _LOCK:                                       # a re-saved token gets a fresh connection (even the same one)
+        if _GW:
+            _GW.stop()
+            _GW = None
+    poke()
     return me
 
 
@@ -519,6 +663,7 @@ def clear_token(cfg):
         st.update(me=None, token_fp="", token_error="")
         save_state(st)
     _CHAN_CACHE.clear()
+    poke()
 
 
 def save(cfg, body):
@@ -562,8 +707,7 @@ def save(cfg, body):
             else:
                 st["boards"].pop(bid, None)
         save_state(st)
-    if cur.get("enabled"):
-        poke()
+    poke()                                            # runs the boards if on; turns the bot online/offline either way
     return view(cfg)
 
 
@@ -603,8 +747,10 @@ def preview(cfg, board):
             chans = []
     chan_ids = {c["id"] for c in chans}
     shown = pick_bots(bots, b, chan_ids)
+    linked = sorted({x["discord_channel"] for x in shown if x.get("discord_channel")})
     return {"embed": render(shown, b, time.time(), chan_ids, down),
-            "channel_names": {c["id"]: c["name"] for c in chans}, "bots": len(shown),
+            "channel_names": {c["id"]: c["name"] for c in chans}, "bots": len(shown), "guild_id": b["guild_id"],
+            "channels": channel_labels(cfg, token, b["guild_id"], linked),
             "all_bots": sorted({x["name"] for x in bots})}
 
 

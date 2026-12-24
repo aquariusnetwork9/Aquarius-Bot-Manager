@@ -13921,6 +13921,10 @@ textarea{width:100%;min-height:55vh;font-family:var(--mono);font-size:.78rem;lin
 .dc-emb .ed{font-size:.86rem;line-height:1.38;white-space:normal;word-break:break-word}
 .dc-emb .ed code{background:#1e1f22;border-radius:3px;padding:0 .2rem;font-size:.8rem;font-family:Consolas,ui-monospace,monospace}
 .dc-emb .ed .mn{background:#5865f23d;color:#c9cdfb;border-radius:3px;padding:0 .15rem;font-weight:500}
+.dc-emb .ed .mn img{width:16px;height:16px;border-radius:50%;vertical-align:-3px;margin-right:4px;background:#1e1f22}
+.dc-emb .ed .mn .gi{display:inline-block;width:16px;height:16px;border-radius:50%;vertical-align:-3px;margin-right:4px;background:#1e1f22;font-size:.55rem;line-height:16px;text-align:center}
+.dc-emb .ed .mn .sp{margin:0 .3rem;opacity:.7}
+.dc-emb .ed .mn.unk{font-style:italic}
 .dc-emb .ef{margin-top:.5rem;font-size:.7rem;color:#949ba4}
 .dc-empty{color:var(--dim);font-size:.82rem;padding:.6rem 0}
 /* ===== sidebar shell (v1.5 — selectable in Settings → Appearance) ===== */
@@ -18354,9 +18358,17 @@ function dcSumHtml(){
     +'<div class="s"><div class="k">Boards</div><div class="v">'+nB+'</div></div>'
     +'<div class="s"><div class="k">Last update</div><div class="v" style="font-size:1.1rem">'+(DC.last_run?dcAgo(DC.last_run):'—')+'</div></div>';
 }
+// is the bot shown online in Discord's member list (the manager holds a gateway connection while the board is on)
+function dcPresence(){
+  const p=DC.presence||{}, st=p.state||'offline';
+  if(st==='online') return ' · <span style="color:var(--good,#3ba55d)">● online in Discord</span>';
+  if(st==='connecting') return ' · <span style="color:var(--warn)">● connecting…</span>';
+  if(st==='error') return ' · <span style="color:var(--crash)" title="'+dcE(p.error)+'">● offline: '+dcE(p.error)+'</span>';
+  return ' · <span class="hint">● offline'+(DC.enabled?'':' (board paused)')+'</span>';
+}
 // what decides the page's layout: when only this stays the same, a refresh patches text instead of redrawing
 function dcShape(){
-  return JSON.stringify([DC.token_set,DC.token_error,DC.enabled,DC.interval,DCEDITTOK,DCDIRTY,(DC.me||{}).name,DC.invite_url,
+  return JSON.stringify([DC.token_set,DC.token_error,DC.enabled,(DC.presence||{}).state,DC.interval,DCEDITTOK,DCDIRTY,(DC.me||{}).name,DC.invite_url,
     DC.boards.map(b=>[b.id,b.guild_id,b.channel_id,b.scope,b.title,b.picked,b.show_account,b.show_stopped])]);
 }
 function dcDraw(keepScroll){
@@ -18378,7 +18390,7 @@ function dcDraw(keepScroll){
   } else {
     botP+='<div class="dc-me">'+(me&&me.avatar_url?'<img src="'+dcE(me.avatar_url)+'" alt="">':'<img alt="">')
       +'<div style="flex:1;min-width:0"><div class="nm">'+(me?dcE(me.name):'Bot')+'<span class="dc-app">APP</span></div>'
-      +'<div class="tag" title="'+(me?'id '+dcE(me.id):'')+'">'+(me?('@'+dcE(me.username)):'token saved')+'</div></div>'
+      +'<div class="tag" title="'+(me?'id '+dcE(me.id):'')+'">'+(me?('@'+dcE(me.username)):'token saved')+dcPresence()+'</div></div>'
       +(DC.invite_url?'<a href="'+dcE(DC.invite_url)+'" target="_blank" rel="noopener"><button class="go" style="margin:0">＋ Invite to a server</button></a>':'')
       +'<button style="margin:0" onclick="DCEDITTOK=true;dcDraw(true)">Change token</button>'
       +'<button class="danger" style="margin:0" onclick="dcClearToken()">Remove</button></div>';
@@ -18465,7 +18477,7 @@ async function dcToggle(){
   const r=await api('/api/discord/save','POST',{enabled:want});
   if(r.error){ const m=$('dcCtlMsg'); if(m){ m.className='dc-msg err'; m.textContent='⚠ '+r.error; } return; }
   const keep=DCDIRTY?DC.boards:null; dcTake(r); if(keep){ DC.boards=keep; DCDIRTY=true; } dcDraw(true);
-  if(want) setTimeout(()=>{ if(CURVIEW==='discord') dcRefreshState(); },4000);
+  setTimeout(()=>{ if(CURVIEW==='discord') dcRefreshState(); },want?4000:2500);   // online/offline in Discord follows within seconds
 }
 async function dcInterval(v){
   const r=await api('/api/discord/save','POST',{interval:+v});
@@ -18476,7 +18488,7 @@ async function dcInterval(v){
 async function dcRefreshState(){
   let d; try{ d=await api('/api/discord'); }catch(e){ return; } if(!d||d.error||!DC) return;
   const shape=dcShape();
-  if(DCDIRTY){ const st={}; (d.boards||[]).forEach(b=>st[b.id]=b.state); DC.boards.forEach(b=>{ if(st[b.id]) b.state=st[b.id]; }); DC.last_run=d.last_run; DC.enabled=d.enabled; DC.token_error=d.token_error; }
+  if(DCDIRTY){ const st={}; (d.boards||[]).forEach(b=>st[b.id]=b.state); DC.boards.forEach(b=>{ if(st[b.id]) b.state=st[b.id]; }); DC.last_run=d.last_run; DC.enabled=d.enabled; DC.token_error=d.token_error; DC.presence=d.presence; }
   else dcTake(d);
   if(!$('dcSum')||dcShape()!==shape){ dcDraw(true); return; }
   $('dcSum').innerHTML=dcSumHtml();
@@ -18484,9 +18496,18 @@ async function dcRefreshState(){
   if($('dcPrev')) dcPreviewSoon(0);
 }
 function dcPreviewSoon(ms){ clearTimeout(DCPREVT); DCPREVT=setTimeout(dcPreview,ms); }
-function dcMd(s,names){
+// a <#id> link the way Discord draws it: "# name" in this server, "[icon] Server › # name" in another, "# unknown" if unseen
+function dcLink(id,r){
+  const c=(r.channels||{})[id], n=(r.channel_names||{})[id];
+  if(!c&&n) return '<span class="mn"># '+dcE(n)+'</span>';
+  if(!c) return '<span class="mn unk"># unknown</span>';
+  if(!c.guild_id||c.guild_id===r.guild_id) return '<span class="mn"># '+dcE(c.name)+'</span>';
+  const ic=c.guild_icon?'<img src="'+dcE(c.guild_icon)+'" alt="">':'<span class="gi">'+dcE((c.guild_name||'?').split(/\s+/).map(w=>w[0]||'').join('').slice(0,3))+'</span>';
+  return '<span class="mn">'+ic+dcE(c.guild_name||'another server')+'<span class="sp">›</span># '+dcE(c.name)+'</span>';
+}
+function dcMd(s,r){
   let h=dcE(s);
-  h=h.replace(/&lt;#(\d+)&gt;/g,(m,id)=>'<span class="mn">#'+dcE((names&&names[id])||'channel-in-another-server')+'</span>');
+  h=h.replace(/&lt;#(\d+)&gt;/g,(m,id)=>dcLink(id,r||{}));
   h=h.replace(/&lt;t:(\d+):R&gt;/g,(m,t)=>dcAgo(+t).replace(/^0s ago$/,'just now'));
   h=h.replace(/\*\*(.+?)\*\*/g,'<b>$1</b>').replace(/`([^`]+)`/g,'<code>$1</code>').replace(/(^|[\s(])_([^_\n]+)_(?=[\s).,]|$)/gm,'$1<i>$2</i>');
   return h.replace(/\n/g,'<br>');
@@ -18501,7 +18522,7 @@ async function dcPreview(){
   const e=r.embed||{}, me=DC.me||{};
   const col='#'+(e.color||0).toString(16).padStart(6,'0');
   const now=new Date(), hm=now.toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'});
-  const ex=box.querySelector('.dc-prev'), ed=dcMd(e.description||'',r.channel_names);
+  const ex=box.querySelector('.dc-prev'), ed=dcMd(e.description||'',r);
   if(ex){
     const set=(sel,f)=>{ const n=ex.querySelector(sel); if(n) f(n); };
     set('.when',n=>n.textContent='Today at '+hm);
