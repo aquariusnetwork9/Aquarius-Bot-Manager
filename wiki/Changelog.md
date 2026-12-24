@@ -2,7 +2,42 @@
 
 Downloads are on the [Releases page](https://github.com/aquariusnetwork9/Aquarius-Bot-Manager/releases). Your version shows in the dashboard header.
 
-## v4.1.1 (latest)
+## v4.2.0 (latest)
+
+**Discord status board** ([guide](Discord)) — new 💬 Discord page
+- Post a live board of your bots in your own Discord server: in game, in queue, not connected, crashed and stopped, with each bot's own channel linked. It edits itself in place on a timer, from every 30 seconds to every 10 minutes.
+- Several boards, each with its own server, channel, title and bots: all of them, the ones linked to that server, or the ones you pick.
+- Bring your own Discord bot: paste its token once. The bot shows as online with how many bots are in game and in queue.
+
+**Cam Wall** ([guide](Cam-Wall)) — new page with several bots' live 3D views in a grid, like a wall of security cameras
+- Grid from 1 × 1 to 4 × 4. Pick a bot for each slot and drag cameras to swap places.
+- Each camera turns and zooms like the POV tab, with 1st person, 3rd person and orbit, and can be made to fill the wall.
+- Overlays you can turn on or off one by one: bot name, in-game name, coordinates, dimension, health and food, connection status and a clock.
+- Shows why a camera has no picture: offline, not connected, in queue (with the position), no signal or no 3D view.
+- Saved layouts, view distance, frame rate, entities on or off, hidden top bar and full screen.
+- Open from the sidebar, the header, the Client theme tabs or the command palette. Guests and other users see only their own bots.
+
+**Rename and Bundles** ([guide](Rename-and-Bundles)) — new 🏷 Rename / Bundles tab in the live viewer
+- **Renamer**: turn it on or off, add rename rules for one item, all shulker boxes or every item, set the input and output chests, a stop-after count, XP bottle use, free slots and pace.
+- **BundleMaker**: turn it on or off, choose crafting, packing, bundles per holder, a dye colour and whether to pack coloured bundles, and set the leather, string, dye and output chests for automatic runs.
+- Both show the bot's live status and replies. New **Renamer** and **BundleMaker** user permissions.
+- Needs AquariusProxy 6.1.
+
+**Crafter tab** ([guide](AutoCrafter#recolouring-shulker-boxes))
+- New **Recolour shulker boxes** target: dye every shulker box in the nearby chests one colour, or a set number. Contents and names are kept, and missing dye is crafted from flowers. Needs AquariusProxy 6.1.
+
+**Builder tab** ([guide](Builder#convert-split-and-build-with-several-bots))
+- **Convert** a schematic to .litematic, .schem or .nbt, and **split** a huge one into parts that several bots build together. Series controls show who builds which part, count the materials and reset the parts. Fleet name and a shared schematics folder.
+- New settings: fast placing, pause after each block, elytra flying and when to fly, taking just what's needed at the storage, handing back half-used shulkers, crafting what runs out, extra shulkers for the ender chest, and a material check.
+- All of these need AquariusProxy 6.1.
+
+**Migrating bots to AquariusProxy**
+- Pearls saved by the PearlPlus plugin are carried over into AquariusProxy's built-in PearlPlus.
+
+**Everywhere**
+- A browser tab icon on every page, including sign-in and first-run setup, plus home-screen icons.
+
+## v4.1.1
 
 **Schematic Builder** ([guide](Builder)) — new 🏗 Builder tab in the live viewer
 - **Upload schematics from your device** straight into the bot's schematics folder: drag and drop or pick files. Takes .litematic, .nbt, .schem and Sponge .schematic; .schem files are converted to .nbt so the bot can build them.

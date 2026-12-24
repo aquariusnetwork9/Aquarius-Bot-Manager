@@ -27,6 +27,7 @@ AquariusProxy is a ZenithProxy fork, so they share the same launch model and con
 
 ## Contents
 
+- [What's new in 4.2](#whats-new-in-42)
 - [What's new in 4.1](#whats-new-in-41)
 - [What's new in 4.0](#whats-new-in-40)
 - [What it does](#what-it-does)
@@ -38,9 +39,22 @@ AquariusProxy is a ZenithProxy fork, so they share the same launch model and con
 
 ---
 
-## What's new in 4.1
+## What's new in 4.2
 
-The current release is **v4.1.1**. Full notes are on the **[Changelog](https://github.com/aquariusnetwork9/Aquarius-Bot-Manager/wiki/Changelog)**.
+The current release is **v4.2.0**. Full notes are on the **[Changelog](https://github.com/aquariusnetwork9/Aquarius-Bot-Manager/wiki/Changelog)**.
+
+- **Discord status board**: a live board of every bot in your own Discord server, edited in place: in game, in queue, not connected, crashed and stopped. Bring your own Discord bot. [Guide →](https://github.com/aquariusnetwork9/Aquarius-Bot-Manager/wiki/Discord)
+- **Cam Wall**: several bots' live 3D views at once, in a grid you arrange yourself. [Guide →](https://github.com/aquariusnetwork9/Aquarius-Bot-Manager/wiki/Cam-Wall)
+- **Builder tab for big builds**: convert schematics, split a huge one into parts that several bots build together, and set AquariusProxy 6.1's new builder options (fast placing, elytra flying, storage and crafting options, material check). [Guide →](https://github.com/aquariusnetwork9/Aquarius-Bot-Manager/wiki/Builder)
+- **Rename and Bundles**: a new viewer tab for AquariusProxy's Renamer and BundleMaker, and shulker box recolouring in the Crafter tab. [Guide →](https://github.com/aquariusnetwork9/Aquarius-Bot-Manager/wiki/Rename-and-Bundles)
+- Migrating a bot to AquariusProxy now brings over the pearls saved by the PearlPlus plugin.
+- A browser tab icon on every page.
+
+The new Builder, Renamer, BundleMaker and recolouring options need AquariusProxy 6.1.
+
+---
+
+## What's new in 4.1
 
 ### Schematic Builder (4.1.1)
 

@@ -74,6 +74,30 @@ Settings:
 - **Shulkers carried per trip**, **Take from loose chest stacks**, **Take from shulkers** and **Ender chest overflow**.
 - **Search radius**: how far it looks for chests when no storage area is set.
 
+New in v4.2 (needs AquariusProxy 6.1):
+
+- **Fast placing**: plain blocks go down several at a time, about three times faster.
+- **Pause after each block**: for blocks placed one at a time. Lower is faster.
+- **Fly with an elytra** and **Fly when**: fly with an elytra and rockets instead of climbing on scaffold, when the spot is at least that far away or that far up. For big builds that stand on the ground, use 200 and 64.
+- **Take just what's needed at the storage**: when it needs only a little from a shulker, it opens the shulker at the storage and leaves it there for others.
+- **Hand back half-used shulkers**: on each trip it puts back shulkers it needs less than half of, after taking its share.
+- **Craft what runs out**: makes planks from logs, and stairs, doors and the like, from what it carries. Give it a crafting table.
+- **Extra shulkers per trip**: with ender chest overflow on, how many extra shulkers go in its ender chest. It needs an ender chest and a silk-touch pickaxe.
+- **Material check**: compares what's left to build with what's in storage, and with what the other bots carry on a shared build. It lists anything short.
+
+## Convert, split and build with several bots
+
+New in v4.2. Needs AquariusProxy 6.1.
+
+- **Convert selected**: saves a copy of the selected file as .litematic, .schem or .nbt.
+- **Split selected**: cuts a huge build into parts that several bots can share. Set the blocks per part (about 3,000 to 6,000 works well). You can leave out natural terrain, list extra blocks to leave out, or split only an area. **Progress** shows how far it got.
+- **Series**: pick the parts folder and click **Use on this bot** on every bot that should help. **Status** shows which bot builds which part, **Materials** counts everything the whole build needs, and **Reset** makes every part free again.
+- **Fleet name** and **Schematics folder**: give each bot its own name and all of them the same folder.
+
+Set the build origin once, on one bot. Give every bot the same storage area, then press **▶ Start** on each.
+
+How well it goes depends mostly on how many different blocks the build uses. Big, simple builds like floors, walls and signs go fast with several bots. Big, detailed builds work but take hours: about 3 hours for a 64,000-block castle with 10 bots. Small builds are best left to one bot. See [what to expect](https://github.com/aquariusnetwork9/AquariusProxy/wiki/Litematica#what-to-expect) on the AquariusProxy wiki for tips.
+
 ## Ghost in the live 3D view
 
 **👻 Ghost in 3D** opens the POV tab with the loaded schematic drawn where it will be built:

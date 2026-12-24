@@ -33,8 +33,21 @@ To add one, pick a kind from the dropdown and fill in the form:
 | **Armor trim** | Trims a piece of armor with the pattern and material you pick. Uses a smithing table. |
 | **Zoom out / Lock carried map** | Done once, then the target removes itself. |
 | **Repair damaged copies** | Combines damaged copies of an item into one, or every damaged item at once. Done once. Enchanted items are left alone. |
+| **Recolour shulker boxes** | Dyes shulker boxes from the nearby chests one colour, all of them or a set number. Done once. See below. |
 
 ![Adding a potion target and a plan](https://raw.githubusercontent.com/wiki/aquariusnetwork9/Aquarius-Bot-Manager/crafter-2.png)
+
+## Recolouring shulker boxes
+
+Pick **Recolour shulker boxes (once)**, click a colour, then choose **All of them** or **How many** and click **＋ Add**.
+
+![Recolouring shulker boxes](https://raw.githubusercontent.com/wiki/aquariusnetwork9/Aquarius-Bot-Manager/crafter-recolor.png)
+
+- The bot takes shulker boxes of other colours out of the nearby chests, dyes them and puts them back where they came from. If **Finished items go to** is set to a chest or shulker boxes, they go to the output chest instead.
+- What's inside each box and its name stay the same.
+- It uses one dye per box. If it runs short, it crafts the dye from what the chests hold, such as flowers.
+- The bot's own shulker boxes are never touched.
+- The row shows the colour and **all** or the count. It removes itself when the job is done.
 
 ## Output and settings
 
