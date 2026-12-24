@@ -73,6 +73,7 @@ import bot_api   # token-authenticated /api/bot/* surface for the Discord ticket
 import schematic_io   # .litematic/.nbt/.schem reading, conversion, materials and 3D-view packing (Builder tab)
 import mcassets_fetch   # builds a 3D texture bundle for any Minecraft version from Mojang's jars, in the background
 import route_rank   # measured route ping/reliability per proxy -> the best free proxy is handed out first
+import discord_board   # Discord status board: one live embed per channel listing every bot (sidebar → Discord)
 
 # ---------------------------------------------------------------------------
 # Config
@@ -10016,6 +10017,7 @@ class Handler(BaseHTTPRequestHandler):
                 or path.startswith("/api/node/")     # /api/node/select
                 or path.startswith("/api/nodes")     # /api/nodes, .../remove, .../do*
                 or path.startswith("/api/fleet/")
+                or path.startswith("/api/discord")   # the Discord status board runs on the controller
                 or path.startswith("/api/shares")    # share grants live on the controller
                 or path.startswith("/api/share/")    # public-sharing tunnel exposes THIS dashboard, never a node
                 or path.startswith("/api/users")     # named accounts live on the controller
@@ -10984,6 +10986,13 @@ class Handler(BaseHTTPRequestHandler):
             rt = SCHEDULER.snapshot() if SCHEDULER is not None else {}
             return self._json({"schedules": sched, "runtime": rt})
 
+        # Discord status board settings + pickers (owner/admin only; see discord_board.py)
+        if path == "/api/discord" or path.startswith("/api/discord/"):
+            if not self._is_owner(princ):
+                return self._json({"error": "forbidden"}, 403)
+            payload, code = discord_board.handle(self, self._cfg(), "GET", path, q, {})
+            return self._json(payload, code)
+
         # controller: aggregated status of this box + every node (the Fleet view)
         if path == "/api/fleet/status":
             return self._json({"fleet": fleet_aggregate(self._cfg())})
@@ -11849,6 +11858,19 @@ class Handler(BaseHTTPRequestHandler):
             except Exception as e:
                 return self._json({"ok": True, "reachable": False, "error": str(e)})
 
+        # Discord status board: token, boards, post now (owner/admin only; see discord_board.py)
+        if path.startswith("/api/discord/"):
+            if not self._is_owner(princ):
+                return self._json({"error": "forbidden"}, 403)
+            try:
+                p = json.loads(self._read_body() or b"{}")
+            except json.JSONDecodeError:
+                return self._json({"error": "bad request"}, 400)
+            if not isinstance(p, dict):
+                return self._json({"error": "bad request"}, 400)
+            payload, code = discord_board.handle(self, self._cfg(), "POST", path, {}, p)
+            return self._json(payload, code)
+
         # controller: bulk start/stop/restart across this box + nodes
         if path == "/api/fleet/action":
             try:
@@ -12521,6 +12543,10 @@ def serve(cfg_path, host, port):
     global SCHEDULER
     SCHEDULER = Scheduler(cfg_path)
     SCHEDULER.start()
+    # Discord status board (idles while it's off; settings.discord_bot, page sidebar → Discord)
+    discord_board.start(sys.modules[__name__], cfg_path)
+    if (cfg["raw"].get("settings", {}).get("discord_bot") or {}).get("enabled"):
+        print("discord: status board on")
     njobs = len((cfg["raw"].get("settings", {}).get("schedules") or {}).get("jobs", []))
     if njobs:
         print(f"scheduler: {njobs} job(s) loaded")
@@ -13847,6 +13873,56 @@ textarea{width:100%;min-height:55vh;font-family:var(--mono);font-size:.78rem;lin
 .cstats .cs .b{height:4px;border-radius:3px;background:#ffffff14;margin-top:.25rem;overflow:hidden}
 .cstats .cs .b i{display:block;height:100%;background:var(--acc);transition:width .4s}
 .cstats .cs.warn .b i{background:var(--warn)} .cstats .cs.crit .b i{background:var(--crash)}
+/* ===== Discord status board page (sidebar → Discord) ===== */
+.dc-grid{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(320px,1fr);gap:1rem;align-items:start}
+@media (max-width:1100px){.dc-grid{grid-template-columns:1fr}}
+.dc-steps{margin:.2rem 0 1rem;padding-left:1.2rem;font-size:.84rem;line-height:1.7;color:var(--txt)}
+.dc-steps b{color:var(--acc)}
+.dc-steps .hint{font-size:.74rem}
+.dc-in{font-family:var(--mono);font-size:.78rem;background:#06090c;color:#cdd9e2;border:1px solid var(--line);border-radius:8px;padding:.5rem .6rem;width:100%}
+.dc-in:focus{outline:none;border-color:var(--acc)}
+.dc-row{display:flex;gap:.55rem;align-items:center;flex-wrap:wrap}
+.dc-row>button{margin:0}
+.dc-me{display:flex;align-items:center;gap:.8rem}
+.dc-me img{width:46px;height:46px;border-radius:50%;background:#1d2730;flex:none}
+.dc-me .nm{font-weight:800;font-size:1.05rem}
+.dc-me .tag{font-family:var(--mono);font-size:.66rem;color:var(--dim)}
+.dc-app{display:inline-block;font-size:.58rem;font-weight:700;background:#5865f2;color:#fff;border-radius:4px;padding:.05rem .3rem;margin-left:.35rem;vertical-align:middle;letter-spacing:.03em}
+.dc-msg{font-size:.8rem;min-height:1.1em}
+.dc-msg.err{color:var(--crash)} .dc-msg.ok{color:var(--acc)}
+.dc-board{border:1px solid var(--line);border-radius:12px;padding:.85rem .95rem;margin-bottom:.8rem;background:#ffffff03;cursor:default}
+.dc-board.sel{border-color:var(--acc-dim);box-shadow:0 0 0 1px var(--acc-dim) inset}
+.dc-board .bh{display:flex;align-items:center;gap:.5rem;margin-bottom:.6rem}
+.dc-board .bh .t{font-weight:700;font-size:.9rem;flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.dc-board .bh button{margin:0;padding:.3rem .6rem;font-size:.74rem}
+.dc-f{display:grid;grid-template-columns:110px minmax(0,1fr);gap:.45rem .7rem;align-items:center;font-size:.8rem}
+.dc-f .k{color:var(--dim);font-size:.74rem}
+.dc-f select,.dc-f input[type=text]{width:100%}
+.dc-f input[type=text]{font-family:var(--sans);font-size:.8rem;background:var(--panel-2);color:var(--txt);border:1px solid var(--line);border-radius:7px;padding:.4rem .6rem}
+.dc-f input[type=text]:focus{outline:none;border-color:var(--acc-dim)}
+.dc-seg{display:flex;gap:.35rem;flex-wrap:wrap}
+.dc-seg label{display:inline-flex;align-items:center;gap:.3rem;border:1px solid var(--line);border-radius:8px;padding:.3rem .55rem;cursor:pointer;font-size:.76rem}
+.dc-seg label.on{border-color:var(--acc-dim);color:var(--acc)}
+.dc-seg input{display:none}
+.dc-pick{max-height:190px;overflow:auto;border:1px solid var(--line);border-radius:8px;padding:.35rem .5rem;display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:.1rem .6rem;font-size:.76rem}
+.dc-pick label{display:flex;align-items:center;gap:.35rem;cursor:pointer;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.dc-pick small{color:var(--dim);font-family:var(--mono);font-size:.62rem}
+.dc-st{font-family:var(--mono);font-size:.68rem;color:var(--dim);margin-top:.6rem;display:flex;gap:.6rem;flex-wrap:wrap;align-items:center}
+.dc-st .bad{color:var(--crash)} .dc-st .good{color:var(--acc)}
+.dc-st a{color:var(--acc);text-decoration:none;cursor:pointer}
+/* the preview imitates Discord's own dark message + embed look, so it reads like the real thing */
+.dc-prev{background:#313338;border-radius:10px;padding:.9rem 1rem;font-family:"gg sans","Noto Sans",system-ui,sans-serif;color:#dbdee1}
+.dc-prev .au{display:flex;gap:.75rem}
+.dc-prev .au img{width:40px;height:40px;border-radius:50%;background:#1e1f22;flex:none}
+.dc-prev .au .who{font-weight:600;color:#f2f3f5;font-size:.95rem}
+.dc-prev .au .when{color:#949ba4;font-size:.72rem;margin-left:.3rem;font-weight:400}
+.dc-emb{margin-top:.25rem;background:#2b2d31;border-left:4px solid #3ec47f;border-radius:4px;padding:.55rem .9rem .65rem .75rem;max-width:520px}
+.dc-emb .et{font-weight:700;color:#f2f3f5;font-size:.94rem;margin-bottom:.3rem}
+.dc-emb .ed{font-size:.86rem;line-height:1.38;white-space:normal;word-break:break-word}
+.dc-emb .ed code{background:#1e1f22;border-radius:3px;padding:0 .2rem;font-size:.8rem;font-family:Consolas,ui-monospace,monospace}
+.dc-emb .ed .mn{background:#5865f23d;color:#c9cdfb;border-radius:3px;padding:0 .15rem;font-weight:500}
+.dc-emb .ef{margin-top:.5rem;font-size:.7rem;color:#949ba4}
+.dc-empty{color:var(--dim);font-size:.82rem;padding:.6rem 0}
 /* ===== sidebar shell (v1.5 — selectable in Settings → Appearance) ===== */
 .app{display:flex;min-height:100vh;align-items:stretch}
 .app.right{flex-direction:row-reverse}
@@ -14189,6 +14265,7 @@ body.tf-client #abmNodeBar{display:none}
   <div id="viewTelemetry" style="display:none"></div>
   <div id="viewAutomation" style="display:none"></div>
   <div id="viewNotifications" style="display:none"></div>
+  <div id="viewDiscord" style="display:none"></div>
 </main>
 </div></div>
 
@@ -18180,6 +18257,244 @@ async function loadSettings(){
   return SETTINGS;
 }
 
+/* ===================== Discord status board (sidebar → Discord; server side in discord_board.py) ===================== */
+let DCTIMER=null, DC=null, DCGUILDS=null, DCGERR='', DCCHANS={}, DCBOTS=null, DCDIRTY=false, DCSEL=0, DCPREVT=null, DCEDITTOK=false;
+const dcE=v=>esc(v==null?'':String(v));
+function dcAgo(ts){ if(!ts) return 'never'; const s=Math.max(0,Math.round(Date.now()/1000-ts)); if(s<60) return s+'s ago'; const m=Math.round(s/60); if(m<60) return m+' min ago'; const h=Math.floor(m/60); return h+'h '+(m%60)+'m ago'; }
+function dcIvl(s){ return s<60?s+' s':(s/60)+' min'; }
+async function loadDiscordView(){
+  const el=$('viewDiscord');
+  if(!DC) el.innerHTML='<div class="pagehd"><h1>Discord</h1><span class="sub">loading…</span></div>';
+  let d; try{ d=await api('/api/discord'); }catch(e){ d={error:'failed to load'}; }
+  if(!d||d.error){ el.innerHTML='<div class="pagehd"><h1>Discord</h1></div><div class="panel hint">'+dcE((d&&d.error)||'failed to load')+'</div>'; return; }
+  dcTake(d);
+  dcDraw();
+  if(d.token_set&&!d.token_error){ dcLoadGuilds(); dcLoadBots(); }
+  if(!DCTIMER) DCTIMER=setInterval(()=>{ if(CURVIEW==='discord'&&!document.hidden&&DC&&DC.token_set) dcRefreshState(); },30000);
+}
+function dcTake(d){
+  DC=d; DCDIRTY=false;
+  DC.boards=(d.boards||[]).map(b=>Object.assign({},b));
+  if(DCSEL>=DC.boards.length) DCSEL=Math.max(0,DC.boards.length-1);
+}
+async function dcLoadGuilds(){
+  try{ const r=await api('/api/discord/guilds'); if(r.error){ DCGERR=r.error; DCGUILDS=[]; } else { DCGERR=''; DCGUILDS=r.guilds||[]; } }
+  catch(e){ DCGERR='could not reach the manager'; DCGUILDS=[]; }
+  const gids=[...new Set(DC.boards.map(b=>b.guild_id).filter(Boolean))];
+  await Promise.all(gids.map(g=>dcLoadChans(g,true)));
+  dcDraw(true);
+}
+async function dcLoadChans(gid,quiet){
+  if(!gid) return;
+  try{ const r=await api('/api/discord/channels?guild='+encodeURIComponent(gid)); DCCHANS[gid]=r.error?{error:r.error}:(r.channels||[]); }
+  catch(e){ DCCHANS[gid]={error:'could not load channels'}; }
+  if(!quiet) dcDraw(true);
+}
+async function dcLoadBots(){
+  try{ const r=await api('/api/discord/bots'); DCBOTS=r.bots||[]; }catch(e){ DCBOTS=[]; }
+  dcDraw(true);
+}
+function dcBoardState(b){
+  const s=b.state||{};
+  if(DC.token_error) return '<span class="bad">⚠ '+dcE(DC.token_error)+'</span>';
+  if(s.last_error) return '<span class="bad">⚠ '+dcE(s.last_error)+'</span>'+(s.last_ok?'<span>last good update '+dcAgo(s.last_ok)+'</span>':'');
+  if(s.last_ok) return '<span class="good">✓ updated '+dcAgo(s.last_ok)+'</span><span>'+dcE(s.bots)+' bot'+(s.bots===1?'':'s')+'</span>'
+    +(s.message_url?'<a href="'+dcE(s.message_url)+'" target="_blank" rel="noopener">Open in Discord ↗</a>':'');
+  return '<span>not posted yet'+(DC.enabled?' — goes up within '+dcIvl(DC.interval)+'':' — turn the board on, or press Post now')+'</span>';
+}
+function dcBoardHtml(b,i){
+  const gs=DCGUILDS||[];
+  const gopts=['<option value="">'+(DCGUILDS==null?'loading servers…':(gs.length?'choose a server…':'the bot is in no server yet'))+'</option>']
+    .concat(gs.map(g=>'<option value="'+dcE(g.id)+'"'+(g.id===b.guild_id?' selected':'')+'>'+dcE(g.name)+'</option>'));
+  if(b.guild_id&&DCGUILDS&&!gs.some(g=>g.id===b.guild_id)) gopts.push('<option value="'+dcE(b.guild_id)+'" selected>'+dcE(b.guild_name||b.guild_id)+' (bot not in it)</option>');
+  const ch=DCCHANS[b.guild_id];
+  let copts;
+  if(!b.guild_id) copts='<option value="">pick a server first</option>';
+  else if(!ch) copts='<option value="'+dcE(b.channel_id)+'">'+(b.channel_name?('#'+dcE(b.channel_name)):'loading channels…')+'</option>';
+  else if(ch.error) copts='<option value="">'+dcE(ch.error)+'</option>';
+  else{
+    let lastCat=null; copts='<option value="">choose a channel…</option>';
+    ch.forEach(c=>{
+      if(c.category!==lastCat){ if(lastCat!==null) copts+='</optgroup>'; copts+='<optgroup label="'+dcE(c.category||'(no category)')+'">'; lastCat=c.category; }
+      copts+='<option value="'+dcE(c.id)+'"'+(c.id===b.channel_id?' selected':'')+'># '+dcE(c.name)+'</option>';
+    });
+    if(lastCat!==null) copts+='</optgroup>';
+    if(b.channel_id&&!ch.some(c=>c.id===b.channel_id)) copts+='<option value="'+dcE(b.channel_id)+'" selected>#'+dcE(b.channel_name||b.channel_id)+' (gone)</option>';
+  }
+  const seg=(v,l,t)=>'<label class="'+(b.scope===v?'on':'')+'" title="'+dcE(t)+'"><input type="radio" name="dcScope'+i+'" '+(b.scope===v?'checked':'')+' onchange="dcSet('+i+',\'scope\',\''+v+'\')">'+l+'</label>';
+  let pick='';
+  if(b.scope==='pick'){
+    const picked=new Set(b.picked||[]);
+    pick=DCBOTS==null?'<div class="dc-empty">loading bots…</div>':('<div class="dc-pick">'+DCBOTS.map(x=>
+      '<label title="'+dcE(x.name)+'"><input type="checkbox" '+(picked.has(x.name)?'checked':'')+' onchange="dcPick('+i+',\''+jsq(x.name)+'\',this.checked)">'
+      +dcE(x.name)+(x.account?' <small>'+dcE(x.account)+'</small>':'')+(x.box?' <small>· '+dcE(x.box)+'</small>':'')+'</label>').join('')+'</div>');
+  }
+  const scopeHint=b.scope==='linked'?'<div class="hint" style="font-size:.72rem;margin-top:.3rem">Bots whose own Discord channel (the proxy\'s Discord option) is in this server. New bots show up on their own.</div>':'';
+  return '<div class="dc-board'+(i===DCSEL?' sel':'')+'" onclick="dcSelect('+i+',event)">'
+    +'<div class="bh"><span class="t">'+dcE(b.title||'Bot status')+(b.channel_name?' <span style="color:var(--dim);font-weight:400">· #'+dcE(b.channel_name)+'</span>':'')+'</span>'
+    +'<button class="go" onclick="dcPostNow('+i+',this)" title="Update this board in Discord right now">Post now</button>'
+    +'<button class="danger" onclick="dcRemove('+i+')" title="Remove this board and delete its message">Remove</button></div>'
+    +'<div class="dc-f">'
+    +'<span class="k">Server</span><select onchange="dcGuild('+i+',this)">'+gopts.join('')+'</select>'
+    +'<span class="k">Channel</span><select onchange="dcChan('+i+',this)" '+(b.guild_id?'':'disabled')+'>'+copts+'</select>'
+    +'<span class="k">Title</span><input type="text" maxlength="200" value="'+dcE(b.title||'Bot status')+'" oninput="dcSet('+i+',\'title\',this.value,true)">'
+    +'<span class="k">Bots</span><div><div class="dc-seg">'+seg('all','All bots','every bot on this manager (and on connected boxes)')
+      +seg('linked','Bots linked to this server','bots whose own Discord channel is in this server')+seg('pick','Pick bots…','choose the bots by hand')+'</div>'+scopeHint+pick+'</div>'
+    +'<span class="k">Show</span><div class="dc-seg">'
+      +'<label class="'+(b.show_account!==false?'on':'')+'"><input type="checkbox" '+(b.show_account!==false?'checked':'')+' onchange="dcSet('+i+',\'show_account\',this.checked)">Minecraft names</label>'
+      +'<label class="'+(b.show_stopped!==false?'on':'')+'"><input type="checkbox" '+(b.show_stopped!==false?'checked':'')+' onchange="dcSet('+i+',\'show_stopped\',this.checked)">Stopped bots</label></div>'
+    +'</div><div class="dc-st">'+dcBoardState(b)+'</div></div>';
+}
+function dcDraw(keepScroll){
+  const el=$('viewDiscord'); if(!el||!DC) return;
+  if(CURVIEW!=='discord') return;
+  const y=window.scrollY;
+  const me=DC.me, nB=DC.boards.length;
+  const errs=DC.boards.filter(b=>b.state&&b.state.last_error).length+(DC.token_error?1:0);
+  const status=!DC.token_set?'Not set up':(DC.token_error?'Token rejected':(!DC.enabled?'Paused':(errs?'Live, '+errs+' problem'+(errs===1?'':'s'):'Live')));
+  let h='<div class="pagehd"><h1>Discord</h1><span class="sub">a live status board of every bot, kept up to date in your Discord server</span></div>'
+    +'<div class="sumstrip">'
+    +'<div class="s"><div class="k">Discord bot</div><div class="v" style="font-size:1.1rem">'+(me?dcE(me.name):(DC.token_set?'saved':'—'))+'</div></div>'
+    +'<div class="s '+(status.startsWith('Live')&&!errs?'good':(errs||DC.token_error?'bad':''))+'"><div class="k">Board</div><div class="v" style="font-size:1.1rem">'+dcE(status)+'</div></div>'
+    +'<div class="s"><div class="k">Boards</div><div class="v">'+nB+'</div></div>'
+    +'<div class="s"><div class="k">Last update</div><div class="v" style="font-size:1.1rem">'+(DC.last_run?dcAgo(DC.last_run):'—')+'</div></div></div>';
+  // ---- the bot itself
+  const tokForm='<div class="dc-row" style="margin-top:.4rem"><input class="dc-in" id="dcTok" type="password" autocomplete="off" placeholder="paste the bot token here" style="flex:1;min-width:260px">'
+    +'<button class="go" onclick="dcSaveToken(this)">Save token</button>'+(DC.token_set?'<button onclick="DCEDITTOK=false;dcDraw(true)">Cancel</button>':'')+'</div><div class="dc-msg" id="dcTokMsg"></div>';
+  let botP='<div class="panel" style="margin-bottom:1rem"><h3>Discord bot<span class="sub">only needs to post and edit one message per board</span></h3>';
+  if(!DC.token_set||DCEDITTOK){
+    botP+='<ol class="dc-steps">'
+      +'<li>Open the <a href="https://discord.com/developers/applications" target="_blank" rel="noopener" style="color:var(--acc)">Discord Developer Portal</a> and press <b>New Application</b>. Give it a name, e.g. "Bot Status".</li>'
+      +'<li>Go to <b>Bot</b>, press <b>Reset Token</b> and copy the token. <span class="hint">No privileged intents are needed: leave those switches off.</span></li>'
+      +'<li>Paste the token below and press <b>Save token</b>. An <b>Invite</b> button then shows up to add the bot to your server.</li></ol>'+tokForm;
+  } else {
+    botP+='<div class="dc-me">'+(me&&me.avatar_url?'<img src="'+dcE(me.avatar_url)+'" alt="">':'<img alt="">')
+      +'<div style="flex:1;min-width:0"><div class="nm">'+(me?dcE(me.name):'Bot')+'<span class="dc-app">APP</span></div>'
+      +'<div class="tag" title="'+(me?'id '+dcE(me.id):'')+'">'+(me?('@'+dcE(me.username)):'token saved')+'</div></div>'
+      +(DC.invite_url?'<a href="'+dcE(DC.invite_url)+'" target="_blank" rel="noopener"><button class="go" style="margin:0">＋ Invite to a server</button></a>':'')
+      +'<button style="margin:0" onclick="DCEDITTOK=true;dcDraw(true)">Change token</button>'
+      +'<button class="danger" style="margin:0" onclick="dcClearToken()">Remove</button></div>';
+    if(DC.token_error) botP+='<div class="dc-msg err" style="margin-top:.6rem">⚠ '+dcE(DC.token_error)+'</div>';
+    if(me&&me.public) botP+='<div class="hint" style="margin-top:.6rem;font-size:.74rem">Tip: this bot is set to <b>Public Bot</b> in the Developer Portal, so anyone with its invite link can add it. Turn that off under Bot if you only use it yourself.</div>';
+    botP+='<div class="frow" style="margin-top:.8rem;border-top:1px solid #ffffff08;padding-top:.6rem"><div class="flabel">Keep the boards up to date<div class="hint" style="font-size:.72rem">On: every board is edited in place on a timer. Off: nothing is posted.</div></div>'
+      +'<div class="fctrl" style="min-width:0"><div class="tgl '+(DC.enabled?'on':'')+'" onclick="dcToggle()"></div></div></div>'
+      +'<div class="frow"><div class="flabel">Update every</div><div class="fctrl" style="min-width:0"><select onchange="dcInterval(this.value)">'
+      +(DC.intervals||[30,60,120,300,600]).map(v=>'<option value="'+v+'"'+(v===DC.interval?' selected':'')+'>'+dcIvl(v)+'</option>').join('')+'</select></div></div>'
+      +'<div class="dc-msg" id="dcCtlMsg"></div>';
+  }
+  botP+='</div>';
+  // ---- boards
+  let boardsP='';
+  if(DC.token_set&&!DCEDITTOK){
+    boardsP='<div class="panel"><h3>Status boards<span class="sub">one message per board, edited in place</span></h3>';
+    if(DCGERR) boardsP+='<div class="dc-msg err" style="margin-bottom:.6rem">⚠ '+dcE(DCGERR)+'</div>';
+    else if(DCGUILDS&&!DCGUILDS.length) boardsP+='<div class="dc-msg" style="margin-bottom:.6rem;color:var(--warn)">The bot is not in any server yet: press <b>＋ Invite to a server</b> above, then come back here.</div>';
+    boardsP+=nB?DC.boards.map(dcBoardHtml).join(''):'<div class="dc-empty">No boards yet. Add one and pick the server and channel it lives in.</div>';
+    boardsP+='<div class="dc-row" style="margin-top:.4rem"><button onclick="dcAdd()" '+(nB>=(DC.max_boards||10)?'disabled':'')+'>＋ Add board</button>'
+      +'<span style="flex:1"></span><span class="dc-msg" id="dcSaveMsg">'+(DCDIRTY?'<span style="color:var(--warn)">unsaved changes</span>':'')+'</span>'
+      +'<button class="go" id="dcSaveBtn" onclick="dcSave(this)" '+(DCDIRTY?'':'disabled')+'>Save boards</button></div></div>';
+  }
+  // ---- preview
+  const prevP=(DC.token_set&&!DCEDITTOK&&nB)?'<div class="panel" style="position:sticky;top:calc(var(--hdrH,0px) + 1rem)"><h3>Preview<span class="sub" id="dcPrevSub">what the board shows right now</span></h3><div id="dcPrev"><div class="dc-empty">loading preview…</div></div></div>':'';
+  h+='<div class="dc-grid"><div>'+botP+boardsP+'</div><div>'+prevP+'</div></div>';
+  el.innerHTML=h;
+  if(keepScroll) window.scrollTo(0,y);
+  if(prevP) dcPreviewSoon(0);
+}
+function dcSelect(i){ if(DCSEL===i) return; DCSEL=i; document.querySelectorAll('.dc-board').forEach((n,k)=>n.classList.toggle('sel',k===i)); dcPreviewSoon(0); }
+function dcDirty(){ DCDIRTY=true; const b=$('dcSaveBtn'); if(b) b.disabled=false; const m=$('dcSaveMsg'); if(m) m.innerHTML='<span style="color:var(--warn)">unsaved changes</span>'; }
+function dcSet(i,k,v,noRedraw){ const b=DC.boards[i]; if(!b) return; b[k]=v; DCSEL=i; dcDirty(); if(!noRedraw) dcDraw(true); else dcPreviewSoon(600); }
+function dcPick(i,name,on){ const b=DC.boards[i]; const s=new Set(b.picked||[]); on?s.add(name):s.delete(name); b.picked=[...s]; DCSEL=i; dcDirty(); dcPreviewSoon(400); }
+function dcGuild(i,sel){ const b=DC.boards[i]; b.guild_id=sel.value; b.guild_name=sel.value?sel.options[sel.selectedIndex].text:''; b.channel_id=''; b.channel_name=''; DCSEL=i; dcDirty(); dcDraw(true); if(b.guild_id) dcLoadChans(b.guild_id); }
+function dcChan(i,sel){ const b=DC.boards[i]; b.channel_id=sel.value; b.channel_name=sel.value?sel.options[sel.selectedIndex].text.replace(/^#\s*/,''):''; DCSEL=i; dcDirty(); dcDraw(true); }
+function dcAdd(){
+  const g=(DCGUILDS&&DCGUILDS.length===1)?DCGUILDS[0]:null;
+  DC.boards.push({id:'',guild_id:g?g.id:'',guild_name:g?g.name:'',channel_id:'',channel_name:'',scope:'all',picked:[],title:'Bot status',show_account:true,show_stopped:true,state:{}});
+  DCSEL=DC.boards.length-1; dcDirty(); dcDraw(true); if(g&&!DCCHANS[g.id]) dcLoadChans(g.id);
+}
+function dcBoardsPayload(){ return DC.boards.map(b=>{ const o=Object.assign({},b); delete o.state; return o; }); }
+async function dcSave(btn,quiet){
+  if(btn) btn.disabled=true;
+  const r=await api('/api/discord/save','POST',{boards:dcBoardsPayload()});
+  if(r.error){ const m=$('dcSaveMsg'); if(m) m.innerHTML='<span style="color:var(--crash)">⚠ '+dcE(r.error)+'</span>'; if(btn) btn.disabled=false; return false; }
+  dcTake(r); dcDraw(true);
+  if(!quiet){ const m=$('dcSaveMsg'); if(m) m.innerHTML='<span style="color:var(--acc)">✓ saved'+(r.enabled?'':' — turn the board on above to keep it updated')+'</span>'; }
+  return true;
+}
+async function dcPostNow(i,btn){
+  if(DCDIRTY&&!(await dcSave(null,true))) return;
+  const b=DC.boards[i]; if(!b||!b.id) return;
+  if(btn){ btn.disabled=true; btn.textContent='Posting…'; }
+  const r=await api('/api/discord/refresh','POST',{board:b.id});
+  if(r.error){ alert(r.error); if(btn){ btn.disabled=false; btn.textContent='Post now'; } return; }
+  dcTake(r); DCSEL=i; dcDraw(true);
+}
+async function dcRemove(i){
+  const b=DC.boards[i]; if(!b) return;
+  if(b.id&&!confirm('Remove the board "'+(b.title||'Bot status')+'"? Its message in Discord is deleted too.')) return;
+  DC.boards.splice(i,1); DCSEL=Math.max(0,Math.min(DCSEL,DC.boards.length-1));
+  if(b.id) await dcSave(null,true); else dcDraw(true);
+}
+async function dcSaveToken(btn){
+  const t=($('dcTok').value||'').trim(), m=$('dcTokMsg');
+  if(!t){ m.className='dc-msg err'; m.textContent='paste the token first'; return; }
+  btn.disabled=true; m.className='dc-msg'; m.textContent='checking the token with Discord…';
+  const r=await api('/api/discord/token','POST',{token:t});
+  btn.disabled=false;
+  if(r.error){ m.className='dc-msg err'; m.textContent='⚠ '+r.error; return; }
+  DCEDITTOK=false; dcTake(r); DCGUILDS=null; dcDraw(true); dcLoadGuilds(); dcLoadBots();
+}
+async function dcClearToken(){
+  if(!confirm('Remove the bot token? The boards stop updating (their messages stay in Discord until you delete them).')) return;
+  const r=await api('/api/discord/token/clear','POST',{});
+  if(r.error){ alert(r.error); return; }
+  DCGUILDS=null; DCCHANS={}; dcTake(r); dcDraw(true);
+}
+async function dcToggle(){
+  const want=!DC.enabled;
+  if(want&&!DC.boards.some(b=>b.id)){ const m=$('dcCtlMsg'); if(m){ m.className='dc-msg err'; m.textContent='add and save a board first'; } }
+  const r=await api('/api/discord/save','POST',{enabled:want});
+  if(r.error){ const m=$('dcCtlMsg'); if(m){ m.className='dc-msg err'; m.textContent='⚠ '+r.error; } return; }
+  const keep=DCDIRTY?DC.boards:null; dcTake(r); if(keep){ DC.boards=keep; DCDIRTY=true; } dcDraw(true);
+  if(want) setTimeout(()=>{ if(CURVIEW==='discord') dcRefreshState(); },4000);
+}
+async function dcInterval(v){
+  const r=await api('/api/discord/save','POST',{interval:+v});
+  if(r.error){ const m=$('dcCtlMsg'); if(m){ m.className='dc-msg err'; m.textContent='⚠ '+r.error; } return; }
+  const keep=DCDIRTY?DC.boards:null; dcTake(r); if(keep){ DC.boards=keep; DCDIRTY=true; } dcDraw(true);
+}
+// refresh the per-board status lines without touching unsaved edits
+async function dcRefreshState(){
+  let d; try{ d=await api('/api/discord'); }catch(e){ return; } if(!d||d.error) return;
+  if(DCDIRTY){ const st={}; (d.boards||[]).forEach(b=>st[b.id]=b.state); DC.boards.forEach(b=>{ if(st[b.id]) b.state=st[b.id]; }); DC.last_run=d.last_run; DC.enabled=d.enabled; DC.token_error=d.token_error; }
+  else dcTake(d);
+  dcDraw(true);
+}
+function dcPreviewSoon(ms){ clearTimeout(DCPREVT); DCPREVT=setTimeout(dcPreview,ms); }
+function dcMd(s,names){
+  let h=dcE(s);
+  h=h.replace(/&lt;#(\d+)&gt;/g,(m,id)=>'<span class="mn">#'+dcE((names&&names[id])||'unknown-channel')+'</span>');
+  h=h.replace(/&lt;t:(\d+):R&gt;/g,(m,t)=>dcAgo(+t).replace(/^0s ago$/,'just now'));
+  h=h.replace(/\*\*(.+?)\*\*/g,'<b>$1</b>').replace(/`([^`]+)`/g,'<code>$1</code>').replace(/(^|[\s(])_([^_\n]+)_(?=[\s).,]|$)/gm,'$1<i>$2</i>');
+  return h.replace(/\n/g,'<br>');
+}
+async function dcPreview(){
+  const box=$('dcPrev'); if(!box||!DC) return;
+  const b=DC.boards[DCSEL];
+  if(!b||!b.guild_id||!b.channel_id){ box.innerHTML='<div class="dc-empty">Pick a server and a channel to see the board.</div>'; return; }
+  let r; try{ r=await api('/api/discord/preview','POST',{board:dcBoardsPayload()[DCSEL]}); }catch(e){ r={error:'preview failed'}; }
+  if(!$('dcPrev')) return;
+  if(r.error){ box.innerHTML='<div class="dc-empty">'+dcE(r.error)+'</div>'; return; }
+  const e=r.embed||{}, me=DC.me||{};
+  const col='#'+(e.color||0).toString(16).padStart(6,'0');
+  const now=new Date(), hm=now.toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'});
+  box.innerHTML='<div class="dc-prev"><div class="au">'+(me.avatar_url?'<img src="'+dcE(me.avatar_url)+'" alt="">':'<img alt="">')
+    +'<div style="min-width:0;flex:1"><div><span class="who">'+dcE(me.name||'Bot')+'</span><span class="dc-app">APP</span><span class="when">Today at '+dcE(hm)+'</span></div>'
+    +'<div class="dc-emb" style="border-left-color:'+col+'"><div class="et">'+dcE(e.title)+'</div><div class="ed">'+dcMd(e.description||'',r.channel_names)+'</div>'
+    +'<div class="ef">'+dcE((e.footer||{}).text||'')+' • Today at '+dcE(hm)+'</div></div></div></div></div>';
+  const sub=$('dcPrevSub'); if(sub) sub.textContent=r.bots+' bot'+(r.bots===1?'':'s')+' on this board · #'+(b.channel_name||'channel');
+}
+
 /* ===================== sidebar + page views (v1.5) ===================== */
 const ABMVER='__ABM_VERSION__';
 let CURVIEW='dashboard', TELBOT=null, telTimer=null, telSeries={};
@@ -18196,6 +18511,7 @@ function navModel(){
     {ic:'⚡',lbl:'Activity',view:'activity',pip:cr||null,pipwarn:true,own:true},
     {ic:'⏱',lbl:'Automation',view:'automation',own:true},
     {ic:'🔔',lbl:'Notifications',view:'notifications'},
+    {ic:'💬',lbl:'Discord',view:'discord',own:true},
     {g:'Infrastructure',own:true},
     {ic:'🖥',lbl:'Boxes',act:'openBoxes()'},
     {ic:'🌐',lbl:'Proxies',act:'openProxies()'},
@@ -18293,7 +18609,7 @@ function renderSlimTop(){
   const top=$('slimTop'); parkMeta(); if(!top||top.style.display==='none'){ placeMeta(); return; }
   const T={dashboard:['Dashboard','your bots on this box'],fleet:['Fleet','multi-box overview'],
     activity:['Activity & alerts','live snapshot'],telemetry:['Telemetry','bot detail'],
-    automation:['Automation','scheduled actions & auto-recovery']};
+    automation:['Automation','scheduled actions & auto-recovery'],discord:['Discord','live bot-status board']};
   const t=T[CURVIEW]||['Dashboard',''];
   top.innerHTML=`<div><div class="pt">${esc(t[0])}</div><div class="sub">${esc(t[1])}</div><div id="metaSlotSlim"></div></div><div class="sp"></div>`
     +(SCOPED_BADGE?'<span class="guest-badge scoped-only">'+esc(SCOPED_BADGE)+'</span>':'')
@@ -18449,7 +18765,7 @@ function updateSidebarLive(){
 
 function showView(name,arg){
   CURVIEW=name;
-  ['Dashboard','Fleet','Activity','Telemetry','Automation','Notifications'].forEach(v=>{
+  ['Dashboard','Fleet','Activity','Telemetry','Automation','Notifications','Discord'].forEach(v=>{
     const el=$('view'+v); if(el) el.style.display=(v.toLowerCase()===name)?'':'none';
   });
   if(telTimer&&name!=='telemetry'){clearInterval(telTimer);telTimer=null;}
@@ -18459,6 +18775,7 @@ function showView(name,arg){
   else if(name==='telemetry'){ openTelemetry(arg); }
   else if(name==='automation'){ renderAutomationView(); }
   else if(name==='notifications'){ loadMyNotificationsView(); }
+  else if(name==='discord'){ loadDiscordView(); }
   renderSlimTop(); refreshNavActive(); refreshClientTabsActive();
   window.scrollTo(0,0);
 }
