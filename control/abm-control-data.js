@@ -200,7 +200,6 @@ const MODULES = [
     {title:'Template', open:true, rows:[T('Template chest (0=auto)','coord',[0,0,0],{p:'templateChestX,templateChestY,templateChestZ'}),T('Scan radius','num',20,{unit:'blocks',p:'scanRadius'}),T('Floor band down','num',1,{p:'floorBandDown'}),T('Floor band up','num',1,{p:'floorBandUp'})]},
     {title:'Item matching', open:true, rows:[T('Match strictness','select','Smart (ignore cosmetic)',{opts:MATCH,p:'matchMode',vals:['Loose','Smart','Exact']}),T('Ignore enchant levels','toggle',true,{p:'ignoreEnchantLevels'})]},
     {title:'Build run', open:false, rows:[T('Max kits (0 = unlimited)','num',0,{p:'maxKits'}),T('Allow partial kits','toggle',true,{p:'allowPartial'}),T('Pause near players','toggle',true,{p:'pauseOnPlayer'}),T('Player pause range','num',48,{unit:'blocks',p:'playerPauseRange'}),T('Disconnect when done','toggle',false,{p:'autoDisconnect'})]},
-    {title:'Pacing', open:false, note:'fast = bursts inside the 2b2t click limit', rows:[T('Fast pace','toggle',true,{p:'fastPace',hint:'Gathers and fills in bursts (never more than the server allows) and stops waiting as soon as the server answers.'}),T('Settle ticks','num',8,{p:'settleTicks'}),T('Action delay','num',5,{unit:'ticks',p:'actionDelayTicks'}),T('Fill delay','num',2,{unit:'ticks',p:'fillDelayTicks'}),T('Place verify','num',10,{unit:'ticks',p:'placeVerifyTicks'})]},
   ]},
 
 { id:'sniffer', name:'Packet Sniffer', raw:'AquariusSniffer', icon:'📡', cat:'control',

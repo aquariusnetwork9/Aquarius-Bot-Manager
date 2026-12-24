@@ -49,6 +49,10 @@ Pick **Recolour shulker boxes (once)**, click a colour, then choose **All of the
 - The bot's own shulker boxes are never touched.
 - The row shows the colour and **all** or the count. It removes itself when the job is done.
 
+## Speed
+
+The bot crafts as fast as 2b2t allows, with nothing to set. 2b2t kicks a player who makes 80 inventory clicks inside 4 seconds, so the bot keeps 10% under that. A full grid of 64s crafts a whole stack at once. On 2b2t it turned 576 iron ingots into blocks in 9 seconds instead of 41.
+
 ## Output and settings
 
 - **Finished items go to**: the bot's **inventory**, an output **chest**, or **shulker** boxes that are then put in the chest.
@@ -60,9 +64,6 @@ Pick **Recolour shulker boxes (once)**, click a colour, then choose **All of the
 - **Use stonecutter + smithing table**: lets it use a stonecutter for stairs and walls, and a smithing table for netherite upgrades.
 - **Plain rocket flight**: the flight time for plain rockets.
 - **Recheck every**: how often it checks the counts again. 0 stops once every target is met.
-- **Fast pace** (on by default): the bot sends its clicks in bursts and stops waiting the moment the server answers. A full grid of 64s crafts a whole stack at once. On 2b2t it turned 576 iron ingots into blocks in 9 seconds instead of 41.
-- **Pace**: the waits in ticks: between clicks, for the server's answer, and between steps. With fast pace on, only the last two matter.
-- **Click budget**: the most inventory clicks the bot sends in 4.5 seconds, across every module. 2b2t kicks a player on the 80th click inside 4 seconds, so the default of 75 keeps it safe. 0 turns the limit off.
 - **Never use an ingredient below**: keeps a minimum of an item, so the bot won't craft away your last diamonds.
 
 ## Banner designer

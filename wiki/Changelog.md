@@ -4,9 +4,9 @@ Downloads are on the [Releases page](https://github.com/aquariusnetwork9/Aquariu
 
 ## Next release (on the dev branch)
 
-**Faster crafting and kit making** (needs an AquariusProxy build with fast pace)
-- Crafter tab: new **Fast pace** switch, **Pace** in ticks, and the bot's **Click budget**. With fast pace, 576 iron ingots became blocks in 9 seconds on 2b2t instead of 41.
-- Kit Builder: the overview rows now show and edit the bot's real settings (template chest, radius, matching, max kits, partial kits, pausing near players, disconnect when done, and the pacing with **Fast pace**). Before, they showed sample values.
+**Faster crafting and kit making** (comes with the next AquariusProxy release; nothing to set in ABM)
+- The bot crafts and makes kits as fast as 2b2t allows, staying 10% under the click limit that gets players kicked. On 2b2t, 576 iron ingots became blocks in 9 seconds instead of 41.
+- Kit Builder: the overview rows now show and edit the bot's real settings (template chest, radius, matching, max kits, partial kits, pausing near players, disconnect when done). Before, they showed sample values. The sample **Pacing** rows are gone.
 - Kit Builder's header line shows the bot's real state instead of a sample.
 - **💾 Save** no longer says settings are saved locally: settings apply the moment you change them.
 - Control Surface links can open a module directly with `&m=<module>`.

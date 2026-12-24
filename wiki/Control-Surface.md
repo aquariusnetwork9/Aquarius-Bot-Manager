@@ -13,7 +13,7 @@ Pick one of three looks from the dropdown at the top: **Mission Control** (the d
 ## What you can do
 
 - **Turn modules on and off**, and see which are running.
-- **Change a module's settings.** Open a module and use its **⚙ Live configuration** panel. Changes apply to the bot right away. In a module's overview, rows marked with a green **●** show the bot's real values and change them too; the Kit Builder's are all live, including **Fast pace**.
+- **Change a module's settings.** Open a module and use its **⚙ Live configuration** panel. Changes apply to the bot right away. In a module's overview, rows marked with a green **●** show the bot's real values and change them too; the Kit Builder's are all live.
 - **Link straight to a module**: add `&m=<module>` to the address, for example `&m=kitmaker`.
 - **Edit lists**: villager trades and trade groups, saved elytra trips, pearl stasis spots, kit templates, and item lists (Auto Eat foods, Auto Drop, Auto Miner ores and so on). The **📍** button fills in the coordinates of the block the bot is looking at.
 - **Run any console command** and see the result.
