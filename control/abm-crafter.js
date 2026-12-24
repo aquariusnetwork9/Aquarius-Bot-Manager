@@ -35,6 +35,12 @@ const FW_SHAPES=[['small_ball','Small ball',null],['large_ball','Large ball','fi
 const SHERDS=['angler','archer','arms_up','blade','brewer','burn','danger','explorer','flow','friend','guster','heart','heartbreak','howl','miner','mourner','plenty','prize','scrape','sheaf','shelter','skull','snort'];
 const TRIM_PATTERNS=['sentry','dune','coast','wild','ward','eye','vex','tide','snout','rib','spire','wayfinder','shaper','silence','raiser','host','flow','bolt'];
 const TRIM_MATS=['iron','copper','gold','lapis','emerald','diamond','netherite','redstone','amethyst','quartz','resin'];
+// template copies (crafting table): 7 diamonds + 1 template + this block -> 2 templates
+const TRIM_BLOCK={sentry:'cobblestone',dune:'sandstone',coast:'cobblestone',wild:'mossy cobblestone',ward:'cobbled deepslate',eye:'end stone',
+  vex:'cobblestone',tide:'prismarine',snout:'blackstone',rib:'netherrack',spire:'purpur block',wayfinder:'terracotta',shaper:'terracotta',
+  silence:'cobbled deepslate',raiser:'terracotta',host:'terracotta',flow:'breeze rod',bolt:'copper block',netherite_upgrade:'netherrack'};
+const TRIM_COPY=TRIM_PATTERNS.concat(['netherite_upgrade']);
+const trimTpl=p=>p==='netherite_upgrade'?'netherite_upgrade_smithing_template':p+'_armor_trim_smithing_template';
 const TRIM_ARMOR=['leather','chainmail','iron','golden','diamond','netherite'].flatMap(m=>['helmet','chestplate','leggings','boots'].map(p=>m+'_'+p)).concat(['turtle_helmet']);
 const POTIONS=['night_vision','long_night_vision','invisibility','long_invisibility','leaping','long_leaping','strong_leaping','fire_resistance','long_fire_resistance',
   'swiftness','long_swiftness','strong_swiftness','slowness','long_slowness','strong_slowness','turtle_master','long_turtle_master','strong_turtle_master',
@@ -69,6 +75,10 @@ const NAME_RE=/^[a-z0-9_.+-]{1,32}$/;
 .acr-seg button{border:0;border-right:1px solid var(--line);background:var(--panel);color:var(--dim);font-size:.68rem;padding:.3rem .6rem;cursor:pointer;margin:0;width:auto}
 .acr-seg button:last-child{border-right:0}
 .acr-seg button.on{background:var(--acc);color:#000;font-weight:700}
+.acr-trims{display:grid;grid-template-columns:repeat(auto-fill,minmax(76px,1fr));gap:.3rem}
+.acr-trim{display:flex;flex-direction:column;align-items:center;gap:.2rem;border:1px solid var(--line);background:var(--panel);color:var(--dim);border-radius:8px;padding:.3rem .2rem;cursor:pointer;font-size:.62rem;margin:0;width:auto;text-transform:capitalize}
+.acr-trim .vw-slot{width:30px;display:block;border:0;background:none}
+.acr-trim.on{border-color:var(--acc);color:var(--txt);background:#ffffff0d;box-shadow:inset 0 0 0 1px var(--acc)}
 .acr-designs{display:grid;grid-template-columns:repeat(auto-fill,minmax(118px,1fr));gap:.55rem}
 .acr-dz{border:1px solid var(--line);border-radius:10px;padding:.45rem;display:flex;flex-direction:column;align-items:center;gap:.3rem;background:#ffffff05}
 .acr-dz b{font-size:.72rem;max-width:100%;overflow:hidden;text-overflow:ellipsis}
@@ -230,7 +240,7 @@ function acrBuild(){
             <option value="item">Item</option><option value="banner">Banner (design)</option><option value="shield">Shield (design)</option>
             <option value="firework">Firework rockets (design)</option><option value="dyed">Dyed leather</option><option value="pot">Decorated pot</option>
             <option value="map">Copies of carried map</option><option value="book">Copies of carried book</option><option value="tipped">Tipped arrows (carried lingering potion)</option>
-            <option value="potion">Potion (brewing stand)</option><option value="trim">Armor trim (smithing table)</option>
+            <option value="potion">Potion (brewing stand)</option><option value="trim">Armor trim (smithing table)</option><option value="trimcopy">Copy armor trim templates</option>
             <option value="mapzoom">Zoom out carried map (once)</option><option value="maplock">Lock carried map (once)</option>
             <option value="repair">Repair damaged copies (once)</option>
             <option value="recolor">Recolour shulker boxes (once)</option>
@@ -269,6 +279,7 @@ async function acrPollState(first){
   let d=null; try{ d=await(await fetch('/api/instances/'+encodeURIComponent(inst)+'/control/state',{cache:'no-store'})).json(); }catch(e){}
   if(inst!==ACR.inst) return;
   const a=d&&!d.offline&&d.autoCrafter;
+  const tc=!!(a&&a.templateCopies); if(tc!==!!ACR.tplCopies){ ACR.tplCopies=tc; if(ACR.addKind==='trimcopy') acrRenderAdd(); }
   if(a){ ACR.stateFeed=true; ACR.status=String(a.status||'').trim();
     if(ACR.cfg&&ACR.cfg.enabled!==!!a.enabled){ ACR.cfg.enabled=!!a.enabled; }
     const st=$('acrStatus'); if(st) st.textContent=ACR.status||(a.enabled?'running…':'stopped');
@@ -343,6 +354,9 @@ function acrTargetInfo(k){
   if(kind==='dyed'){ const p=rest.split(':'), item=p[0], dyes=(p[1]||'').split(',').filter(Boolean);
     return {pic:vwIconHtml(item),label:'Dyed '+item.replace(/_/g,' '),sub:dyes.join(' + '),sw:leatherHex(dyes),readd:n=>'autocraft add dyed '+item+' '+dyes.join('+')+' '+n}; }
   if(kind==='pot'){ const f=rest.split(','); return {pic:vwIconHtml(f.find(x=>x!=='brick')||'brick'),label:'Decorated pot',sub:f.map(x=>x.replace('_pottery_sherd','')).join(' · '),readd:f.length===4?(n=>'autocraft add pot '+f.join(' ')+' '+n):null}; }
+  const tm=/^([a-z_]+?)(_armor_trim)?_smithing_template$/.exec(k);
+  if(tm&&TRIM_BLOCK[tm[1]]) return {pic:vwIconHtml(k),label:(tm[2]?tm[1]+' trim':'netherite upgrade')+' template',
+    sub:'copies: 7 diamonds + '+TRIM_BLOCK[tm[1]]+' each',readd:n=>'autocraft add '+k+' '+n};
   return {pic:vwIconHtml(k),label:k.replace(/_/g,' '),sub:'',readd:n=>'autocraft add '+k+' '+n};
 }
 function leatherHex(dyes){
@@ -368,7 +382,8 @@ function acrRenderAdd(keep){
   const el=$('acrAdd'); if(!el) return; const c=ACR.cfg||{}, k=ACR.addKind;
   if(keep&&el.contains(document.activeElement)) return;
   const prev={}; el.querySelectorAll('[id]').forEach(x=>{ if('value' in x) prev[x.id]=x.value; });
-  const cnt='<input class="acr-in n" id="acrN" type="number" min="1" value="'+(prev.acrN||(k==='item'?'64':'1'))+'" title="target count">';
+  const same=ACR.lastAddKind===k; ACR.lastAddKind=k;          // a new kind starts from its own default count
+  const cnt='<input class="acr-in n" id="acrN" type="number" min="1" value="'+((same&&prev.acrN)||(k==='item'?'64':k==='trimcopy'?'2':'1'))+'" title="target count">';
   const go='<button class="vw-qbtn" onclick="acrAdd()">＋ Add</button>';
   let h='';
   if(k==='item') h='<div class="acr-row"><input class="acr-in" id="acrItem" list="acrItemList" placeholder="item, e.g. stick" style="flex:1;min-width:140px" value="'+esc(prev.acrItem||'')+'">'+cnt+go+'</div>'
@@ -396,6 +411,16 @@ function acrRenderAdd(keep){
     const o=(arr,v,id)=>'<select class="acr-sel" id="'+id+'">'+arr.map(x=>'<option value="'+x+'"'+(x===v?' selected':'')+'>'+x.replace(/_/g,' ')+'</option>').join('')+'</select>';
     h='<div class="acr-row">'+o(TRIM_ARMOR,prev.acrTrimArmor||'netherite_chestplate','acrTrimArmor')+o(TRIM_PATTERNS,prev.acrTrimPat||'sentry','acrTrimPat')+o(TRIM_MATS,prev.acrTrimMat||'gold','acrTrimMat')+'</div>'
       +'<div class="acr-row" style="margin-top:.4rem">'+cnt+go+'<span class="acr-dim">uses the armor piece, a trim template and one material each</span></div>';
+  } else if(k==='trimcopy'&&!ACR.tplCopies){
+    h='<div class="vw-banner">This bot’s AquariusProxy can’t copy templates yet. It arrives with the next AquariusProxy update.</div>';
+  } else if(k==='trimcopy'){
+    const sel=ACR.trimSel||(ACR.trimSel=[]);
+    h='<div class="acr-trims">'+TRIM_COPY.map(p=>'<button class="acr-trim'+(sel.includes(p)?' on':'')+'" title="'+esc(trimTpl(p).replace(/_/g,' '))+'\neach copy: 7 diamonds + '+TRIM_BLOCK[p]+'" onclick="acrTrimPick(\''+p+'\')">'
+      +'<span class="vw-slot">'+vwIconHtml(trimTpl(p))+'</span>'+p.replace('_',' ')+'</button>').join('')+'</div>'
+      +'<div class="acr-row" style="margin-top:.45rem"><button class="vw-qbtn" onclick="ACR.trimSel=TRIM_COPY.slice();acrRenderAdd()">All</button>'
+      +'<button class="vw-qbtn" onclick="ACR.trimSel=[];acrRenderAdd()">None</button><span class="acr-dim">'+sel.length+' picked</span>'
+      +'<span style="flex:1"></span><span class="acr-dim">of each</span>'+cnt+go+'</div>'
+      +'<div class="acr-dim" style="margin-top:.3rem">Copies every picked template until the output holds that many of each. A copy takes 7 diamonds, one template of that trim and its block (hover a template to see which). Keep at least one of each in the bot’s inventory or a source chest: templates already in the output chest aren’t used, and trims the bot has none of are skipped.</div>';
   } else if(k==='repair'){
     h='<div class="acr-row"><input class="acr-in" id="acrRepItem" list="acrRepList" placeholder="item, e.g. iron_pickaxe" style="flex:1;min-width:140px" value="'+esc(prev.acrRepItem||'')+'">'
       +'<label class="bd-bot acr-dim" style="display:flex;align-items:center;gap:.25rem"><input type="checkbox" id="acrRepAll" onchange="$(\'acrRepItem\').disabled=this.checked">every damaged item</label>'+go+'</div>'
@@ -424,6 +449,16 @@ async function acrLoadPotions(){
 }
 function acrPotChain(){ const el=$('acrPotChain'), s=$('acrPotion'); if(!el||!s) return; const hit=(ACR.potions||[]).find(x=>x[0]===s.value);
   el.textContent=hit&&hit[1]?('brews: '+hit[1]+(ACR.potForm==='splash'?' > gunpowder':ACR.potForm==='lingering'?' > gunpowder > dragon breath':'')):''; }
+function acrTrimPick(p){ const s=ACR.trimSel||(ACR.trimSel=[]), i=s.indexOf(p); if(i>=0) s.splice(i,1); else s.push(p); acrRenderAdd(); }
+async function acrAddMany(cmds){
+  if(!ACR.inst) return; const out=[];
+  for(const c of cmds){ let r=await acrSend(ACR.inst,c);
+    if(!r.ok&&/offline/.test(r.error||'')){ await new Promise(f=>setTimeout(f,700)); r=await acrSend(ACR.inst,c); }   // one retry on a hiccup
+    out.push([c,r]); }
+  const el=$('acrResult');
+  if(el) el.innerHTML=out.map(([c,r])=>'<div class="vw-rcmd">› '+esc(c)+'</div>'+(r.lines||[]).slice(0,2).map(l=>'<div'+(r.ok?'':' style="color:var(--crash)"')+'>'+esc(l)+'</div>').join('')).join('');
+  setTimeout(()=>acrLoad(false),250);
+}
 function acrDyePick(c){ const i=ACR.dyes.indexOf(c); if(i>=0) ACR.dyes.splice(i,1); else if(ACR.dyes.length<8) ACR.dyes.push(c); acrRenderAdd(); }
 function acrDyeOut(){ const o=$('acrDyeOut'); if(!o) return; const hx=leatherHex(ACR.dyes);
   o.innerHTML=ACR.dyes.length?('<span class="fw-dot" style="background:'+hx+'"></span>'+hx+' · '+ACR.dyes.join(' + ')):'pick 1-8 dyes'; }
@@ -434,6 +469,8 @@ function acrAdd(){
   else if(k==='banner'||k==='shield'||k==='firework'){ const d=($('acrDesign')||{}).value; if(!d) return; cmd='autocraft add '+k+' '+d+' '+n; }
   else if(k==='dyed'){ if(!ACR.dyes.length) return alert('Pick at least one dye.'); cmd='autocraft add dyed '+$('acrLeather').value+' '+ACR.dyes.join('+')+' '+n; }
   else if(k==='potion') cmd='autocraft add potion '+$('acrPotion').value+' '+(ACR.potForm||'potion')+' '+n;
+  else if(k==='trimcopy'){ const sel=(ACR.trimSel||[]).filter(p=>TRIM_COPY.includes(p)); if(!sel.length) return alert('Pick at least one template.');
+    return acrAddMany(TRIM_COPY.filter(p=>sel.includes(p)).map(p=>'autocraft add '+trimTpl(p)+' '+n)); }
   else if(k==='trim') cmd='autocraft add trim '+$('acrTrimArmor').value+' '+$('acrTrimPat').value+' '+$('acrTrimMat').value+' '+n;
   else if(k==='mapzoom'||k==='maplock') cmd='autocraft add '+k;
   else if(k==='repair'){ const all=($('acrRepAll')||{}).checked, it=(($('acrRepItem')||{}).value||'').trim().toLowerCase().replace(/^minecraft:/,'').replace(/ /g,'_');

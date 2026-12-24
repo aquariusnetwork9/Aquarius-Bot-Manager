@@ -31,6 +31,7 @@ To add one, pick a kind from the dropdown and fill in the form:
 | **Tipped arrows** | Arrows from a lingering potion the bot is carrying. |
 | **Potion** | Any potion, as a drinkable, splash or lingering bottle. The form shows the brewing steps. Uses a brewing stand. |
 | **Armor trim** | Trims a piece of armor with the pattern and material you pick. Uses a smithing table. |
+| **Copy armor trim templates** | Copies of any trim templates you pick, and the netherite upgrade, in one go. See below. |
 | **Zoom out / Lock carried map** | Done once, then the target removes itself. |
 | **Repair damaged copies** | Combines damaged copies of an item into one, or every damaged item at once. Done once. Enchanted items are left alone. |
 | **Recolour shulker boxes** | Dyes shulker boxes from the nearby chests one colour, all of them or a set number. Done once. See below. |
@@ -48,6 +49,16 @@ Pick **Recolour shulker boxes (once)**, click a colour, then choose **All of the
 - It uses one dye per box. If it runs short, it crafts the dye from what the chests hold, such as flowers.
 - The bot's own shulker boxes are never touched.
 - The row shows the colour and **all** or the count. It removes itself when the job is done.
+
+## Copying armor trim templates
+
+Pick **Copy armor trim templates**, click the templates you want (or **All**), set **of each** and click **＋ Add**. Each picked template becomes its own row.
+
+- A copy takes 7 diamonds, one template of that trim and its block, such as cobblestone for Sentry or netherrack for Rib. Hover a template to see its block.
+- The bot needs at least one of each template, in its inventory or a source chest. Templates already in the output chest aren't used.
+- It stops when the output holds that many of each. The original templates end up in the output with the copies.
+- Trims it has no template for are skipped and named in the status. So are trims the source chests already hold enough of.
+- Needs an AquariusProxy build that supports it; otherwise the form says so.
 
 ## Speed
 

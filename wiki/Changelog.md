@@ -18,6 +18,7 @@ Downloads are on the [Releases page](https://github.com/aquariusnetwork9/Aquariu
 - Kit Builder's header line shows the bot's real state instead of a sample.
 - **💾 Save** no longer says settings are saved locally: settings apply the moment you change them.
 - Control Surface links can open a module directly with `&m=<module>`.
+- Crafter tab: new **Copy armor trim templates** option. Click the trims you want (or **All**), set how many of each, and the bot copies them all, instead of adding each template by name. Includes the netherite upgrade.
 
 ## v4.2.0 (latest)
 
