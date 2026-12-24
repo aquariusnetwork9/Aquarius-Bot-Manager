@@ -26,7 +26,7 @@ The **Limits** tab caps how much a bot can use, so one runaway bot can't slow do
 
 ## Backups
 
-**Settings → System** downloads a backup of your manager setup and restores it. The backup contains passwords and tokens, so keep it somewhere safe.
+**Settings → System** downloads a backup of your manager setup and restores it. The backup contains passwords and tokens, so keep it somewhere safe. It's also how you move the manager to another machine: on Windows the saved passwords and tokens only open on the machine that saved them, and the backup carries them over.
 
 ## Other settings
 

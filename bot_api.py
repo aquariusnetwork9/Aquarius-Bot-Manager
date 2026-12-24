@@ -16,6 +16,7 @@ import json
 import os
 import re
 import secrets
+import sys
 import threading
 import time
 
@@ -47,8 +48,14 @@ def issue_token(cfg):
 
 
 def mgr_save(cfg):
+    """Save instances.json through the manager's save_config (atomic, secrets encrypted at rest)."""
+    for modname in ("__main__", "manager"):
+        m = sys.modules.get(modname)
+        if m is not None and hasattr(m, "save_config") and hasattr(m, "load_config"):
+            return m.save_config(cfg)
+    import secretstore
     with open(cfg["path"], "w", encoding="utf-8") as f:
-        json.dump(cfg["raw"], f, indent=2)
+        json.dump(secretstore.encrypted_copy(cfg["raw"]), f, indent=2)
 
 
 def authorized(handler, cfg):

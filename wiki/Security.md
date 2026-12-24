@@ -18,7 +18,8 @@ The dashboard only answers on the machine itself by default. Ways to reach it:
 
 - The first visit asks you to create the owner login.
 - Logins last 7 days. Restarting the manager logs everyone out.
-- Five wrong passwords in 5 minutes locks that address out for a while.
+- Five wrong passwords in 5 minutes locks that address out for a while. Behind a Cloudflare tunnel this counts each visitor's own address, so one person guessing can't lock everyone out.
+- Passwords are stored as slow, salted hashes, never as the password itself. Older hashes are made stronger the next time that person logs in.
 
 ![Login](https://raw.githubusercontent.com/wiki/aquariusnetwork9/Aquarius-Bot-Manager/login.png)
 
@@ -28,7 +29,7 @@ The dashboard only answers on the machine itself by default. Ways to reach it:
 
 | Role | Can |
 |---|---|
-| **View** | Watch logs, the viewer and settings |
+| **View** | Watch logs, the viewer and settings (never passwords or tokens) |
 | **Operate** | Also start, stop and restart, use the console and switch modules |
 | **Config** | Also change settings, proxies and limits |
 | **Admin** | Everything, like the owner |
@@ -53,9 +54,13 @@ For a link to work for someone else, the dashboard needs a public address. The *
 
 It won't turn on without a password.
 
-## Secrets on disk
+## Passwords and tokens
 
-Proxy passwords, the Webshare key and tunnel tokens are saved on the machine. They're hidden from casual view, not encrypted, so anyone who can read the manager's files can get them. If the machine is ever compromised, change your Webshare key and tunnel tokens.
+- **Users and share links never see them.** A bot's Discord token, database passwords, proxy login and API tokens show blank for everyone but the owner and admins. Saving a bot's settings keeps them, and only the owner and admins can change them.
+- **Encrypted on disk (Windows).** The manager's own passwords and tokens (proxy passwords, the Webshare key, the Discord board token, tunnel tokens, node logins) are encrypted with this machine's key. A copy of the file can't be read on any other machine. On Linux they're saved readable only by the manager's account.
+- **The bots' own files are not encrypted.** Each bot keeps its Discord token, proxy login and Minecraft login in its own folder.
+- **Moving to another machine:** download a backup in **Settings → System** and restore it on the new machine. The backup holds the passwords and tokens unencrypted, so keep it safe. Copying the manager's folder by hand doesn't carry them over: run `manager.py secrets decrypt` first, with the manager stopped.
+- If the machine is ever compromised, change your Webshare key and tunnel tokens.
 
 ## Checklist
 

@@ -32,6 +32,8 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
+import secretstore   # the DigitalOcean token is encrypted at rest (Windows DPAPI)
+
 __version__ = "0.1.0"
 
 DO_API = "https://api.digitalocean.com/v2"
@@ -78,6 +80,7 @@ def load_fleet(path=DEFAULT_FLEET):
         return {"_path": path, "droplets": [], "settings": {}}
     with open(path) as f:
         raw = json.load(f)
+    secretstore.decrypt_tree(raw)
     raw.setdefault("droplets", [])
     raw.setdefault("settings", {})
     raw["_path"] = path
@@ -86,7 +89,7 @@ def load_fleet(path=DEFAULT_FLEET):
 
 def save_fleet(fleet):
     path = fleet["_path"]
-    out = {k: v for k, v in fleet.items() if not k.startswith("_")}
+    out = secretstore.encrypted_copy({k: v for k, v in fleet.items() if not k.startswith("_")})
     tmp = path + ".tmp"
     with open(tmp, "w") as f:
         json.dump(out, f, indent=2)

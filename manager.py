@@ -70,6 +70,7 @@ if IS_WINDOWS:
     import platform_win
 
 import bot_api   # token-authenticated /api/bot/* surface for the Discord ticket bot
+import secretstore   # passwords/tokens in instances.json (and nodes.json) encrypted at rest with Windows DPAPI
 import schematic_io   # .litematic/.nbt/.schem reading, conversion, materials and 3D-view packing (Builder tab)
 import mcassets_fetch   # builds a 3D texture bundle for any Minecraft version from Mojang's jars, in the background
 import route_rank   # measured route ping/reliability per proxy -> the best free proxy is handed out first
@@ -102,6 +103,7 @@ def load_config(path):
         platform_win.set_config_path(os.path.abspath(path))
     with open(path, encoding="utf-8") as f:
         data = json.load(f)
+    secretstore.decrypt_tree(data)          # stored encrypted (save_config); the code only ever sees plain values
     insts = data.get("instances", [])
     by_name = {}
     for i in insts:
@@ -154,7 +156,14 @@ def _atomic_write_text(path, text):
 
 
 def save_config(cfg):
-    _atomic_write_text(cfg["path"], json.dumps(cfg["raw"], indent=2))
+    """Write instances.json with every password/token encrypted (secretstore: Windows DPAPI). Without DPAPI they are
+    written as they are and the file is made readable by its owner only."""
+    _atomic_write_text(cfg["path"], json.dumps(secretstore.encrypted_copy(cfg["raw"]), indent=2))
+    if not secretstore.available():
+        try:
+            os.chmod(cfg["path"], 0o600)
+        except OSError:
+            pass
 
 
 # ---------------------------------------------------------------------------
@@ -6006,12 +6015,26 @@ def run_system_action(cfg, action):
 _SESSIONS = {}                       # token -> {"exp": epoch, "gen": session_epoch}
 SESSION_TTL = 7 * 24 * 3600          # 7 days
 _LOGIN_FAILS = {}                    # ip -> [timestamps] for rate limiting
-PBKDF2_ROUNDS = 200_000
+PBKDF2_ROUNDS = 600_000              # new hashes (OWASP's figure for PBKDF2-HMAC-SHA256)
+PBKDF2_ROUNDS_LEGACY = 200_000       # hashes saved without a "rounds" field (before 2026-12-24)
 
 
-def _hash_password(password, salt):
+def _hash_password(password, salt, rounds=PBKDF2_ROUNDS):
     return hashlib.pbkdf2_hmac("sha256", password.encode(), bytes.fromhex(salt),
-                               PBKDF2_ROUNDS).hex()
+                               int(rounds)).hex()
+
+
+def _check_password(rec, password):
+    """True if `password` matches a stored {salt, hash, rounds?} record. A match on an older, weaker hash is
+    re-hashed in place at today's strength (same password, new salt); the caller saves. Sessions stay valid."""
+    rounds = int(rec.get("rounds") or PBKDF2_ROUNDS_LEGACY)
+    ok = hmac.compare_digest(_hash_password(password, rec.get("salt", ""), rounds), rec.get("hash", ""))
+    if ok and rounds < PBKDF2_ROUNDS:
+        rec["salt"] = secrets.token_hex(16)
+        rec["hash"] = _hash_password(password, rec["salt"])
+        rec["rounds"] = PBKDF2_ROUNDS
+        rec["_rehashed"] = True
+    return ok
 
 
 def session_epoch(cfg):
@@ -6036,6 +6059,7 @@ def set_password(cfg, username, password):
         "user": username,
         "salt": salt,
         "hash": _hash_password(password, salt),
+        "rounds": PBKDF2_ROUNDS,
     }
     # invalidate all sessions everywhere (including a separate running server)
     cfg["raw"]["settings"]["session_epoch"] = session_epoch(cfg) + 1
@@ -6054,8 +6078,10 @@ def verify_password(cfg, username, password):
         return False
     if username != a.get("user"):
         return False
-    calc = _hash_password(password, a["salt"])
-    return hmac.compare_digest(calc, a["hash"])
+    ok = _check_password(a, password)
+    if a.pop("_rehashed", False):
+        save_config(cfg)
+    return ok
 
 
 def _new_session(gen=0, scope=None, user=None):
@@ -6469,6 +6495,7 @@ def new_user(cfg, username, password, role, all_, targets):
         "username": un,
         "salt": salt,
         "hash": _hash_password(password, salt),
+        "rounds": PBKDF2_ROUNDS,
         "role": role,
         "all": True if role == "admin" else bool(all_),
         "targets": [] if role == "admin" else sanitize_targets(targets, role),
@@ -6486,8 +6513,10 @@ def verify_user(cfg, username, password):
     u = find_user_by_name(cfg, username)
     if not u or u.get("disabled"):
         return None
-    calc = _hash_password(password, u.get("salt", ""))
-    return u if hmac.compare_digest(calc, u.get("hash", "")) else None
+    ok = _check_password(u, password)
+    if u.pop("_rehashed", False):
+        save_config(cfg)
+    return u if ok else None
 
 
 def set_user_password(cfg, uid, password):
@@ -6498,6 +6527,7 @@ def set_user_password(cfg, uid, password):
         raise ValueError("password must be at least 6 characters")
     u["salt"] = secrets.token_hex(16)
     u["hash"] = _hash_password(password, u["salt"])
+    u["rounds"] = PBKDF2_ROUNDS
     u["pwgen"] = int(u.get("pwgen", 0)) + 1   # invalidate the user's other live sessions
     save_config(cfg)
     return True
@@ -7869,6 +7899,7 @@ def load_nodes(path=DEFAULT_NODES):
         return {"_path": path, "nodes": [], "settings": {}}
     with open(path, encoding="utf-8") as f:
         raw = json.load(f)
+    secretstore.decrypt_tree(raw)
     raw.setdefault("nodes", [])
     raw.setdefault("settings", {})
     raw["_path"] = path
@@ -7887,18 +7918,18 @@ def set_do_token(reg, token):
 
 def make_backup(cfg):
     """A portable bundle of this box's configs (instances + connected nodes). Includes
-    secrets so a restore is complete — the downloaded file is sensitive."""
+    secrets, decrypted, so a restore is complete on any machine — the downloaded file is sensitive."""
     bundle = {"abm_backup": 1, "version": __version__, "created": time.time(),
               "host": socket.gethostname(), "files": {}}
     try:
         with open(cfg["path"], encoding="utf-8") as f:
-            bundle["files"]["instances.json"] = json.load(f)
+            bundle["files"]["instances.json"] = secretstore.decrypt_tree(json.load(f))
     except Exception:
         bundle["files"]["instances.json"] = cfg.get("raw")
     if os.path.exists(DEFAULT_NODES):
         try:
             with open(DEFAULT_NODES, encoding="utf-8") as f:
-                bundle["files"]["nodes.json"] = json.load(f)
+                bundle["files"]["nodes.json"] = secretstore.decrypt_tree(json.load(f))
         except Exception:
             pass
     return bundle
@@ -7924,7 +7955,7 @@ def restore_backup(cfg, bundle):
                 pass
         tmp = dest + ".tmp"
         with open(tmp, "w", encoding="utf-8") as f:
-            json.dump(files[fname], f, indent=2)
+            json.dump(secretstore.encrypted_copy(files[fname]), f, indent=2)
         os.replace(tmp, dest)
         try:
             os.chmod(dest, 0o600)
@@ -7936,7 +7967,7 @@ def restore_backup(cfg, bundle):
 
 def save_nodes(reg):
     path = reg["_path"]
-    out = {k: v for k, v in reg.items() if not k.startswith("_")}
+    out = secretstore.encrypted_copy({k: v for k, v in reg.items() if not k.startswith("_")})
     tmp = path + ".tmp"
     with open(tmp, "w", encoding="utf-8") as f:
         json.dump(out, f, indent=2)
@@ -9673,6 +9704,25 @@ class Handler(BaseHTTPRequestHandler):
     def log_message(self, *a):
         pass  # quiet
 
+    _LOOPBACK = ("127.0.0.1", "::1", "::ffff:127.0.0.1")
+    # sent with every response: no MIME sniffing, no full URLs (share-link tokens) in Referer to other sites,
+    # and no framing by other sites (clickjacking); ABM's own iframes are same-origin
+    SECURITY_HEADERS = (("X-Content-Type-Options", "nosniff"), ("Referrer-Policy", "same-origin"),
+                        ("X-Frame-Options", "SAMEORIGIN"))
+
+    def end_headers(self):
+        for k, v in self.SECURITY_HEADERS:
+            self.send_header(k, v)
+        super().end_headers()
+
+    def _via_https(self):
+        """True when the browser reached this manager over HTTPS through a local tunnel (Cloudflare)."""
+        if not self.client_address or self.client_address[0] not in self._LOOPBACK:
+            return False
+        if (self.headers.get("X-Forwarded-Proto") or "").strip().lower() == "https":
+            return True
+        return '"https"' in (self.headers.get("CF-Visitor") or "")
+
     # ---- auth ----
     def _cookie_token(self):
         raw = self.headers.get("Cookie", "")
@@ -10035,19 +10085,28 @@ class Handler(BaseHTTPRequestHandler):
         return self._json(out)
 
     def _client_ip(self):
-        return self.client_address[0] if self.client_address else "?"
+        """The visitor's address for rate limits and audit logs. Behind the Cloudflare tunnel every request comes
+        from loopback, so the real address is Cloudflare's CF-Connecting-IP (trusted only from loopback). Never use
+        this for a loopback trust check: those read the TCP peer."""
+        peer = self.client_address[0] if self.client_address else "?"
+        if peer in self._LOOPBACK:
+            fwd = (self.headers.get("CF-Connecting-IP") or "").strip()
+            if fwd and len(fwd) <= 64 and re.fullmatch(r"[0-9A-Fa-f:.]+", fwd):
+                return fwd
+        return peer
 
     def _set_session_cookie(self, token, clear=False, samesite="Strict"):
         # SameSite=Lax is used only on the /s/<token> redemption hop so a link clicked from
         # Discord/email keeps the cookie; owner login stays Strict. Lax still blocks CSRF on the
         # mutating POSTs (none are top-level navigations).
+        secure = "; Secure" if self._via_https() else ""     # over the tunnel the browser only sends it on HTTPS
         if clear:
             self.send_header("Set-Cookie",
-                             f"abm_session=; Path=/; HttpOnly; SameSite={samesite}; Max-Age=0")
+                             f"abm_session=; Path=/; HttpOnly; SameSite={samesite}; Max-Age=0{secure}")
         else:
             self.send_header("Set-Cookie",
                              f"abm_session={token}; Path=/; HttpOnly; SameSite={samesite}; "
-                             f"Max-Age={SESSION_TTL}")
+                             f"Max-Age={SESSION_TTL}{secure}")
 
     # ---- helpers ----
     def _json(self, obj, code=200, cookie=None, clear_cookie=False):
@@ -10225,7 +10284,7 @@ class Handler(BaseHTTPRequestHandler):
                 pass
         self.send_response(status)
         skip = ("content-length", "transfer-encoding", "connection",
-                "set-cookie", "content-encoding", "keep-alive")
+                "set-cookie", "content-encoding", "keep-alive") + tuple(k.lower() for k, _ in self.SECURITY_HEADERS)
         for k, v in rheaders:
             if k.lower() in skip:
                 continue
@@ -13054,6 +13113,10 @@ def main():
 
     sub.add_parser("logout-all", help="invalidate all active web sessions")
 
+    p = sub.add_parser("secrets", help="passwords/tokens in instances.json: status, encrypt now, or decrypt "
+                                       "(only to move ABM to another machine; stop the manager first)")
+    p.add_argument("action", choices=["status", "encrypt", "decrypt"])
+
     p = sub.add_parser("settings")
     p.add_argument("--theme", default=None, help="preset name: " + ", ".join(THEME_PRESETS))
     p.add_argument("--accent", default=None, help="hex accent, e.g. #3ddc97")
@@ -13459,6 +13522,25 @@ def main():
             print("Note: the running server (if any) picks this up immediately.")
         except ValueError as e:
             die(str(e))
+    elif args.cmd == "secrets":
+        with open(cfg["path"], encoding="utf-8") as f:
+            stored = json.load(f)
+        if args.action == "status":
+            enc, plain, bad = secretstore.status(stored)
+            print(f"{cfg['path']}: {enc} encrypted, {plain} not encrypted, {bad} unreadable"
+                  + ("" if secretstore.available() else "  (no DPAPI on this OS: the file is owner-only instead)"))
+            if bad:
+                print("unreadable = encrypted on another machine; enter those again in the dashboard")
+        elif args.action == "encrypt":
+            if not secretstore.available():
+                die("DPAPI is only available on Windows")
+            save_config(cfg)
+            print("secrets: " + "{} encrypted, {} not encrypted, {} unreadable".format(*secretstore.status(
+                json.load(open(cfg["path"], encoding="utf-8")))))
+        else:
+            _atomic_write_text(cfg["path"], json.dumps(cfg["raw"], indent=2))
+            print("instances.json now holds its passwords and tokens UNENCRYPTED. Copy it to the new machine and "
+                  "delete this copy; the manager encrypts them again the next time it saves.")
     elif args.cmd == "logout-all":
         bump_session_epoch(cfg)
         _SESSIONS.clear()
