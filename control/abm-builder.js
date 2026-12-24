@@ -346,6 +346,8 @@ function bldRenderCtl(force){
   const lit=bldCfgLit();
   if(!lit){ el.innerHTML='<div class="acr-dim">'+(BLD.offline?'Bot offline.':'No builder on this bot.')+'</div>'; return; }
   const loaded=lit.schematicFile||'', selB=BLD.files.find(f=>f.name===BLD.sel), canLoad=selB&&selB.buildable;
+  // settings newer AquariusProxy versions have: only shown when the bot's config has them
+  const hasFast='fastPlace' in lit, hasEly='elytraTravel' in lit, hasSeries='splitBlocks' in lit, hasLog='handBack' in lit;
   const seg=(v,cmd,opts)=>'<span class="acr-seg">'+opts.map(o=>'<button class="'+(v===o?'on':'')+'" onclick="bldRun(\''+cmd+' '+o+'\')">'+o+'</button>').join('')+'</span>';
   el.innerHTML='<div class="bld-grid">'
     +'<span>Loaded schematic<small>'+(loaded?esc(loaded):'none')+'</small></span><span class="acr-row">'
@@ -363,6 +365,18 @@ function bldRenderCtl(force){
       +'<button class="vw-qbtn" onclick="const v=$(\'bldScaf\').value.trim().toLowerCase().replace(/ /g,\'_\');if(v)bldRun(\'litematica scaffold \'+v)">Set</button></span>'
     +'<span>Reach<small>blocks, 2 to 6</small></span><span class="acr-row"><input class="acr-in n" id="bldReach" type="number" min="2" max="6" step="0.5" value="'+(lit.reach||4.5)+'">'
       +'<button class="vw-qbtn" onclick="const v=parseFloat($(\'bldReach\').value);if(v>=2&&v<=6)bldRun(\'litematica reach \'+v);else alert(\'2 to 6\')">Set</button></span>'
+    +(hasFast?''
+    +'<span class="wide" style="border-top:1px dashed #ffffff14;margin-top:.3rem;padding-top:.45rem;color:var(--dim);font-size:.66rem;text-transform:uppercase;letter-spacing:.06em">Speed &amp; getting around</span>'
+    +bldSw(!!lit.fastPlace,'litematica fast','Fast placing','plain blocks go down without a pause between each, several at a time')
+    +'<span>Pause after each block<small>ticks, for blocks placed one at a time (lower = faster)</small></span><span class="acr-row"><input class="acr-in n" id="bldSettle" type="number" min="1" max="40" value="'+(lit.settleTicks||8)+'">'
+      +'<button class="vw-qbtn" onclick="const v=parseInt($(\'bldSettle\').value,10);if(v>=1&&v<=40)bldRun(\'litematica settle \'+v);else alert(\'1 to 40\')">Set</button></span>'
+    :'')
+    +(hasEly?''
+    +bldSw(!!lit.elytraTravel,'litematica elytra','Fly with an elytra','needs an elytra and rockets; instead of climbing on scaffold')
+    +'<span>Fly when<small>farther than this many blocks, or this many up (big builds: 200 and 64)</small></span><span class="acr-row"><input class="acr-in n" id="bldElyD" type="number" min="4" max="512" value="'+(lit.elytraMinDistance||24)+'" title="blocks away"><input class="acr-in n" id="bldElyR" type="number" min="2" max="64" value="'+(lit.elytraMinRise||5)+'" title="blocks up">'
+      +'<button class="vw-qbtn" onclick="const d=parseInt($(\'bldElyD\').value,10),r=parseInt($(\'bldElyR\').value,10);if(d>=4&&d<=512)bldRun(\'litematica elytra distance \'+d);if(r>=2&&r<=64)setTimeout(()=>bldRun(\'litematica elytra rise \'+r),400)">Set</button></span>'
+    :'')
+    +(hasSeries?''
     +'<span class="wide" style="border-top:1px dashed #ffffff14;margin-top:.3rem;padding-top:.45rem;color:var(--dim);font-size:.66rem;text-transform:uppercase;letter-spacing:.06em">Convert &amp; split</span>'
     +'<span>Convert selected<small>'+(BLD.sel?esc(BLD.sel):'pick a file')+'</small></span><span class="acr-row">'+['litematic','schem','nbt'].map(f=>'<button class="vw-qbtn"'+(BLD.sel?'':' disabled')+' onclick="bldRun(\'litematica convert '+jsq(BLD.sel||'')+' --to='+f+'\');setTimeout(bldLoadFiles,4000)">.'+f+'</button>').join('')+'</span>'
     +'<span>Split selected<small>cut a huge build into parts; several bots can share them</small></span><span class="acr-row"><input class="acr-in n" id="bldSplitN" type="number" min="500" step="1000" value="'+(lit.splitBlocks||20000)+'" title="blocks per part"><span class="acr-dim">per part</span></span>'
@@ -375,6 +389,7 @@ function bldRenderCtl(force){
       +'<button class="vw-qbtn" onclick="const v=$(\'bldFleet\').value.trim();if(v)bldRun(\'litematica fleet name \'+v)">Set</button></span>'
     +'<span>Schematics folder<small>give every fleet bot the same folder</small></span><span class="acr-row wide" style="justify-content:flex-end"><input class="acr-in" id="bldFolder" style="flex:1;min-width:0" value="'+esc(lit.schematicsDir||'run/schematics')+'">'
       +'<button class="vw-qbtn" onclick="const v=$(\'bldFolder\').value.trim();if(v)bldRun(\'litematica folder \'+v);setTimeout(bldLoadFiles,1500)">Set</button></span>'
+    :'')
     +'<span class="wide" style="border-top:1px dashed #ffffff14;margin-top:.3rem;padding-top:.45rem;color:var(--dim);font-size:.66rem;text-transform:uppercase;letter-spacing:.06em">Restocking</span>'
     +'<span>Storage area<small>'+(lit.storageSet?lit.storageX1+' '+lit.storageY1+' '+lit.storageZ1+' to '+lit.storageX2+' '+lit.storageY2+' '+lit.storageZ2:'chests within '+(lit.restockRadius||16)+' of the origin')+'</small></span>'
       +(lit.storageSet?'<span class="acr-row"><button class="vw-qbtn" onclick="bldRun(\'litematica storage clear\')">Clear</button></span>':'<span></span>')
@@ -389,7 +404,13 @@ function bldRenderCtl(force){
       +'<button class="vw-qbtn" onclick="const v=parseInt($(\'bldCarry\').value,10);if(v>=0&&v<=30)bldRun(\'litematica carry \'+v)">Set</button></span>'
     +bldSw(lit.restockFromChests!==false,'litematica restock chests','Take from loose chest stacks')
     +bldSw(lit.restockFromShulkers!==false,'litematica restock shulkers','Take from shulkers')
-    +bldSw(!!lit.useEnderChest,'litematica echest','Ender chest overflow')
+    +(hasLog?bldSw(lit.kitShulkers!==false,'litematica kit','Take just what\'s needed at the storage','opens a shulker there and leaves it, instead of carrying the whole thing'):'')
+    +(hasLog?bldSw(lit.handBack!==false,'litematica handback','Hand back half-used shulkers','on each trip, so other bots can use them'):'')
+    +(hasLog?bldSw(!!lit.craftMissing,'litematica craft','Craft what runs out','planks from logs, stairs, doors… from what it carries; carry a crafting table'):'')
+    +bldSw(!!lit.useEnderChest,'litematica echest','Ender chest overflow','extra shulkers go in its ender chest; needs an ender chest and a silk-touch pickaxe')
+    +(hasLog&&lit.useEnderChest?'<span>Extra shulkers per trip<small>for the ender chest</small></span><span class="acr-row"><input class="acr-in n" id="bldEcN" type="number" min="1" max="27" value="'+(lit.enderChestShulkers||12)+'">'
+      +'<button class="vw-qbtn" onclick="const v=parseInt($(\'bldEcN\').value,10);if(v>=1&&v<=27)bldRun(\'litematica echest shulkers \'+v)">Set</button></span>':'')
+    +(hasLog?'<span>Material check<small>what\'s left to build against what\'s in storage (and what the fleet carries)</small></span><span class="acr-row"><button class="vw-qbtn" onclick="bldRun(\'litematica check\')">Check</button></span>':'')
     +'<span>Search radius<small>when no storage area is set</small></span><span class="acr-row"><input class="acr-in n" id="bldRad" type="number" min="1" max="64" value="'+(lit.restockRadius||16)+'">'
       +'<button class="vw-qbtn" onclick="const v=parseInt($(\'bldRad\').value,10);if(v>0)bldRun(\'litematica restock radius \'+v)">Set</button></span>'
     +'</div>';

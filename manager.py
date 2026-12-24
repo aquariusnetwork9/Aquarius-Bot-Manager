@@ -10108,6 +10108,16 @@ class Handler(BaseHTTPRequestHandler):
                       "control-v4-spatial-map.html",
                       "leaflet.js", "leaflet.css", "view3d.html", "view3d.js", "camwall.html", "camwall.js", "abm-crafter.js", "abm-builder.js", "abm-stations.js"}
     MCASSET_FILES = {"models.json", "textures.json"}
+    # browser tab / home-screen icons (files in control/icons/), served at the usual root paths
+    ICON_FILES = {
+        "/favicon.ico": ("favicon.ico", "image/x-icon"),
+        "/favicon.svg": ("favicon.svg", "image/svg+xml"),
+        "/apple-touch-icon.png": ("apple-touch-icon.png", "image/png"),
+        "/apple-touch-icon-precomposed.png": ("apple-touch-icon.png", "image/png"),
+        "/icon-192.png": ("icon-192.png", "image/png"),
+        "/icon-512.png": ("icon-512.png", "image/png"),
+        "/site.webmanifest": ("site.webmanifest", "application/manifest+json"),
+    }
 
     def _serve_mcasset(self, path):
         """Baked Minecraft block models/textures for the textured 3D viewer (control/view3d.html). Generated locally
@@ -10177,6 +10187,22 @@ class Handler(BaseHTTPRequestHandler):
 
     def _control_dir(self):
         return os.path.join(os.path.dirname(os.path.abspath(__file__)), "control")
+
+    def _serve_icon(self, path):
+        """Serve one of the tab/home-screen icons from control/icons/ (public, no bot data)."""
+        fname, ctype = self.ICON_FILES[path]
+        try:
+            with open(os.path.join(self._control_dir(), "icons", fname), "rb") as f:
+                body = f.read()
+        except OSError:
+            return self._json({"error": "not found"}, 404)
+        self.send_response(200)
+        self.send_header("Content-Type", ctype)
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "public, max-age=86400")
+        self.end_headers()
+        if self.command != "HEAD":
+            self.wfile.write(body)
 
     def _serve_control_page(self, q):
         """Serve the live Mission-Control surface page (themeable via ?style=v1|v2|v3).
@@ -10798,6 +10824,12 @@ class Handler(BaseHTTPRequestHandler):
         u = urlparse(self.path)
         path = u.path
         q = parse_qs(u.query)
+
+        # tab / home-screen icons: no bot data, so before setup and the login gate
+        # (the sign-in page needs them too); always from this box, never a selected node
+        if path in self.ICON_FILES:
+            return self._serve_icon(path)
+
         cfg = self._cfg()
 
         # Discord ticket bot API: its own bearer-token auth, loopback only (see bot_api.py)
@@ -13306,6 +13338,10 @@ SETUP_PAGE = r"""<!DOCTYPE html>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Aquarius Bot Manager — Welcome</title>
+<link rel="icon" href="/favicon.ico" sizes="32x32">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<link rel="manifest" href="/site.webmanifest">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Space+Mono:wght@400;700&family=Sora:wght@400;600;700;800&display=swap" rel="stylesheet">
 <style>
@@ -13422,6 +13458,10 @@ LOGIN_PAGE = r"""<!DOCTYPE html>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Aquarius Bot Manager — Sign in</title>
+<link rel="icon" href="/favicon.ico" sizes="32x32">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<link rel="manifest" href="/site.webmanifest">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Space+Mono:wght@400;700&family=Sora:wght@400;600;700;800&display=swap" rel="stylesheet">
 <style>
@@ -13496,6 +13536,10 @@ INVITE_PAGE = r"""<!DOCTYPE html>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Aquarius Bot Manager — Accept invite</title>
+<link rel="icon" href="/favicon.ico" sizes="32x32">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<link rel="manifest" href="/site.webmanifest">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Space+Mono:wght@400;700&family=Sora:wght@400;600;700;800&display=swap" rel="stylesheet">
 <style>
@@ -13573,6 +13617,10 @@ PAGE = r"""<!DOCTYPE html>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Aquarius Bot Manager</title>
+<link rel="icon" href="/favicon.ico" sizes="32x32">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<link rel="manifest" href="/site.webmanifest">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Space+Mono:wght@400;700&family=Sora:wght@400;600;700;800&display=swap" rel="stylesheet">
