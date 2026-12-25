@@ -19,6 +19,24 @@ Pick one of three looks from the dropdown at the top: **Mission Control** (the d
 - **Run any console command** and see the result.
 - **Watch the bot**: health, food, position, dimension and speed, live.
 
+## Villager Roller
+
+Rolls new villagers until they sell the books you want. Open **🎲 Villager Roller** in the module list. The bot needs an AquariusProxy version that has the module; if it doesn't, the panel says so.
+
+1. Put unemployed villagers or librarians that have never traded next to a lectern each, and stand the bot within reach of the lecterns. A villager that can't walk away works best.
+2. Give the bot an axe, one or two spare lecterns, loose emeralds and a few books.
+3. Under **Wanted**, add the books. Set the level, the highest price and how many villagers should sell each one.
+4. **⟳ Look for villagers** shows which villagers it would roll, without breaking anything.
+5. **▶ Start rolling**.
+
+For every villager the bot reads the offers first. If nothing on the list is there, it breaks the lectern, waits until the villager has lost its job, puts the lectern back and reads the new offers. When it finds something, it buys it once, because a villager that has traded keeps its offers for good. Then it goes on to the next one, and stops when the list is complete or there are no villagers left.
+
+- **Villagers that are safe**: any that have traded, any that already sell something on your list, and any that sell a book at its highest level. **Roll anyway** on such a villager overrides the last one.
+- **Only some villagers**: look at a lectern with the bot and click **📍 Only roll the workstation the bot looks at**. Add as many as you like.
+- **Trade not bought**: without enough loose emeralds or a book, a find is marked **not locked**. Give the bot what's missing and start it again, and it buys the trade. Don't break that lectern before then.
+- **Silent villagers**: 2b2t sometimes doesn't answer a click on a villager. The bot clicks again after 15 ticks, up to 20 times, and then rolls again. Both numbers are under **When the server is slow**.
+- **Villager Trader**: the roller waits while the Villager Trader is on.
+
 ## The map
 
 The map is centred on the bot and shows nearby players (blue), mobs (red), animals (green) and items (amber). **Click anywhere** to set an elytra destination, then **▶ Send to Elytra**.

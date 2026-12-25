@@ -28,6 +28,17 @@ Downloads are on the [Releases page](https://github.com/aquariusnetwork9/Aquariu
 - **Enchant plan** lists every item type with the enchantments it gets, the anvil levels it costs, and which books the station is missing.
 - **⟳ Rescan station** looks at the station without enchanting anything. **▶ Run enchanter** also restarts a paused run.
 
+**Villager Roller** ([guide](Control-Surface#villager-roller)) — new module on the Control Surface (needs the next AquariusProxy release)
+- The bot breaks and replaces a villager's lectern until the villager sells a book you want, buys it once so the trade stays, and goes on to the next villager.
+- **Wanted** list: for each book the level, the highest price and how many villagers should sell it, with what it costs and how rare it is. **＋ Popular books** adds twelve common ones, **Lowest prices** and **Any price** set every price at once.
+- Other workstations work too, for example a fletching table for stick trades.
+- Shows every villager it works on, what it found and where, and the last offers it read.
+- When the server doesn't answer a click on a villager, the bot clicks again, and rolls again if it stays silent.
+- Villagers that have traded or already sell a max-level book are left alone.
+
+**Fixed**
+- Control Surface: a click could get lost without a message when the bot was just saving its settings, most often when changing several things quickly. The command now goes through, or the panel says that the bot is offline.
+
 ## v4.2.0 (latest)
 
 **Discord status board** ([guide](Discord)) — new 💬 Discord page

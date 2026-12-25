@@ -121,6 +121,29 @@ const MODULES = [
     {title:'Result enchantments', open:false, kind:'ench', rows:[]},
   ]},
 
+/* The board (wanted list, villagers, finds, offers seen) is drawn live by control-live.js into the rollerBoard signature. */
+{ id:'roller', name:'Villager Roller', raw:'VillagerRoller', icon:'🎲', cat:'control',
+  tag:'Rolls new villagers until they sell what you want', status:'idle', sdot:'', enabled:false,
+  metric:'Reading the bot…', hint:'Stand the bot next to the villagers with a spare lectern and an axe.', signature:'rollerBoard',
+  actions:[['go','▶ Start rolling'],['danger','■ Stop'],['','⟳ Look for villagers']],
+  groups:[
+    {title:'What to roll', open:true, rows:[
+      T('Workstation','select','Lectern (books)',{p:'workstation',opts:['Lectern (books)','Fletching table','Composter','Cartography table','Brewing stand','Blast furnace','Grindstone','Smithing table','Smoker','Cauldron','Stonecutter','Loom','Barrel'],
+        vals:['lectern','fletching_table','composter','cartography_table','brewing_stand','blast_furnace','grindstone','smithing_table','smoker','cauldron','stonecutter','loom','barrel']}),
+      T('Look for villagers within','num',6,{unit:'blocks',p:'scanRadius',hint:'max 32'}),
+      T('Give up on a villager after','num',0,{unit:'rolls',p:'maxRolls',hint:'0 = never'})]},
+    {title:'Protect villagers', open:true, rows:[
+      T('Buy a find once so the villager keeps it','toggle',true,{p:'lockTrade',hint:'needs the emeralds and a book in the inventory'}),
+      T('Leave villagers alone that already sell a max-level book','toggle',true,{p:'keepGoodBooks'})]},
+    {title:'When the server is slow', open:false, rows:[
+      T('Click a silent villager again after','num',15,{unit:'ticks',p:'retryTicks'}),
+      T('Clicks before rolling again','num',20,{p:'maxRetries'}),
+      T('Wait for a villager to take the job','num',15,{unit:'s',p:'jobTimeoutSeconds'})]},
+    {title:'Safety & lifecycle', open:false, rows:[
+      T('Pause near players','toggle',false,{p:'pauseOnPlayer'}),T('Player pause range','num',48,{unit:'blocks',p:'playerPauseRange'}),
+      T('Discord message for every find','toggle',true,{p:'notifyDiscord'}),T('Disconnect when finished','toggle',false,{p:'autoDisconnect'})]},
+  ]},
+
 { id:'pearl', name:'Pearl Stasis', raw:'PearlManager', icon:'🔮', cat:'control',
   tag:'Ender-pearl stasis loader', status:'idle', sdot:'warn', enabled:false,
   metric:'3 pearls stored · default “base” · player johannes', hint:'Pearl stasis chambers plotted below. Click one to load it.', pinKind:'pearl',

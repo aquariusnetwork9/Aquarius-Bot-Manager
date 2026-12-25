@@ -468,6 +468,7 @@ def instance_stats(inst):
 # tiny mtime cache so we don't re-parse launch_config.json on every poll
 _PROXY_CACHE = {}
 _VIEWER_PORT_CACHE = {}
+_VIEWER_PORT_GONE = {}      # config path -> when the file was first missing
 
 
 def viewer_port_for(inst):
@@ -502,11 +503,16 @@ def viewer_port_for(inst):
     except OSError:
         br_m = None
     if cfg_m is None and br_m is None:
+        old = _VIEWER_PORT_CACHE.get(path)      # gone for a moment while the bot swaps in the new file
+        if old and os.path.isdir(directory) and time.time() - _VIEWER_PORT_GONE.setdefault(path, time.time()) < 5:
+            return old[1]
         return None
+    _VIEWER_PORT_GONE.pop(path, None)
     cached = _VIEWER_PORT_CACHE.get(path)
     if cached and cached[0] == (cfg_m, br_m):
         return cached[1]
     port = None
+    unreadable = False
     if cfg_m is not None:                       # AquariusProxy native: server.viewer.{enabled,port}
         try:
             with open(path, encoding="utf-8") as f:
@@ -518,8 +524,12 @@ def viewer_port_for(inst):
                 p = int(sv.get("port", 2998))
                 if 1024 <= p <= 65535:
                     port = p
-        except (OSError, ValueError, TypeError, AttributeError):
+        except (OSError, ValueError):
+            unreadable = True                   # the bot is just saving it (it does after every command)
+        except (TypeError, AttributeError):
             pass
+    if unreadable and cached:
+        return cached[1]                        # not cached again: the next call reads the finished file
     if port is None and br_m is not None:       # ZenithProxy bridge plugin: abm-bridge.json -> {enabled,port}
         try:
             with open(bridge, encoding="utf-8") as f:
@@ -530,7 +540,8 @@ def viewer_port_for(inst):
                     port = p
         except (OSError, ValueError, TypeError, AttributeError):
             pass
-    _VIEWER_PORT_CACHE[path] = ((cfg_m, br_m), port)
+    if not unreadable:
+        _VIEWER_PORT_CACHE[path] = ((cfg_m, br_m), port)
     return port
 
 
@@ -6318,6 +6329,7 @@ CONTROL_MODULES = [
     ("livemap", "Live Map", "LiveViewer", "control"),
     ("elytra", "Elytra Autopilot", "ElytraPilot", "control"),
     ("trader", "Villager Trading", "VillagerTrader", "control"),
+    ("roller", "Villager Roller", "VillagerRoller", "control"),
     ("pearl", "Pearl Stasis", "PearlManager", "control"),
     ("stash", "Stash Manager", "StashScanner", "control"),
     ("miner", "Auto Miner", "AquariusMiner", "control"),
@@ -6377,6 +6389,8 @@ _CRAFTER_CMDS = {"autocraft", "autocrafter", "craft", "banner", "banners", "fire
 _BUILDER_CMDS = {"litematica", "lite", "schematic"}
 _RENAMER_CMDS = {"rename", "renamer", "namer"}
 _BUNDLE_CMDS = {"bundlemaker", "bundles"}
+_ROLLER_CMDS = {"villagerroller", "roller"}
+_ROLLER_USE = {"on", "off", "scan", "status", "list", "offers", "force"}   # the rest changes its settings
 
 
 def module_catalog():
@@ -10697,6 +10711,9 @@ class Handler(BaseHTTPRequestHandler):
                 return bool(can_use("renamer"))
             if head in _BUNDLE_CMDS:
                 return bool(can_use("bundlemaker"))
+            if head in _ROLLER_CMDS:
+                arg = ((body.get("command") or "").split() + ["", ""])[1].lower()
+                return bool(can_use("roller") if arg in _ROLLER_USE else can_config("roller"))
             m = _TOGGLE_RE.match((body.get("command") or "").strip())
             if not m:
                 return False

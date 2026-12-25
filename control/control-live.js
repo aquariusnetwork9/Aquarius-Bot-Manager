@@ -107,7 +107,7 @@
   /* ---------------- command execution ---------------- */
   function runCommand(cmd, opts){
     opts = opts || {};
-    return fetch(api('/control/command'), {
+    function send(tries){ return fetch(api('/control/command'), {
         method:'POST', headers:{'Content-Type':'application/json'},
         body: JSON.stringify({ command: cmd })
       })
@@ -116,6 +116,12 @@
         if(!r.ok) throw new Error('HTTP '+r.status);
         return r.json();
       })
+      .then(function(d){
+        if(!d || !d.offline) return d;
+        if(tries>0 && !d.error) return new Promise(function(ok){ setTimeout(ok,300); }).then(function(){ return send(tries-1); });   // never reached the bot
+        throw new Error('the bot is offline');
+      }); }
+    return send(2)
       .then(function(d){
         if(!opts.quiet){
           var line = (d && (d.title || (d.lines && d.lines[0]))) || ('› '+cmd);
@@ -164,6 +170,7 @@
     refreshHeaderStatus();
     try{ refreshKitStatus(); }catch(e){}   // live-update the Kit Maker status panel between full renders
     try{ encSync(); }catch(e){}            // Auto Enchanter: plan list, station diagram
+    if(cur==='roller'){ try{ rlBoard(); }catch(e){ console.error(e); } }   // Villager Roller: the whole board
   }
   function pollState(){
     fetch(api('/control/state'), {cache:'no-store'})
@@ -191,9 +198,154 @@
     }
     var tg=$('.enbox .tgl'); if(tg) tg.classList.toggle('on', !!m.enabled);
     if(cur==='kitmaker'){ var st=kitStatus(), mt=$(LO.metric); if(st && mt) mt.textContent=kmMetric(st); }   // live, not the mockup's line
+    if(cur==='roller'){ var rs=rlStatus(), rm=$(LO.metric); if(rm) rm.textContent = rs ? rlMetric(rs) : LIVE.connected ? 'Needs a newer AquariusProxy' : 'The bot is offline'; }
     if(cur==='enchanter'){ var es=encStatus(), em=$(LO.metric);
       if(em) em.textContent = es ? encMetric(es) : (LIVE.connected ? 'Live status needs a newer AquariusProxy build (settings below still work)' : em.textContent); }
   }
+  /* ===================== Villager Roller — wanted list, villagers, finds, offers seen =====================
+     Everything on the board comes from modules[].status (AquariusProxy VillagerRoller.statusJson) and is changed with
+     `villagerroller ...` commands, so the bot checks every entry. A part is only redrawn when it changed, and never
+     while someone is typing in it. */
+  var RL_POPULAR=['mending','unbreaking','protection','sharpness','efficiency','fortune','looting','silk_touch','feather_falling','respiration','power','fire_aspect'];
+  var rlSig={}, rlPick='';
+  function rlStatus(){ var s=LIVE.modStatus && LIVE.modStatus.roller; return s && typeof s==='object' ? s : null; }
+  function rlName(id,level,max){ return kmPretty(id)+(level>0 && max!==1 ? ' '+(ROMAN[level]||level) : ''); }
+  function rlTime(s){ s=Math.round(s); return s<90 ? s+' s' : s<5400 ? Math.round(s/60)+' min' : (s/3600).toFixed(1)+' h'; }
+  function rlOne(o){ return o>0 ? '1 in '+(1/o<10 ? (1/o).toFixed(1) : Math.round(1/o)) : 'never'; }
+  function rlCmd(c,quiet){ return runCommand('villagerroller '+c,{label:'Villager Roller',quiet:quiet}).then(function(d){ setTimeout(pollState,250); return d; }); }
+  function rlBook(st,id){ var b=(st.books||[]).filter(function(x){ return x[0]===id; })[0]; return b ? {max:b[1], mul:b[2]} : null; }
+  /* what a book of this level can cost: 2 + 3 per level, up to 4 + 10 per level more, double for treasure, 64 at most */
+  function rlPrice(b,level){ return [Math.min(64,(2+3*level)*b.mul), Math.min(64,(6+13*level)*b.mul)]; }
+  function rlMetric(st){
+    if(st.paused) return 'Paused · '+st.reason;
+    var done=(st.rolls||0)+' roll'+(st.rolls===1?'':'s')+' · '+(st.found||0)+' found';
+    if(st.running){
+      var what={scan:'Looking for villagers',next:'Next villager',open:'Reading the offers','break':'Breaking the workstation',wait_clear:'Waiting for the villager to lose its job',
+        place:'Putting the workstation back',wait_job:'Waiting for the villager to take the job',lock:'Buying the find'}[st.state]||st.state;
+      return what+' · '+done;
+    }
+    return st.reason ? 'Finished: '+st.reason+' · '+done : (st.wants||[]).length ? 'Ready · '+st.wants.length+' on the wanted list' : 'Add what you want to the wanted list, then start';
+  }
+  function rlPart(box,key,sig,html,wire){
+    var el=box.querySelector('[data-rl="'+key+'"]');
+    if(!el){ el=document.createElement('div'); el.dataset.rl=key; el.className='rlPart'; box.appendChild(el); rlSig[key]=null; }
+    if(rlSig[key]===sig) return;
+    var ae=document.activeElement, id=el.contains(ae) ? ae.id : '';
+    if(rlSig[key]!=null && !id && el.contains(ae) && /INPUT|SELECT/.test(ae.tagName)) return;      // a value is being typed
+    rlSig[key]=sig; el.innerHTML=html; wireKitIcons(el); if(wire) wire(el);
+    if(id && (ae=document.getElementById(id))){ ae.focus(); if(ae.value) ae.setSelectionRange(ae.value.length,ae.value.length); }   // what is typed in the add box is kept
+  }
+  function rlBoard(){
+    var box=document.getElementById('rollerBoard'); if(!box) return;
+    if(!document.getElementById('rlCss')){ var c=document.createElement('style'); c.id='rlCss'; c.textContent=
+      '.rlPart{border:1px solid var(--line,#1d2730);border-radius:12px;padding:.8rem .9rem;margin-bottom:.7rem;background:#ffffff05}.rlPart h4{margin:0 0 .55rem;font-size:.86rem;display:flex;gap:.5rem;align-items:baseline}'+
+      '.rlPart h4 span{font-size:.7rem;font-weight:400;color:var(--dim,#7b8a98)}.rlNum{display:grid;grid-template-columns:repeat(auto-fit,minmax(92px,1fr));gap:.5rem}'+
+      '.rlNum div{font-size:.68rem;color:var(--dim,#7b8a98)}.rlNum b{display:block;font-size:1.02rem;color:var(--tx,#dbe6ee);font-variant-numeric:tabular-nums}'+
+      '.rlRow{display:flex;flex-wrap:wrap;align-items:center;gap:.4rem .6rem;padding:.45rem 0;border-top:1px solid #ffffff0d;font-size:.78rem}.rlRow:first-of-type{border-top:0}.rlRow.off{opacity:.5}'+
+      '.rlRow .nm{flex:1 1 110px;min-width:0;font-weight:600}.rlRow .nm small,.rlDim{display:block;font-weight:400;font-size:.68rem;color:var(--dim,#7b8a98)}'+
+      '.rlRow label{font-size:.68rem;color:var(--dim,#7b8a98);display:flex;align-items:center;gap:.3rem}'+
+      '.rlPart input[type=number],.rlPart select,.rlPart input[type=text]{font-size:.76rem;background:#06090c;color:#cdd9e2;border:1px solid var(--line,#1d2730);border-radius:7px;padding:.3rem .4rem}.rlPart input[type=number]{width:54px}'+
+      '.rlB{font-size:.72rem;border-radius:7px;padding:.3rem .55rem;cursor:pointer;border:1px solid var(--line,#1d2730);background:#0b0f14;color:#cdd9e2}.rlB:hover{border-color:var(--acc,#3ddc97)}.rlB.go{color:var(--acc,#3ddc97);font-weight:700}'+
+      '.rlTag{font-size:.68rem;border-radius:99px;padding:.12rem .5rem;border:1px solid var(--line,#1d2730);color:var(--dim,#7b8a98);white-space:nowrap}.rlTag.ok{color:var(--acc,#3ddc97);border-color:var(--acc-dim,#1f7a55)}.rlTag.warn{color:#ffb454;border-color:#5a3b1f}'+
+      '.rlWarn{color:#ffb454;font-size:.74rem;margin-top:.5rem}.rlBar{display:flex;flex-wrap:wrap;gap:.4rem;margin-top:.6rem;align-items:center}.rlLog{max-height:260px;overflow:auto}.rlBar input[type=text]{flex:1 1 150px;min-width:0}';
+      document.head.appendChild(c); }
+    var st=rlStatus(), can=moduleConfig('roller'), use=moduleUse('roller');
+    if(!box.firstChild) rlSig={};                                   // the layout was drawn again
+    if(!st){
+      rlPart(box,'none',String(LIVE.connected),'<h4>Villager Roller</h4><div class="rlDim">'+(LIVE.connected ? 'This bot needs a newer AquariusProxy for the Villager Roller.' : 'The bot is offline.')+'</div>');
+      return;
+    }
+    var gone=box.querySelector('[data-rl="none"]'); if(gone) gone.remove();
+    var cfg=getPath(LIVE.config||{},'client.extra.villagerRoller')||{}, ws=cfg.workstation||'lectern', carry=st.carry||{};
+    var per=st.rolls>4 ? st.seconds/st.rolls : 2.7;
+
+    /* progress */
+    var warn=[];
+    if(!carry.workstations && !st.running) warn.push('No spare '+kmPretty(ws)+' in the inventory. The bot picks up the one it breaks, but it can fall out of reach.');
+    if(!carry.axe && ws==='lectern') warn.push('No axe in the inventory: breaking takes about 4 seconds longer per roll.');
+    if(cfg.lockTrade!==false && ws==='lectern' && (carry.emeralds<30 || carry.books<1)) warn.push('To buy a find once the bot needs its price in loose emeralds and one book. It carries '+(carry.emeralds||0)+' emeralds and '+(carry.books||0)+' books.');
+    var nums=[['Rolls',st.rolls],['Found',st.found],['Per roll',st.rolls?(st.seconds/st.rolls).toFixed(1)+' s':'–'],['Running for',rlTime(st.seconds||0)],
+      ['Any find',rlOne(st.odds)],['On average',st.odds>0?rlTime(per/st.odds):'–'],['Clicked again',st.retries||0]];
+    rlPart(box,'num',JSON.stringify([nums,warn,st.paused,st.reason]),'<div class="rlNum">'+nums.map(function(n){ return '<div><b>'+esc(n[1])+'</b>'+n[0]+'</div>'; }).join('')+'</div>'+
+      (st.paused?'<div class="rlWarn">⏸ Paused: '+esc(st.reason)+'</div>':'')+warn.map(function(w){ return '<div class="rlWarn">⚠ '+esc(w)+'</div>'; }).join(''));
+
+    /* wanted list */
+    var wants=st.wants||[], dis=can?'':' disabled';
+    var rows=wants.map(function(w,i){
+      var b=w.book?rlBook(st,w.id):null, lv='', range='';
+      if(b){ var pr=rlPrice(b,w.need); range='costs '+pr[0]+' to '+rlPrice(b,b.max)[1]+' emeralds';
+        if(b.max>1){ lv='<label>Level <select data-f="level"'+dis+'>'; for(var l=b.max;l>=1;l--) lv+='<option value="'+l+'"'+(l===w.need?' selected':'')+'>'+(l===b.max?ROMAN[l]:ROMAN[l]+' or better')+'</option>'; lv+='</select></label>'; } }
+      return '<div class="rlRow'+(w.enabled?'':' off')+'" data-i="'+i+'">'+kitIcon(b?'enchanted_book':w.id,22)+
+        '<div class="nm">'+esc(rlName(w.id,w.need,b&&b.max))+'<small>'+(!w.fits?'not offered at this workstation':esc((range?range+' · ':'')+(w.odds>0?rlOne(w.odds)+' rolls':'never at this price')))+'</small></div>'+lv+
+        '<label>Max price <input type="number" min="1" max="64" data-f="maxPrice" value="'+w.maxPrice+'"'+dis+'></label>'+
+        '<label>Villagers <input type="number" min="1" max="99" data-f="copies" value="'+w.copies+'"'+dis+'></label>'+
+        '<span class="rlTag'+(w.got>=w.copies?' ok':'')+'">'+w.got+' of '+w.copies+'</span>'+
+        (can?'<button class="rlB" data-a="tog" title="'+(w.enabled?'Skip this one for now':'Look for it again')+'">'+(w.enabled?'On':'Off')+'</button><button class="rlB" data-a="del" title="Remove from the list">🗑</button>':'')+'</div>';
+    }).join('');
+    var have={}; wants.forEach(function(w){ have[w.id]=1; });
+    var offers=(ws==='lectern'?(st.books||[]).map(function(b){ return b[0]; }):[]).concat((st.jobs||{})[ws]||[]).filter(function(o){ return !have[o]; });
+    rlPart(box,'wants',JSON.stringify([wants,offers,can]),'<h4>Wanted <span>a villager that offers one of these is kept</span></h4>'+(rows||'<div class="rlDim">Nothing wanted yet. Pick a book below, or start with the popular ones.</div>')+
+      (can?'<div class="rlBar"><input type="text" id="rlAdd" list="rlAddList" placeholder="'+(ws==='lectern'?'Book or item, e.g. Mending':'Item')+'"><datalist id="rlAddList">'+offers.map(function(o){ return '<option value="'+esc(kmPretty(o))+'">'; }).join('')+'</datalist>'+
+        '<button class="rlB go" data-a="add">＋ Add</button>'+(ws==='lectern'?'<button class="rlB" data-a="pop">＋ Popular books</button>':'')+
+        (wants.length?'<button class="rlB" data-a="cheap" title="Set every max price to the lowest that book can cost">Lowest prices</button><button class="rlB" data-a="any" title="Set every max price to 64">Any price</button><button class="rlB" data-a="clear">Clear</button>':'')+'</div>':''),
+      function(el){
+        function now(){ return (rlStatus()||{}).wants||[]; }            // this part may be drawn from an older state
+        function price(w,n){ return rlCmd('want '+w.id+' price '+n,true); }
+        function each(list,fn){ rlSig.wants='busy'; list.reduce(function(p,x){ return p.then(function(){ return fn(x); }); },Promise.resolve()).then(function(){ toast('Wanted list updated','ok'); pollState(); },pollState); }
+        [].forEach.call(el.querySelectorAll('.rlRow'),function(r){ var w=wants[+r.dataset.i];
+          [].forEach.call(r.querySelectorAll('[data-f]'),function(inp){ inp.onchange=function(){ var f=this.dataset.f, n=parseInt(this.value,10);
+            if(f!=='level'){ n=Math.max(1,Math.min(f==='copies'?99:64,n||1)); this.value=n; }
+            this.blur(); rlSig.wants='busy'; rlCmd('want '+w.id+' '+{level:'level',maxPrice:'price',copies:'villagers'}[f]+' '+n,true).catch(function(){}); }; });
+          [].forEach.call(r.querySelectorAll('[data-a]'),function(b){ b.onclick=function(){ rlCmd(this.dataset.a==='del'?'want del '+w.id:'want '+w.id+' '+(w.enabled?'off':'on')).catch(function(){}); }; }); });
+        var inp=el.querySelector('#rlAdd'); if(!inp) return;
+        if(rlPick) inp.value=rlPick;
+        inp.oninput=function(){ rlPick=this.value; };
+        function add(){ var q=inp.value.trim().toLowerCase().replace(/\s+/g,' '); if(!q){ inp.focus(); return; }
+          var hit=offers.filter(function(o){ return kmPretty(o).toLowerCase()===q || o===q.replace(/ /g,'_'); })[0];
+          if(!hit){ var part=offers.filter(function(o){ return kmPretty(o).toLowerCase().indexOf(q)>=0; }); if(part.length===1) hit=part[0]; }
+          if(!hit){ toast('A new villager never offers “'+inp.value.trim()+'” at this workstation','err',4200); return; }
+          rlPick=''; inp.value=''; inp.blur(); rlCmd('want '+hit).catch(function(){}); }
+        inp.onkeydown=function(e){ if(e.key==='Enter') add(); };
+        [].forEach.call(el.querySelectorAll('.rlBar [data-a]'),function(b){ b.onclick=function(){ var a=this.dataset.a;
+          if(a==='add') add();
+          else if(a==='pop') each(RL_POPULAR.filter(function(p){ return !now().some(function(w){ return w.id===p; }); }),function(p){ return rlCmd('want '+p,true); });
+          else if(a==='cheap') each(now().filter(function(w){ return w.book; }),function(w){ return price(w,rlPrice(rlBook(st,w.id),w.need)[0]); });
+          else if(a==='any') each(now(),function(w){ return price(w,64); });
+          else if(a==='clear' && window.confirm('Remove everything from the wanted list?')) rlCmd('want clear').catch(function(){});
+        }; });
+      });
+
+    /* villagers of this run + workstations set by hand */
+    var hand=(cfg.stations||[]).map(function(p){ return [p.x,p.y,p.z]; }), sts=st.stations||[];
+    function at(p){ return '<span class="coordv">'+p.join(' ')+'</span>'; }
+    rlPart(box,'vill',JSON.stringify([sts,hand,can,use,ws]),'<h4>Villagers <span>'+(hand.length?'only the workstations you picked':'every '+esc(kmPretty(ws))+' with a villager near the bot')+'</span></h4>'+
+      (sts.length?sts.map(function(s){ var word={rolling:'rolling',found:'found',skipped:'left alone',waiting:'waiting'}[s.status]||s.status;
+        return '<div class="rlRow"><div class="nm">'+at(s.pos)+'<small>'+esc((s.note||'')+(s.rolls?(s.note?' · ':'')+s.rolls+' rolls':''))+'</small></div><span class="rlTag '+(s.status==='found'?'ok':s.status==='rolling'?'warn':'')+'">'+word+'</span>'+
+          (s.kept&&use?'<button class="rlB" data-force="'+s.pos.join(' ')+'">Roll anyway</button>':'')+'</div>'; }).join(''):'<div class="rlDim">Shown once the roller has started. ⟳ Look for villagers checks without breaking anything.</div>')+
+      (can?'<div class="rlBar"><button class="rlB" data-look="1">📍 Only roll the workstation the bot looks at</button>'+hand.map(function(p){ return '<button class="rlB" data-undo="'+p.join(' ')+'" title="Remove">'+at(p)+' ✕</button>'; }).join('')+(hand.length?'<button class="rlB" data-all="1">Roll all again</button>':'')+'</div>':''),
+      function(el){
+        function redo(p){ p.then(function(){ return fetchConfig(); }).then(pollState).catch(function(){}); }
+        [].forEach.call(el.querySelectorAll('button'),function(b){ b.onclick=function(){ var d=this.dataset;
+          if(d.force) rlCmd('force '+d.force).then(function(){ if(!st.running && !st.paused) toast('Press Start to roll it','ok'); }).catch(function(){});
+          else if(d.undo) redo(rlCmd('station del '+d.undo));
+          else if(d.all) redo(rlCmd('station clear'));
+          else if(d.look) fetch(api('/control/lookingat'),{cache:'no-store'}).then(function(r){ return r.json(); }).then(function(k){
+            if(!k||!k.hit||k.block!==ws){ toast('The bot isn’t looking at a '+kmPretty(ws),'err',3600); return; } redo(rlCmd('station add '+k.x+' '+k.y+' '+k.z)); }).catch(function(e){ toast(e.message,'err'); });
+        }; }); });
+
+    /* finds */
+    var fs=st.finds||[];
+    rlPart(box,'finds',JSON.stringify([fs,can]),'<h4>Found <span>never rolled again</span></h4>'+(fs.length?fs.slice().sort(function(a,b){ return b.time-a.time; }).map(function(f){ var b=rlBook(st,f.id);
+        return '<div class="rlRow">'+kitIcon(b?'enchanted_book':f.id,22)+'<div class="nm">'+esc(rlName(f.id,f.level,b&&b.max))+' for '+f.price+'<small>'+at(f.pos)+' · '+new Date(f.time).toLocaleString()+'</small></div>'+
+          '<span class="rlTag '+(f.locked?'ok':'warn')+'" title="'+(f.locked?'It has traded, so its offers are fixed':'Breaking its workstation loses the trade. Buy it once to fix it')+'">'+(f.locked?'locked':'not locked')+'</span>'+
+          (can?'<button class="rlB" data-v="'+esc(f.villager)+'" title="Take it off this list. It counts as not found again">🗑</button>':'')+'</div>'; }).join(''):'<div class="rlDim">Nothing yet.</div>'),
+      function(el){ [].forEach.call(el.querySelectorAll('[data-v]'),function(b){ b.onclick=function(){ rlCmd('found del '+this.dataset.v).catch(function(){}); }; }); });
+
+    /* offers seen */
+    var rec=st.recent||[], tone={found:'ok','too expensive':'warn','level too low':'warn'};
+    rlPart(box,'rec',JSON.stringify(rec),'<h4>Last offers</h4><div class="rlLog">'+(rec.length?rec.map(function(r){ return '<div class="rlRow"><div class="nm" style="font-weight:400">'+esc(r.text)+'<small>'+new Date(r.time).toLocaleTimeString()+'</small></div><span class="rlTag '+(tone[r.verdict]||'')+'">'+esc({no:'not wanted',start:'before the first roll',locked:'has traded'}[r.verdict]||r.verdict)+'</span></div>'; }).join(''):'<div class="rlDim">Every offer the bot reads shows up here.</div>')+'</div>');
+  }
+
   function kmMetric(st){
     var k=st.kits||0, kits=k+' kit'+(k===1?'':'s');
     var head = st.paused ? 'Paused after '+kits : st.running ? 'Building · '+(st.phase||'working') : st.complete ? 'Done · '+kits+' made' : 'Idle';
@@ -250,6 +402,7 @@
         if(/fullscreen/i.test(label)){ openFullscreenMap(); return; }
         if(SAVE_RE.test(label)){ toast('Nothing to save: settings apply on the bot the moment you change them','ok',3500); return; }
         if(cur==='elytra' && /fly/i.test(label)){ elytraFly(); return; }
+        if(cur==='roller' && /look/i.test(label)){ rlCmd('scan',true).then(function(d){ toast((d&&d.lines||[d&&d.title]).filter(Boolean).slice(0,12).join('\n')||'No villagers found','ok',9000); }).catch(function(){}); return; }
         if(cur==='enchanter' && /rescan/i.test(label)){ runCommand('enchanter scan',{label:'Rescan'}).then(function(){ setTimeout(pollState,1500); }); return; }
         if(cur==='pearl' && /load/i.test(label) && ppCfg()){ ppLoadDefault(); return; }   // load a player's default pearl
         if(STOP_RE.test(label)) setEnabled(cur, false);
@@ -2081,6 +2234,7 @@
     wireLivePickers();                                             // make the chip+dropdown pickers live + persistent
     if(cur==='trader'){ buildListEditor(); buildGroupsPanel(); }   // trader: trades editor (right) + groups (left)
     else if(cur==='kitmaker'){ buildKitMaker(); }                 // kit maker: live grid (left) + setup/status (right)
+    else if(cur==='roller'){ rlBoard(); }                         // villager roller: wanted list, villagers, finds, offers
     else if(cur==='enchanter'){ try{ encStation(); encWrapList(); }catch(e){} }  // enchanter: live station + full plan lines
     else if(cur==='pearl' && buildPearlPanel()){}                 // pearl: the bot's real PearlPlus pearls, per player
     else if(LIST_EDITORS[cur]){ buildLeftLiveList(LIST_EDITORS[cur]); }  // elytra/pearl: live list in the nice left panel
