@@ -163,6 +163,7 @@
     refreshNavDots();
     refreshHeaderStatus();
     try{ refreshKitStatus(); }catch(e){}   // live-update the Kit Maker status panel between full renders
+    try{ encSync(); }catch(e){}            // Auto Enchanter: plan list, station diagram
   }
   function pollState(){
     fetch(api('/control/state'), {cache:'no-store'})
@@ -190,6 +191,8 @@
     }
     var tg=$('.enbox .tgl'); if(tg) tg.classList.toggle('on', !!m.enabled);
     if(cur==='kitmaker'){ var st=kitStatus(), mt=$(LO.metric); if(st && mt) mt.textContent=kmMetric(st); }   // live, not the mockup's line
+    if(cur==='enchanter'){ var es=encStatus(), em=$(LO.metric);
+      if(em) em.textContent = es ? encMetric(es) : (LIVE.connected ? 'Live status needs a newer AquariusProxy build (settings below still work)' : em.textContent); }
   }
   function kmMetric(st){
     var k=st.kits||0, kits=k+' kit'+(k===1?'':'s');
@@ -207,7 +210,13 @@
        moduleCmd() would emit the wrong command, so the module toggle + Run/Stop never worked. */
     trader:  { start: function(){ return runCommand('trader on'); }, stop: function(){ return runCommand('trader off'); } },
     elytra:  { start: elytraFly, stop: function(){ return runCommand('fly stop'); } },
-    highway: { start: function(){ return runCommand('highway start'); }, stop: function(){ return runCommand('highway stop'); } }
+    highway: { start: function(){ return runCommand('highway start'); }, stop: function(){ return runCommand('highway stop'); } },
+    /* a paused or finished Enchanter only starts again after off/on (it re-scans the station) */
+    enchanter: { start: function(){ var st=encStatus();
+        if(st && st.running){ toast('The Enchanter is already running','ok'); return Promise.resolve(); }
+        if(LIVE.modState.enchanter) return runCommand('enchanter off',{quiet:true}).then(function(){ return runCommand('enchanter on'); });
+        return runCommand('enchanter on'); },
+      stop: function(){ return runCommand('enchanter off'); } }
   };
   function moduleCmd(id){ var m=MAP[id]; return (m && m.raw ? m.raw : id).toLowerCase(); }
 
@@ -241,6 +250,7 @@
         if(/fullscreen/i.test(label)){ openFullscreenMap(); return; }
         if(SAVE_RE.test(label)){ toast('Nothing to save: settings apply on the bot the moment you change them','ok',3500); return; }
         if(cur==='elytra' && /fly/i.test(label)){ elytraFly(); return; }
+        if(cur==='enchanter' && /rescan/i.test(label)){ runCommand('enchanter scan',{label:'Rescan'}).then(function(){ setTimeout(pollState,1500); }); return; }
         if(cur==='pearl' && /load/i.test(label) && ppCfg()){ ppLoadDefault(); return; }   // load a player's default pearl
         if(STOP_RE.test(label)) setEnabled(cur, false);
         else setEnabled(cur, true);
@@ -287,6 +297,17 @@
     [].forEach.call(rows, function(row){
       var p=row.dataset.p, vals=row.dataset.vals?row.dataset.vals.split('|'):null;
       var tg=row.querySelector('.tgl'), sel=row.querySelector('select'), ins=row.querySelectorAll('input');
+      if(p.indexOf('@curse:')===0){ if(bindCurseRow(row, root, p.slice(7), tg, can, unlock)) bound++; return; }
+      if(row.dataset.map){                                     // a key of a map field: unset = the default; written with op put
+        var mpath=root+'.'+p.slice(0,p.lastIndexOf('.')), mkey=p.slice(p.lastIndexOf('.')+1), mm=getPath(LIVE.config, mpath);
+        if(!mm || typeof mm!=='object' || Array.isArray(mm)){ row.style.display='none'; return; }
+        var mv=mm[mkey]!=null ? mm[mkey] : row.dataset.def;
+        if(sel && vals){ var mi=vals.indexOf(String(mv)); if(mi>=0) sel.selectedIndex=mi;
+          if(can){ unlock(sel); sel.onchange=function(){ putConfig(mpath, mkey, vals[sel.selectedIndex], sel); }; } }
+        else if(tg){ tg.classList.toggle('on', !!mv);
+          if(can){ unlock(tg); tg.onclick=function(e){ if(e) e.stopPropagation(); var on=!tg.classList.contains('on'); tg.classList.toggle('on',on); putConfig(mpath, mkey, on, tg); }; } }
+        row.classList.add('lvBound'); bound++; return;
+      }
       if(p.indexOf(',')>=0){                                   // coord: three keys
         var ks=p.split(','), have=ks.every(function(k){ return getPath(LIVE.config, root+'.'+k)!==undefined; });
         if(!have){ row.style.display='none'; return; }
@@ -306,7 +327,9 @@
       row.classList.add('lvBound'); bound++;
     });
     var b=g.querySelector('.roBanner');
-    if(b && bound) b.innerHTML = can
+    if(b && bound) b.innerHTML = bound===rows.length
+      ? (can ? 'ℹ Every setting here is the bot’s live value: changes apply on the bot immediately.' : 'ℹ Every setting here is the bot’s live value (read-only for your access).')
+      : can
       ? 'ℹ Rows marked <b style="color:#3ddc97">●</b> show and edit the bot’s live values; the rest is a read-only overview (all settings are also in <b>⚙ Live configuration</b>).'
       : 'ℹ Rows marked <b style="color:#3ddc97">●</b> show the bot’s live values (read-only for your access).';
     if(!document.getElementById('lvBoundCss')){
@@ -314,6 +337,130 @@
       st.textContent='.lvBound .flabel::before,.lvBound > label::before,.lvBound .lb::before{content:"\\25CF";color:#3ddc97;font-size:.6em;margin-right:.35em;vertical-align:middle}';
       document.head.appendChild(st);
     }
+  }
+
+  /* op put with an "offline" answer (a relay blip) retried, not taken for success */
+  function putEntry(mapPath, key, value, tries){
+    return lePostRaw('put', mapPath, { key:key, value:value }).then(function(d){
+      if(d && d.offline){ if((tries||0)>=2) throw new Error('bot offline');
+        return new Promise(function(res){ setTimeout(res, 400); }).then(function(){ return putEntry(mapPath, key, value, (tries||0)+1); }); }
+      return d; });
+  }
+  /* POST op put (a keyed entry of a map field) and mirror it in the local config copy */
+  function putConfig(mapPath, key, value, el){
+    if(el) el.classList.add('lcBusy');
+    return putEntry(mapPath, key, value)
+      .then(function(){ var mm=getPath(LIVE.config, mapPath); if(mm && typeof mm==='object') mm[key]=value;
+        toast(prettyKey(key)+' = '+value, 'ok');
+        if(el){ el.classList.remove('lcBusy'); el.classList.add('lcOk'); setTimeout(function(){ el.classList.remove('lcOk'); }, 900); }
+        setTimeout(pollState, 500); })
+      .catch(function(e){ if(el) el.classList.remove('lcBusy'); toast(key+': '+e.message,'err',4200); });
+  }
+
+  /* ===================== Auto Enchanter — live header, station, plan =====================
+     Reads modules[].status of the Enchanter (AquariusProxy with Enchanter.statusJson): what it's doing, the station it
+     detected, and every item type's resolved template with its anvil cost and the books the station lacks. */
+  var ENC_FAMILIES=['helmet','chestplate','leggings','boots','elytra','sword','axe','pickaxe','shovel','hoe','bow','crossbow',
+    'trident','mace','shield','fishing_rod','shears','flint_and_steel','brush','carrot_on_a_stick','warped_fungus_on_a_stick'];
+  var ENC_BINDABLE=['helmet','chestplate','leggings','boots','elytra'];
+  var ROMAN=['','I','II','III','IV','V'];
+  function encStatus(){ var s=LIVE.modStatus && LIVE.modStatus.enchanter; return s && typeof s==='object' ? s : null; }
+  function encName(id){ return prettyKey(String(id||'').replace(/_/g,' ')).replace(/\b([a-z])/g,function(c){ return c.toUpperCase(); }); }
+  function encEnch(e){ var n=encName(e[0]); return e[0]==='mending'||e[0]==='aqua_affinity'||e[0]==='silk_touch'||e[0]==='infinity'||e[0]==='flame'
+      ||e[0]==='channeling'||e[0]==='multishot'||/curse/.test(e[0]) ? n : n+' '+(ROMAN[e[1]]||e[1]); }
+  function encPos(p){ return p ? p[0]+' '+p[1]+' '+p[2] : null; }
+  function encMetric(st){
+    var item=st.item?encName(st.item):'';
+    var done=(st.done||0)+' done'+(st.maxItems>0?' of max '+st.maxItems:'');
+    if(st.paused) return 'Paused · '+(st.reason||'see the bot log')+' · '+done;
+    if(st.running){
+      var what={ scan_layout:'Scanning the station', next_item:'Taking the next piece', plan:'Planning '+item,
+        gather:'Gathering books for '+item, pull_bottles:'Getting XP bottles', unpack:'Unpacking a shulker',
+        combine:'Anvil step '+st.step+'/'+st.steps+' on '+item, deposit:'Putting '+item+' away', done:'Finishing' }[st.state] || st.state;
+      return what+' · '+done+' · level '+(st.level||0);
+    }
+    var s=st.station||{}, nb=(s.books||[]).length;
+    var found='station: '+nb+' book source'+(nb===1?'':'s')+(s.input?', gear chest':', no gear chest')+(s.xp?', XP':'');
+    if(st.complete && st.reason==='station scanned') return 'Ready · '+found+' · press Run to enchant';
+    if(st.complete) return 'Done · '+(st.reason||'')+' · '+done;
+    return 'Idle · '+(s.scanned ? found : 'station not scanned yet: Rescan to look, or Run');
+  }
+  /* the plan list rows for the layouts' list renderers (MAP.enchanter.list.items) */
+  function encRows(st){
+    var ts=(st.templates||[]).slice(), order={}; ENC_FAMILIES.forEach(function(f,i){ order[f]=i; });
+    ts.sort(function(a,b){ return (order[a.family]!=null?order[a.family]:99)-(order[b.family]!=null?order[b.family]:99); });
+    return ts.map(function(t){
+      var miss=t.missing||[], c=(t.enchants||[]).map(encEnch).join(' · ');
+      if(miss.length) c+='  —  no book: '+miss.map(encEnch).join(', ');
+      return { n:encName(t.family), c:c, tag: t.feasible===false ? 'too costly' : miss.length ? 'missing '+miss.length : '~'+t.cost+' lvl',
+        tk: t.feasible===false || miss.length ? 'en' : 'ov' };
+    });
+  }
+  var encRowsSig='', encBusy=false;   // encBusy: a multi-key curse write is going out (no re-render meanwhile)
+  function encSync(){
+    var m=MAP['enchanter'], st=encStatus(); if(!m || !st) return;
+    if(st.templates){
+      var rows=encRows(st), sig=JSON.stringify(rows);
+      var a=document.activeElement, typing=a && /INPUT|TEXTAREA/.test(a.tagName);   // never re-render under someone typing
+      if(sig!==encRowsSig && !(cur==='enchanter' && (typing || encBusy))){
+        encRowsSig=sig; if(rows.length) m.list.items=rows;
+        m.list.title=(st.station&&st.station.scanned)?'Enchant plan · books checked':'Enchant plan';
+        if(cur==='enchanter' && typeof window.render==='function') window.render();   // the layouts draw lists from MAP
+      }
+    }
+    if(cur==='enchanter') encStation(st);
+  }
+  /* the station diagram (every layout draws .station from the mockup): live positions + the run's progress */
+  function encStation(st){
+    var box=document.querySelector('.station'); if(!box) return;
+    st=st||encStatus(); if(!st || !st.station) return;
+    var s=st.station, books=s.books||[];
+    function node(label, val, cls, extra){ return '<div class="node'+(cls?' '+cls:'')+'"'+(extra||'')+'><div class="nl">'+esc(label)+'</div><div class="nc">'+esc(val)+'</div></div>'; }
+    var xpOn=getPath(LIVE.config||{}, 'client.extra.enchanter.throwXp');
+    box.innerHTML=
+      node('Gear in', encPos(s.input)||'— none —')+
+      node('⚒ Anvil', encPos(s.anvil)||'— none —','anvil')+
+      node('Finished', s.outputIsInput ? 'back to gear chest' : (encPos(s.output)||'— none —'))+
+      node('Books', books.length ? books.length+' source'+(books.length===1?'':'s') : '— none —')+
+      node('XP', xpOn===false ? 'off' : (encPos(s.xp)||'— none —'),'',' style="grid-column:2"')+
+      node('Done', String(st.done||0));
+    var panel=box.parentNode, sub=panel && panel.querySelector('h3 .sub');
+    if(sub) sub.textContent = s.scanned ? 'live' : 'not scanned yet';
+    var meter=panel && panel.querySelector('.meter i'), label=meter && meter.parentNode.previousElementSibling;
+    var prog = st.steps ? (st.step||0)/st.steps : 0;
+    if(meter) meter.style.width=Math.round(prog*100)+'%';
+    if(label && label.children.length>=2){
+      label.children[0].textContent = st.item ? encName(st.item) : 'current piece';
+      label.children[1].textContent = st.item && st.steps ? 'step '+(st.step||0)+' / '+st.steps+' · ~'+st.planCost+' levels' : 'none in progress';
+    }
+  }
+  function encWrapList(){
+    if(!document.getElementById('encPlanCss')){
+      var st=document.createElement('style'); st.id='encPlanCss';
+      st.textContent='[data-encplan] .it .c,[data-encplan] .rec .c,[data-encplan] td{white-space:normal!important;overflow:visible!important;text-overflow:clip!important}';
+      document.head.appendChild(st);
+    }
+    [].forEach.call(document.querySelectorAll('#listPane,#recs,table'), function(e){ e.setAttribute('data-encplan','1'); });
+  }
+  /* "Curse of X on all gear": on when every item type that can carry it has it; a click sets them all */
+  function bindCurseRow(row, root, curse, tg, can, unlock){
+    var cpath=root+'.curseChoices', cm=getPath(LIVE.config, cpath);
+    if(!tg || !cm || typeof cm!=='object' || Array.isArray(cm)){ row.style.display='none'; return false; }
+    var st=encStatus(), fams=(st && st.templates ? st.templates.map(function(t){ return t.family; }) : ENC_FAMILIES)
+      .filter(function(f){ return curse!=='binding' || ENC_BINDABLE.indexOf(f)>=0; });
+    tg.classList.toggle('on', fams.every(function(f){ return cm[f+'|'+curse]===true; }));
+    if(encBusy){ tg.style.pointerEvents='none'; tg.style.opacity='.5'; }       // its writes are still going out
+    if(can && !encBusy){ unlock(tg); tg.onclick=function(e){ if(e) e.stopPropagation();
+      var on=!tg.classList.contains('on'); tg.classList.toggle('on',on); tg.classList.add('lcBusy');
+      encBusy=true; tg.style.pointerEvents='none';
+      // one write at a time: the bot's map isn't safe for parallel puts (writes were lost)
+      fams.reduce(function(pr, f){ return pr.then(function(){ return putEntry(cpath, f+'|'+curse, on); }); }, Promise.resolve())
+        .then(function(){ encBusy=false; fams.forEach(function(f){ cm[f+'|'+curse]=on; }); tg.classList.remove('lcBusy'); tg.style.pointerEvents='';
+          toast('Curse of '+encName(curse)+' '+(on?'on':'off')+' for '+fams.length+' item types','ok'); setTimeout(pollState,500); })
+        .catch(function(err){ encBusy=false; tg.classList.remove('lcBusy'); tg.style.pointerEvents=''; toast('curse: '+err.message,'err',4200); setTimeout(pollState,500); });
+    }; }
+    row.classList.add('lvBound');
+    return true;
   }
 
   /* ---------------- live Map (shared across all themes) ---------------- */
@@ -546,7 +693,10 @@
         '<div class="lcNote">Edits apply on the bot immediately and persist to its config.</div>'+cfgNodeHtml(sub, root, 0);
     }
     cont.insertBefore(panel, cont.firstChild);
-    makeCollapsible(panel, panel.querySelector('.lcHead'), 'lc:'+cur, false);
+    // a card whose every row is bound to the config (data-p) already shows it all: the raw dump starts folded
+    var allRows=[].concat.apply([], (m.groups||[]).map(function(g){ return g.rows||[]; }));
+    var allLive=allRows.length>0 && allRows.every(function(r){ return !!r.p; });
+    makeCollapsible(panel, panel.querySelector('.lcHead'), 'lc:'+cur, allLive);
     if(!moduleConfig(cur)){
       // no config grant for this module: show values read-only
       [].forEach.call(panel.querySelectorAll('.lcInp'), function(e){ e.setAttribute('disabled','disabled'); e.style.opacity='.6'; });
@@ -565,11 +715,14 @@
       });
     });
   }
-  function setConfig(path, value, el){
+  function setConfig(path, value, el, tries){
     if(el) el.classList.add('lcBusy');
+    tries=tries||0;
     fetch(api('/control/config'), {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({path:path,value:value})})
       .then(function(r){ if(r.status===403) throw new Error('protected field / control disabled'); if(!r.ok) throw new Error('HTTP '+r.status); return r.json(); })
-      .then(function(d){ if(d && d.ok===false) throw new Error(d.error||'set failed');
+      .then(function(d){
+        if(d && d.offline){ if(tries<2){ setTimeout(function(){ setConfig(path, value, el, tries+1); }, 400); return; } throw new Error('bot offline'); }
+        if(d && d.ok===false) throw new Error(d.error||'set failed');
         var nv=(d && d.value!==undefined)?d.value:value;
         if(LIVE.config) setLocalPath(LIVE.config, path, nv);
         toast(prettyKey(path.split('.').pop())+' = '+nv, 'ok');
@@ -1928,6 +2081,7 @@
     wireLivePickers();                                             // make the chip+dropdown pickers live + persistent
     if(cur==='trader'){ buildListEditor(); buildGroupsPanel(); }   // trader: trades editor (right) + groups (left)
     else if(cur==='kitmaker'){ buildKitMaker(); }                 // kit maker: live grid (left) + setup/status (right)
+    else if(cur==='enchanter'){ try{ encStation(); encWrapList(); }catch(e){} }  // enchanter: live station + full plan lines
     else if(cur==='pearl' && buildPearlPanel()){}                 // pearl: the bot's real PearlPlus pearls, per player
     else if(LIST_EDITORS[cur]){ buildLeftLiveList(LIST_EDITORS[cur]); }  // elytra/pearl: live list in the nice left panel
     wireAddRows();

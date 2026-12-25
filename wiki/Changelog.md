@@ -20,6 +20,14 @@ Downloads are on the [Releases page](https://github.com/aquariusnetwork9/Aquariu
 - Control Surface links can open a module directly with `&m=<module>`.
 - Crafter tab: new **Copy armor trim templates** option. Click the trims you want (or **All**), set how many of each, and the bot copies them all, instead of adding each template by name. Includes the netherite upgrade.
 
+**Auto Enchanter card is live** (the header, station and plan need the next AquariusProxy release; the settings work now)
+- Every setting on the card is the bot's real value and changes it on the spot: scan area, enchantment choices for armor, boots, swords, axes, tools, bows, crossbows, tridents and maces, curses, XP bottles, limits and safety. Before, they were sample values.
+- New choice **Build without books it doesn't have**: the bot leaves off enchantments the station has no book for, instead of stopping.
+- The header shows what the bot is doing (gathering books, anvil step 3 of 6 on the boots, paused and why, done).
+- The station panel shows where it found the gear chest, the anvil, the finished-gear chest, the book chests and the XP bottles.
+- **Enchant plan** lists every item type with the enchantments it gets, the anvil levels it costs, and which books the station is missing.
+- **⟳ Rescan station** looks at the station without enchanting anything. **▶ Run enchanter** also restarts a paused run.
+
 ## v4.2.0 (latest)
 
 **Discord status board** ([guide](Discord)) — new 💬 Discord page

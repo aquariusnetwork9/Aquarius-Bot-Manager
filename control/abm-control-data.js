@@ -51,7 +51,9 @@ const T = (l,k,v,o)=>Object.assign({l,k,v},o||{});  // field helper
 /* A row with a `p` (config key under the module's config root; a coord lists its three keys comma-separated, a
    select gives the stored value for each option in `vals`) is filled from the bot's live config by control-live.js
    and edits it in place. Rows without `p` stay a read-only overview. */
-function bindAttr(f){ return f && f.p ? ' data-p="'+f.p+'"'+(f.vals?' data-vals="'+f.vals.join('|')+'"':'') : ''; }
+/* `def` is shown when the key is absent (an unset map entry), `map` writes it as a key of its parent map (op put). */
+function bindAttr(f){ return f && f.p ? ' data-p="'+f.p+'"'+(f.vals?' data-vals="'+f.vals.join('|')+'"':'')
+  +(f.def!=null?' data-def="'+f.def+'"':'')+(f.map?' data-map="1"':'') : ''; }
 
 /* ============================ MODULES ====================================
    Item shape:  { n, c, tag, tk, trade, ench, detail, patch, mx, my, route }
@@ -176,20 +178,31 @@ const MODULES = [
 
 { id:'enchanter', name:'Auto Enchanter', raw:'Enchanter', icon:'📜', cat:'control',
   tag:'Anvil auto-enchant station', status:'idle', sdot:'warn', enabled:false,
-  metric:'Station ready · plan est. 38 / 40 levels (feasible)', hint:'Anvil station at base. Pick variants & curses below.', station:'Anvil station · 44, 64, 18', signature:'enchStation',
-  actions:[['go','▶ Run enchanter'],['danger','■ Stop'],['','💾 Save']],
+  metric:'Reading the bot…', hint:'Anvil station at base. Pick variants & curses below.', signature:'enchStation',
+  actions:[['go','▶ Run enchanter'],['danger','■ Stop'],['','⟳ Rescan station']],
+  /* live: control-live.js fills the list from the bot's resolved templates (modules[].status.templates) */
   list:{title:'Enchant plan', kind:'plan', addLabel:null, cols:['','ITEM','ENCHANTS','COST'], items:[
-    {n:'Netherite Sword', c:'Sharpness V · Mending · Unbreaking III', tag:'9 lvl', tk:'ov'},
-    {n:'Netherite Sword', c:'+ Looting III · Fire Aspect II', tag:'7 lvl', tk:'ov'},
-    {n:'Netherite Chestplate', c:'Protection IV · Mending', tag:'11 lvl', tk:'ov'},
-    {n:'Diamond Pickaxe', c:'Efficiency V · Fortune III · Mending', tag:'11 lvl', tk:'ov'},
+    {n:'Reading the bot…', c:'the plan for each item type appears here', tag:'', tk:''},
   ]},
   groups:[
-    {title:'Discovery', open:true, rows:[T('Scan radius','num',16,{unit:'blocks'}),T('Scan below feet','num',4),T('Scan above feet','num',4)]},
-    {title:'Enchantment choices', open:true, rows:[T('Sword damage','select','Sharpness',{opts:['Sharpness','Smite','Bane of Arthropods']}),T('Armor protection','select','Protection',{opts:['Protection','Blast Protection','Projectile Protection','Fire Protection']}),T('Tool speed','select','Efficiency',{opts:['Efficiency']}),T('Boots mobility','select','Depth Strider',{opts:['Depth Strider','Frost Walker']})]},
-    {title:'Curses', open:false, rows:[T('Curse of Binding','toggle',false),T('Curse of Vanishing','toggle',false)]},
-    {title:'XP bottles', open:false, rows:[T('Throw XP bottles','toggle',true),T('Keep buffer levels','num',5),T('Throw spacing','num',4,{unit:'ticks'}),T('Bottles in reserve','num',64)]},
-    {title:'Limits & pacing', open:false, rows:[T('Max items (0 = all)','num',0),T('Action delay','num',2,{unit:'ticks'}),T('Anvil settle','num',6,{unit:'ticks'})]},
+    {title:'Discovery', open:true, rows:[T('Scan radius','num',32,{unit:'blocks',p:'scanRadius',hint:'max 32'}),T('Scan below feet','num',3,{p:'bandDown'}),T('Scan above feet','num',3,{p:'bandUp'})]},
+    {title:'Enchantment choices', open:true, rows:[
+      T('Armor protection','select','Protection',{opts:['Protection','Blast Protection','Fire Protection','Projectile Protection'],p:'variantChoices.armor_protection',vals:['protection','blast_protection','fire_protection','projectile_protection'],def:'protection',map:1}),
+      T('Boots movement','select','Depth Strider',{opts:['Depth Strider','Frost Walker'],p:'variantChoices.boots_walk',vals:['depth_strider','frost_walker'],def:'depth_strider',map:1}),
+      T('Sword damage','select','Sharpness',{opts:['Sharpness','Smite','Bane of Arthropods'],p:'variantChoices.sword_damage',vals:['sharpness','smite','bane_of_arthropods'],def:'sharpness',map:1}),
+      T('Axe damage','select','Sharpness',{opts:['Sharpness','Smite','Bane of Arthropods'],p:'variantChoices.axe_damage',vals:['sharpness','smite','bane_of_arthropods'],def:'sharpness',map:1}),
+      T('Axe drops','select','Fortune',{opts:['Fortune','Silk Touch'],p:'variantChoices.axe_yield',vals:['fortune','silk_touch'],def:'fortune',map:1}),
+      T('Pickaxe, shovel & hoe drops','select','Fortune',{opts:['Fortune','Silk Touch'],p:'variantChoices.tool_yield',vals:['fortune','silk_touch'],def:'fortune',map:1}),
+      T('Bow','select','Infinity',{opts:['Infinity','Mending'],p:'variantChoices.bow_special',vals:['infinity','mending'],def:'infinity',map:1}),
+      T('Crossbow','select','Multishot',{opts:['Multishot','Piercing'],p:'variantChoices.crossbow_special',vals:['multishot','piercing'],def:'multishot',map:1}),
+      T('Trident','select','Loyalty + Channeling',{opts:['Loyalty + Channeling','Riptide'],p:'variantChoices.trident_style',vals:['throw','riptide'],def:'throw',map:1}),
+      T('Mace','select','Density',{opts:['Density','Breach'],p:'variantChoices.mace_impact',vals:['density','breach'],def:'density',map:1}),
+      T('Build without books it doesn’t have','toggle',false,{p:'skipMissing',hint:'off: pauses and names the missing book'}),
+    ]},
+    {title:'Curses', open:false, rows:[T('Curse of Vanishing on all gear','toggle',false,{p:'@curse:vanishing'}),T('Curse of Binding on armor & elytra','toggle',false,{p:'@curse:binding',hint:'needs the curse book in the station'})]},
+    {title:'XP bottles', open:false, rows:[T('Throw XP bottles','toggle',true,{p:'throwXp'}),T('Bottles to keep carried','num',512,{p:'xpBottleReserve'}),T('Extra levels per step (bottle estimate)','num',2,{p:'xpBufferLevels'})]},
+    {title:'Limits & pacing', open:false, rows:[T('Max items (0 = until done)','num',0,{p:'maxItems'}),T('Action delay','num',5,{unit:'ticks',p:'actionDelayTicks'}),T('Container settle','num',10,{unit:'ticks',p:'settleTicks'}),T('Click delay','num',4,{unit:'ticks',p:'fillDelayTicks'}),T('Anvil settle','num',10,{unit:'ticks',p:'anvilSettleTicks'}),T('Wait for a falling anvil','num',200,{unit:'ticks',p:'pillarTimeoutTicks'})]},
+    {title:'Safety & lifecycle', open:false, rows:[T('Pause near players','toggle',true,{p:'pauseOnPlayer'}),T('Player pause range','num',48,{unit:'blocks',p:'playerPauseRange'}),T('Disconnect when done','toggle',false,{p:'autoDisconnect'})]},
   ]},
 
 { id:'kitmaker', name:'Kit Builder', raw:'KitMaker', icon:'🎒', cat:'control',
