@@ -763,6 +763,7 @@
     return fetch(api('/control/config'), {cache:'no-store'})
       .then(function(r){ if(!r.ok) throw 0; return r.json(); })
       .then(function(d){ LIVE.config = (d && !d.offline) ? d : null;
+        if(MAP['trader']) MAP['trader'].metric = tradeMetric();
         if(MAP['pearl'] && ppCfg()) MAP['pearl'].metric = ppMetric();   // real pearl count instead of the mockup's
         return LIVE.config; })
       .catch(function(){ LIVE.config = null; });
@@ -930,6 +931,8 @@
       '.lcCtl{display:flex;align-items:center;justify-content:flex-end;min-width:40%}'+
       '.lcInp{font-family:var(--mono,monospace);font-size:.74rem;background:#06090c;color:#cdd9e2;border:1px solid var(--line,#1d2730);border-radius:7px;padding:.32rem .45rem;width:130px;text-align:right;transition:.2s}'+
       '.lcInp:focus{outline:none;border-color:var(--acc,#3ddc97)}'+
+      '#leEditor .leItem.grpOff .leItemMain{opacity:.55}#leEditor .grpTgl{flex:none}'+
+      '.leNote{margin:8px 10px;padding:8px 10px;border:1px solid #e0a63a;border-radius:8px;color:#e9bd6a;font-size:12px;line-height:1.4}'+
       '.lcInp.lcOk,.lcTgl.lcOk{box-shadow:0 0 0 1px var(--acc,#3ddc97)}'+
       '.lcInp.lcBusy{opacity:.5}'+
       '.lcTgl{position:relative;display:inline-block;width:38px;height:20px;border-radius:20px;background:#2a3640;border:1px solid var(--line,#1d2730);cursor:pointer;transition:.15s}'+
@@ -1246,12 +1249,39 @@
   }
   var GROUP_SPEC={ title:'Trade Groups', addLabel:'New group', noun:'group', kind:'map', path:GROUPS_PATH, form:groupFormHtml, collect:groupCollect };
 
+  function tradeGroupOff(t){ var g=t.group && (getPath(LIVE.config, GROUPS_PATH)||{})[t.group]; return !!(g && g.enabled===false); }
+  function tradeMetric(){
+    var tr=mapRows(LIVE.config && getPath(LIVE.config, TRADER_PATH));
+    if(!tr.length) return 'no trades set up';
+    return tr.filter(function(e){ return e[1].enabled!==false && !tradeGroupOff(e[1]); }).length+' of '+tr.length+' trades on';
+  }
+  function tradeIdleNote(){
+    var tr=mapRows(getPath(LIVE.config, TRADER_PATH));
+    if(!tr.length || tr.some(function(e){ return e[1].enabled!==false && !tradeGroupOff(e[1]); })) return '';
+    var off=tr.filter(function(e){ return e[1].enabled===false && e[1].group && !tradeGroupOff(e[1]); }).map(function(e){ return e[0]; });
+    var more=off.length>3?' and '+(off.length-3)+' more':'';
+    return 'Nothing to trade: '+(off.length ? off.slice(0,3).join(', ')+more+(off.length===1?' is':' are')+' switched off, although the group is on.'
+      : 'every trade or its group is switched off.')+' The trader stands still until one is on.';
+  }
+  function tradeToggle(key){
+    return fetchConfig().then(function(cfg){
+      var t=cfg && (getPath(cfg, TRADER_PATH)||{})[key];
+      if(!t) throw new Error(cfg ? 'trade not found, refresh the page' : 'the bot did not answer, try again');
+      var on=t.enabled===false;
+      return lePostRaw('put', TRADER_PATH, { key:key, value:Object.assign({}, t, { enabled:on }) }).then(function(){
+        toast('trade “'+key+'” '+(on?'on':'off')+(on && tradeGroupOff(t)?', but its group “'+t.group+'” is off':''), 'ok', 3200);
+      });
+    }).catch(function(e){ toast(e.message,'err',4000); }).then(refreshAfterMutate);
+  }
+
   var LIST_EDITORS = {
     trader: { title:'Trades', addLabel:'New trade', noun:'trade', kind:'map', path:TRADER_PATH,
       rowText:function(k,t){ var has2=t.inputItem2&&t.inputItem2!=='air';
         var sub=capWords(t.villagerProfession)+' · '+pretty(mcStrip(t.inputItem1))+(has2?' + '+pretty(mcStrip(t.inputItem2)):'')+' → '+pretty(mcStrip(t.outputItem));
-        if(t.group) sub+='  ·  ⬡ '+t.group;
-        return { title:k, sub:sub, group:(t.group||'') }; },
+        var off=t.enabled===false, gOff=tradeGroupOff(t);
+        if(t.group) sub+='  ·  ⬡ '+t.group+(gOff?' (group off)':'');
+        return { title:k, sub:sub, group:(t.group||''), on:!off, dim:off||gOff }; },
+      toggle:tradeToggle, note:tradeIdleNote,
       form:tradeFormHtml, collect:tradeCollect, wire:tradeWire },
     elytra: { title:'Saved trips', addLabel:'New trip', noun:'trip', kind:'map', path:ELYTRA_PATH,
       rowText:function(k,r){ var n=(r.legs&&r.legs.length)||0;
@@ -1468,11 +1498,14 @@
       var acts = canEdit ? '<button class="leEdit" title="Edit" data-k="'+esc(String(e[0]))+'">✎</button>'+
                            '<button class="leDel" title="Delete" data-k="'+esc(String(e[0]))+'" data-lbl="'+esc(String(rt.title))+'">🗑</button>' : '';
       var gAttr = rt.group ? ' data-group="'+esc(rt.group)+'"' : '';
-      return '<div class="leItem"'+gAttr+'><div class="leItemMain"><div class="leItemT">'+esc(rt.title)+'</div><div class="leItemS">'+esc(rt.sub)+'</div></div>'+acts+'</div>';
+      var tog = spec.toggle ? '<span class="grpTgl lcTgl'+(rt.on?' on':'')+'"'+(canEdit?' data-ttog="'+esc(String(e[0]))+'" title="turn '+esc(spec.noun)+' '+(rt.on?'off':'on')+'"':' style="opacity:.6;pointer-events:none"')+'></span>' : '';
+      return '<div class="leItem'+(rt.dim?' grpOff':'')+'"'+gAttr+'>'+tog+'<div class="leItemMain"><div class="leItemT">'+esc(rt.title)+'</div><div class="leItemS">'+esc(rt.sub)+'</div></div>'+acts+'</div>';
     }).join('');
+    var note = spec.note ? spec.note() : '';
     var panel=document.createElement('div'); panel.id='leEditor'; panel.className='lePanel';
     panel.innerHTML='<div class="leHead">'+esc(spec.title)+' <span class="leCount">'+entries.length+'</span>'+
       (canEdit?'<button class="leAdd">＋ '+esc(spec.addLabel)+'</button>':'')+'</div>'+
+      (note?'<div class="leNote">⚠ '+esc(note)+'</div>':'')+
       '<div class="leList">'+(rows||'<div class="leEmpty">None yet — add one below.</div>')+'</div>';
     cont.insertBefore(panel, cont.firstChild);
     makeCollapsible(panel, panel.querySelector('.leHead'), 'le:'+cur, false);
@@ -1486,6 +1519,9 @@
         if(val==null){ toast('entry not found — refresh','err'); return; }
         openForm(spec,'edit', rowKey, val);
       };
+    });
+    [].forEach.call(panel.querySelectorAll('[data-ttog]'), function(t){
+      t.onclick=function(){ if(this.dataset.busy) return; this.dataset.busy='1'; this.classList.toggle('on'); spec.toggle(this.dataset.ttog); };
     });
     [].forEach.call(panel.querySelectorAll('.leDel'), function(b){
       b.onclick=function(){

@@ -36,6 +36,11 @@ Downloads are on the [Releases page](https://github.com/aquariusnetwork9/Aquariu
 - When the server doesn't answer a click on a villager, the bot clicks again, and rolls again if it stays silent.
 - Villagers that have traded or already sell a max-level book are left alone.
 
+**Villager Trading**
+- Every trade in the **Trades** list has its own on/off switch. A trade whose group is off is greyed out and says so.
+- When no trade is on, the panel says why the trader stands still. With the next AquariusProxy release the bot says it too, in its log and its reply to `trader on`.
+- The header shows how many of your trades are on instead of a sample text.
+
 **Fixed**
 - Control Surface: a click could get lost without a message when the bot was just saving its settings, most often when changing several things quickly. The command now goes through, or the panel says that the bot is offline.
 
