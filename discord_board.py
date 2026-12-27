@@ -537,6 +537,29 @@ def gateway_view():
     return {"state": gw.state, "error": gw.error, "since": gw.since}
 
 
+def refresh_me(cfg, max_age=600):
+    """Re-read the bot's name and avatar: a changed avatar makes the saved image link 404."""
+    token = settings_of(cfg)["token"]
+    st = load_state()
+    mine = st.get("token_fp") == _fp(token)
+    if not token or (mine and st.get("token_error")):
+        return
+    if mine and time.time() - (st.get("me_at") or 0) < max_age:
+        return
+    try:
+        me = _whoami(token)
+    except DiscordError:
+        me = None                                        # keep the old one and try again later
+    with _LOCK:
+        if settings_of(_MGR.load_config(_CFG_PATH))["token"] != token:
+            return                                       # changed or removed while we were asking
+        cur = load_state()
+        cur["me_at"] = time.time()
+        if me:
+            cur.update(me=me, token_fp=_fp(token))
+        save_state(cur)
+
+
 # ---------------------------------------------------------------- background loop
 def _loop():
     next_due = time.time() + 15                          # let the manager finish starting first
@@ -557,6 +580,7 @@ def _loop():
             if s["enabled"] and s["token"] and s["boards"]:
                 run_boards(cfg, None if (due or "*" in forced) else forced)
             sync_gateway(cfg)
+            refresh_me(cfg)
         except Exception as e:
             print("[discord] board loop error: %s: %s" % (type(e).__name__, e))
             next_due = time.time() + 60

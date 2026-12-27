@@ -18720,7 +18720,7 @@ function dcPresence(){
 }
 // what decides the page's layout: when only this stays the same, a refresh patches text instead of redrawing
 function dcShape(){
-  return JSON.stringify([DC.token_set,DC.token_error,DC.enabled,(DC.presence||{}).state,DC.interval,DCEDITTOK,DCDIRTY,(DC.me||{}).name,DC.invite_url,
+  return JSON.stringify([DC.token_set,DC.token_error,DC.enabled,(DC.presence||{}).state,DC.interval,DCEDITTOK,DCDIRTY,(DC.me||{}).name,(DC.me||{}).avatar_url,DC.invite_url,
     DC.boards.map(b=>[b.id,b.guild_id,b.channel_id,b.scope,b.title,b.picked,b.show_account,b.show_stopped])]);
 }
 function dcDraw(keepScroll){
