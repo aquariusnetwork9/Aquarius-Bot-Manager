@@ -620,7 +620,7 @@ def list_candidate_processes():
         try:
             info = p.info
             name = (info.get("name") or "").lower()
-            if "java" in name or "javaw" in name:
+            if "java" in name or name.startswith("aquariusproxy"):
                 out.append({
                     "pid": info["pid"],
                     "name": info.get("name"),

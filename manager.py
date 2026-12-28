@@ -821,7 +821,7 @@ def proxy_info(directory):
     platform = ""
     if meta:
         first = meta.split(".", 1)[0].lower()
-        if first in ("java", "linux"):
+        if first in ("java", "linux", "windows"):
             platform = first.capitalize()
     info = {"fork": fork, "version": core, "platform": platform, "version_full": ver}
     _PROXY_CACHE[path] = (mtime, info)
@@ -832,7 +832,7 @@ def bot_mc_version(inst):
     """The Minecraft version a bot's proxy is built for, from its launcher version ("3.8.4+java.26.4.1" -> "26.4.1").
     "1.21.4" when it can't tell: AquariusProxy only ships 1.21.4."""
     meta = ((proxy_info(inst.get("dir") or "") or {}).get("version_full") or "").partition("+")[2]
-    m = re.match(r"^(?:java|linux)\.(\d+\.\d+(?:\.\d+)?)", meta)
+    m = re.match(r"^(?:java|linux|windows)\.(\d+\.\d+(?:\.\d+)?)", meta)
     return m.group(1) if m else "1.21.4"
 
 
@@ -4744,6 +4744,8 @@ def install_plugin(cfg_path, name, url):
     inst = cfg["by_name"].get(name)
     if not inst:
         raise ValueError("no such instance")
+    if is_native(inst["dir"]):
+        raise ValueError("this bot runs the native build, which can't load plugin jars")
 
     job = _PLUGIN_JOBS.setdefault(name, DeployJob())
 
@@ -4800,6 +4802,9 @@ def _detect_platform():
     return osname, arch
 
 
+GITHUB_API = (os.environ.get("ABM_GITHUB_API") or "https://api.github.com").rstrip("/")
+
+
 def _launcher_asset(repo, osname, arch, log):
     """Find the launcher zip for this platform in <repo>@launcher-v3. Returns (name, url).
     Windows gets its own asset naming (-launcher-windows-python-amd64.zip, a
@@ -4810,7 +4815,7 @@ def _launcher_asset(repo, osname, arch, log):
     by inspecting what _launcher_asset's old fallback suffix would have
     matched on this OS)."""
     import urllib.request
-    api = f"https://api.github.com/repos/{repo}/releases/tags/launcher-v3"
+    api = f"{GITHUB_API}/repos/{repo}/releases/tags/launcher-v3"
     log(f"querying {api}")
     req = urllib.request.Request(api, headers={"User-Agent": "aquarius-bot-manager",
                                                "Accept": "application/vnd.github+json"})
@@ -4840,41 +4845,81 @@ AQUARIUS_REPO = "aquariusnetwork9/AquariusProxy"
 AQUARIUS_JAVA_CHANNEL = "java.1.21.4"
 
 
-def _aquarius_latest_jar(log, channel=AQUARIUS_JAVA_CHANNEL):
+AQUARIUS_NATIVE_CHANNEL = ("windows" if IS_WINDOWS else "linux") + ".1.21.4"
+AQUARIUS_NATIVE_EXE = "AquariusProxy.exe" if IS_WINDOWS else "AquariusProxy"
+AQUARIUS_ASSETS = {"java": "AquariusProxy.jar", "linux": "AquariusProxy.zip", "windows": "AquariusProxy-windows.zip"}
+
+
+def is_native(directory):
+    """True when the bot runs the native build of AquariusProxy, which has no Java and can't load plugin jars."""
+    return (proxy_info(directory) or {}).get("platform") in ("Linux", "Windows")
+
+
+def _aquarius_latest(log, channel):
     """Newest AquariusProxy release on the launcher's `channel`, via api.github.com (the mirror the
-    launcher uses won't serve our fork). Returns (version_tag, jar_download_url)."""
+    launcher uses won't serve our fork). Returns (version_tag, asset_name, download_url)."""
     import urllib.request
-    api = f"https://api.github.com/repos/{AQUARIUS_REPO}/releases?per_page=40"
+    api = f"{GITHUB_API}/repos/{AQUARIUS_REPO}/releases?per_page=40"
     log(f"querying {api}")
     req = urllib.request.Request(api, headers={"User-Agent": "aquarius-bot-manager",
                                                "Accept": "application/vnd.github+json"})
     with urllib.request.urlopen(req, timeout=30) as r:
         rels = json.loads(r.read().decode())
-    suffix = "+" + channel
+    want = AQUARIUS_ASSETS[channel.split(".", 1)[0]]
     for rel in rels:                              # GitHub returns releases newest-first
-        if not (rel.get("tag_name", "") or "").endswith(suffix):
+        if not (rel.get("tag_name", "") or "").endswith("+" + channel):
             continue
         for a in rel.get("assets", []):
-            if a.get("name") == "AquariusProxy.jar":
-                return rel["tag_name"], a["browser_download_url"]
-    raise ValueError(f"no AquariusProxy.jar asset for channel '{channel}' on {AQUARIUS_REPO}")
+            if a.get("name") == want:
+                return rel["tag_name"], want, a["browser_download_url"]
+    raise ValueError(f"no {want} published for '{channel}' on {AQUARIUS_REPO} yet")
 
 
-def place_aquarius_jar(directory, log):
-    """Download the latest AquariusProxy.jar into <dir>/launcher/ and pin launch_config.json so the
-    launcher runs it without hitting the (fork-incompatible) update mirror. Returns the version tag."""
-    import urllib.request
-    tag, url = _aquarius_latest_jar(log)
-    ldir = os.path.join(directory, "launcher")
-    os.makedirs(ldir, exist_ok=True)
-    dest = os.path.join(ldir, "AquariusProxy.jar")
-    log(f"placing AquariusProxy.jar {tag} (launcher mirror can't serve our fork — pinning it instead)…")
+def _fetch_aquarius(into, log, native=False):
+    """Download the newest AquariusProxy build into the empty folder `into`, ready to become the bot's
+    launcher/ folder. Returns (version_tag, channel)."""
+    import urllib.request, zipfile
+    channel = AQUARIUS_NATIVE_CHANNEL if native else AQUARIUS_JAVA_CHANNEL
+    tag, asset, url = _aquarius_latest(log, channel)
+    os.makedirs(into, exist_ok=True)
+    dest = os.path.join(into, asset)
+    log(f"downloading {asset} {tag} …")
     req = urllib.request.Request(url, headers={"User-Agent": "aquarius-bot-manager"})
-    tmp = dest + ".part"
-    with urllib.request.urlopen(req, timeout=600) as r, open(tmp, "wb") as f:
+    with urllib.request.urlopen(req, timeout=600) as r, open(dest, "wb") as f:
         shutil.copyfileobj(r, f)
-    os.replace(tmp, dest)
-    log(f"downloaded AquariusProxy.jar {tag} ({os.path.getsize(dest) // (1024 * 1024)} MB)")
+    log(f"downloaded {asset} ({os.path.getsize(dest) // (1024 * 1024)} MB)")
+    if native:
+        with zipfile.ZipFile(dest) as z:
+            z.extractall(into)
+        os.remove(dest)
+        exe = os.path.join(into, AQUARIUS_NATIVE_EXE)
+        if not os.path.isfile(exe):
+            raise ValueError(f"{asset} has no {AQUARIUS_NATIVE_EXE} in it")
+        os.chmod(exe, 0o755)
+    return tag, channel
+
+
+def _swap_launcher_dir(directory, new, keep=None):
+    """Put the folder `new` in place as <dir>/launcher. The old one moves to `keep`, or is deleted."""
+    ldir = os.path.join(directory, "launcher")
+    if os.path.isdir(ldir):
+        old = keep or ldir + ".old"
+        for left in range(20, -1, -1):            # Windows keeps a just-stopped .exe locked for a moment
+            try:
+                os.rename(ldir, old)
+                break
+            except PermissionError:
+                if not left:
+                    raise ValueError("the bot's program files are still in use, stop the bot and try again")
+                time.sleep(0.5)
+        if not keep:
+            shutil.rmtree(old, ignore_errors=True)
+    shutil.move(new, ldir)
+
+
+def _pin_launch_config(directory, tag, channel):
+    """Point launch_config.json at our build with auto_update off (the launcher's update mirror can't
+    serve our fork). Everything else in the file is kept."""
     lc_path = os.path.join(directory, "launch_config.json")
     lc = {}
     if os.path.isfile(lc_path):
@@ -4884,12 +4929,37 @@ def place_aquarius_jar(directory, log):
         except (OSError, ValueError):
             lc = {}
     lc.update({"auto_update": False, "auto_update_launcher": False,
-               "release_channel": AQUARIUS_JAVA_CHANNEL, "version": tag, "local_version": tag,
+               "release_channel": channel, "version": tag, "local_version": tag,
                "repo_owner": "aquariusnetwork9", "repo_name": "AquariusProxy"})
     ltmp = lc_path + ".tmp"
     with open(ltmp, "w", encoding="utf-8") as f:
         json.dump(lc, f, indent=2)
     os.replace(ltmp, lc_path)
+
+
+def _check_launcher_native(files):
+    """The Windows launcher only knows the native build since AquariusProxy added it: refuse an older one."""
+    import zipfile
+    z = files.get("launcher-py.zip")
+    if IS_WINDOWS and z:
+        with zipfile.ZipFile(z) as f:
+            if b"AquariusProxy.exe" not in f.read("launcher.py"):
+                raise ValueError("the published Aquarius launcher doesn't support the native Windows build yet")
+
+
+def place_aquarius(directory, log, native=False):
+    """Download the latest AquariusProxy build into <dir>/launcher/ and pin launch_config.json so the
+    launcher runs it without hitting the (fork-incompatible) update mirror. Returns the version tag."""
+    import tempfile
+    if native:
+        _check_launcher_native({"launcher-py.zip": os.path.join(directory, "launcher-py.zip")})
+    tmp = tempfile.mkdtemp(prefix="aqdl-", dir=directory)
+    try:
+        tag, channel = _fetch_aquarius(os.path.join(tmp, "launcher"), log, native)
+        _swap_launcher_dir(directory, os.path.join(tmp, "launcher"))
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+    _pin_launch_config(directory, tag, channel)
     log(f"pinned launch_config.json -> {tag} (auto_update off)")
     return tag
 
@@ -4974,7 +5044,7 @@ def seed_viewer_config(directory, cfg, log, control=True):
 
 
 def deploy_proxy(cfg_path, name, directory, source, owner_repo=None, limits=None,
-                 autostart=True, viewer=True):
+                 autostart=True, viewer=True, native=False):
     """Start a background deploy: download the fork's launcher, unzip into `directory`,
     register the instance. Returns immediately; poll DEPLOY_JOB for progress.
     autostart defaults True so a VPS reboot relaunches the bot via the boot unit.
@@ -5029,8 +5099,10 @@ def deploy_proxy(cfg_path, name, directory, source, owner_repo=None, limits=None
         is_aquarius = (repo == DEPLOY_SOURCES["aquarius"])
         if is_aquarius:
             try:
-                place_aquarius_jar(directory, log)
+                place_aquarius(directory, log, native)
             except Exception as e:
+                if native:      # asked for this build: a bot without it would never start
+                    raise
                 log(f"[warn] could not pre-place the AquariusProxy jar ({e}); "
                     "the bot may fail to start until a jar is placed manually")
             if viewer:
@@ -5048,7 +5120,7 @@ def deploy_proxy(cfg_path, name, directory, source, owner_repo=None, limits=None
                 + (f" with limits {clean_lim}" if clean_lim else "")
                 + (" [autostart on boot]" if autostart else ""))
         if is_aquarius:
-            log("✓ deploy complete — jar pinned"
+            log(f"✓ deploy complete — {'native build' if native else 'jar'} pinned"
                 + (" + viewer/control plane on" if viewer else "")
                 + "; start it from the dashboard, then `connect` to log in the account.")
         else:
@@ -5183,7 +5255,7 @@ def import_pearlplus_plugin_data(directory, log=print):
     return added
 
 
-def migrate_to_aquarius(cfg_path, name):
+def migrate_to_aquarius(cfg_path, name, native=False):
     """Migrate a ZenithProxy bot to AquariusProxy IN PLACE, keeping config.json + the account
     (mc_auth_cache.json). Background job; poll MIGRATE_JOB.
 
@@ -5228,13 +5300,10 @@ def migrate_to_aquarius(cfg_path, name):
                 z.extractall(xdir)
             new_files = _launcher_files(xdir)
             log(f"launcher ready ({', '.join(sorted(new_files))})")
-            tag, jar_url = _aquarius_latest_jar(log)
-            jar_tmp = os.path.join(tmp, "AquariusProxy.jar")
-            log(f"downloading AquariusProxy.jar {tag} …")
-            req = urllib.request.Request(jar_url, headers={"User-Agent": "aquarius-bot-manager"})
-            with urllib.request.urlopen(req, timeout=600) as r, open(jar_tmp, "wb") as f:
-                shutil.copyfileobj(r, f)
-            log(f"downloaded AquariusProxy.jar ({os.path.getsize(jar_tmp) // (1024 * 1024)} MB)")
+            if native:
+                _check_launcher_native(new_files)
+            fetched = os.path.join(tmp, "launcher")
+            tag, channel = _fetch_aquarius(fetched, log, native)
 
             # 2) stop
             was_running = instance_status(inst) == "running"
@@ -5259,30 +5328,21 @@ def migrate_to_aquarius(cfg_path, name):
             log(f"backed up -> {os.path.basename(bak)}  ({', '.join(backed)})")
 
             try:
-                # 4) repoint launch_config.json -> our fork, pinned (the launcher's update mirror is
-                #    rfresh2-only, so it can't fetch our fork: auto_update off + our own jar)
-                with open(lc_path, encoding="utf-8") as f:
-                    lc = json.load(f)
-                lc.update({"repo_owner": "aquariusnetwork9", "repo_name": "AquariusProxy",
-                           "auto_update_launcher": False, "auto_update": False,
-                           "release_channel": AQUARIUS_JAVA_CHANNEL, "version": tag, "local_version": tag})
-                # 5) swap the launcher — the key step (repointing alone falls back to the old jar)
+                # 4) swap the launcher — the key step (repointing alone falls back to the old jar)
                 for fn, src in new_files.items():
                     dst = os.path.join(directory, fn)
                     shutil.copy2(src, dst)
                     if fn == "launch":
                         os.chmod(dst, 0o755)
                 log(f"swapped the launcher -> Aquarius ({', '.join(sorted(new_files))})")
-                # 6) place the jar, then write the pinned config last
+                # 5) place our build next to the old jar, then write the pinned config last
                 ldir = os.path.join(directory, "launcher")
                 os.makedirs(ldir, exist_ok=True)
-                shutil.copy2(jar_tmp, os.path.join(ldir, "AquariusProxy.jar"))
-                ltmp = lc_path + ".tmp"
-                with open(ltmp, "w", encoding="utf-8") as f:
-                    json.dump(lc, f, indent=2)
-                os.replace(ltmp, lc_path)
-                log(f"placed launcher/AquariusProxy.jar and pinned launch_config.json -> {tag} (auto_update off)")
-                # 7) carry the PearlPlus plugin's pearl list over (the built-in ignores the plugin
+                for fn in os.listdir(fetched):
+                    shutil.copy2(os.path.join(fetched, fn), os.path.join(ldir, fn))
+                _pin_launch_config(directory, tag, channel)
+                log(f"placed {'the native build' if native else 'launcher/AquariusProxy.jar'} and pinned launch_config.json -> {tag} (auto_update off)")
+                # 6) carry the PearlPlus plugin's pearl list over (the built-in ignores the plugin
                 #    file). config.json is in the backup, so Roll back undoes this too.
                 try:
                     import_pearlplus_plugin_data(directory, log)
@@ -5290,9 +5350,7 @@ def migrate_to_aquarius(cfg_path, name):
                     log(f"[warn] pearl import failed: {e} (run `manager.py import-pearls {name}` with the bot stopped)")
             except Exception as e:
                 log(f"[error] {e} — putting the backup back")
-                aq = os.path.join(directory, "launcher", "AquariusProxy.jar")
-                if os.path.isfile(aq):
-                    os.remove(aq)
+                _remove_aquarius_files(directory)
                 for fn in os.listdir(bak):
                     shutil.copy2(os.path.join(bak, fn), os.path.join(directory, fn))
                 shutil.rmtree(bak, ignore_errors=True)
@@ -5305,12 +5363,158 @@ def migrate_to_aquarius(cfg_path, name):
         # 8) start
         log("starting bot…")
         start(inst)
-        log("✓ migration done — AquariusProxy jar pinned, account + settings kept.")
+        log("✓ migration done — AquariusProxy pinned, account + settings kept.")
         log("  Watch the console for 'config.json loaded.' then 'AquariusProxy started!', then run `connect` to log in.")
         log("  If anything's off, use Roll back (restores " + os.path.basename(bak) + ").")
 
     MIGRATE_JOB.start(name, target)
     return {"ok": True, "name": name, "dir": directory}
+
+
+def _remove_aquarius_files(directory):
+    """Drop every AquariusProxy build (jar or native) from a bot folder. Returns what was removed."""
+    gone = []
+    for d in (directory, os.path.join(directory, "launcher")):
+        if not os.path.isdir(d):
+            continue
+        for fn in os.listdir(d):
+            low = fn.lower()
+            if (low.startswith("aquariusproxy") and (low.endswith((".jar", ".exe")) or low == "aquariusproxy")) \
+                    or low == "management_ext.dll" or (low.endswith(".jar") and "aquarius" in low):
+                try:
+                    os.remove(os.path.join(d, fn))
+                    gone.append(os.path.relpath(os.path.join(d, fn), directory))
+                except OSError:
+                    pass
+    return gone
+
+
+def _prebuild_backups(directory):
+    """Backups made by switch_build, oldest..newest."""
+    try:
+        ds = [d for d in os.listdir(directory)
+              if d.startswith("prebuild-") and os.path.isdir(os.path.join(directory, d))]
+    except OSError:
+        return []
+    return sorted(ds)
+
+
+def _restore_build(directory, bak):
+    """Put a switch_build backup back and remove it."""
+    if os.path.isdir(os.path.join(bak, "launcher")):
+        _swap_launcher_dir(directory, os.path.join(bak, "launcher"))
+    for fn in os.listdir(bak):
+        shutil.copy2(os.path.join(bak, fn), os.path.join(directory, fn))
+    shutil.rmtree(bak, ignore_errors=True)
+
+
+def _stop_and_wait(inst):
+    stop(inst)
+    for _ in range(30):
+        if instance_status(inst) != "running":
+            return
+        time.sleep(0.5)
+    raise ValueError("the bot didn't stop")
+
+
+def switch_build(cfg_path, name, native):
+    """Move an AquariusProxy bot between the Java and the native build, in place. Settings, account and logs
+    stay. Everything is downloaded before the bot is touched; a failure puts the old build back.
+    Background job; poll MIGRATE_JOB."""
+    cfg = load_config(cfg_path)
+    inst = cfg["by_name"].get(name)
+    if not inst:
+        raise ValueError("no such bot")
+    directory = inst["dir"]
+    info = proxy_info(directory) or {}
+    if info.get("fork") != "AquariusProxy" or not os.path.isfile(os.path.join(directory, "launch_config.json")):
+        raise ValueError("only an AquariusProxy bot can switch build")
+    if is_native(directory) == bool(native):
+        raise ValueError(f"this bot already runs the {'native' if native else 'Java'} build")
+
+    def target(log):
+        import urllib.request, zipfile, tempfile
+        log(f"switching '{name}' to the {'native' if native else 'Java'} build")
+        pdir = os.path.join(directory, "plugins")
+        jars = [f for f in os.listdir(pdir) if f.endswith(".jar")] if os.path.isdir(pdir) else []
+        if native and jars:
+            log(f"[warn] the native build can't load plugin jars, these stop working: {', '.join(jars)}")
+        tmp = tempfile.mkdtemp(prefix="aqbuild-", dir=directory)
+        try:
+            osname, arch = _detect_platform()
+            asset, url = _launcher_asset(AQUARIUS_REPO, osname, arch, log)
+            zp = os.path.join(tmp, asset)
+            req = urllib.request.Request(url, headers={"User-Agent": "aquarius-bot-manager"})
+            with urllib.request.urlopen(req, timeout=300) as r, open(zp, "wb") as f:
+                shutil.copyfileobj(r, f)
+            with zipfile.ZipFile(zp) as z:
+                z.extractall(os.path.join(tmp, "x"))
+            new_files = _launcher_files(os.path.join(tmp, "x"))
+            if native:
+                _check_launcher_native(new_files)
+            fetched = os.path.join(tmp, "launcher")
+            tag, channel = _fetch_aquarius(fetched, log, native)
+            was_running = instance_status(inst) == "running"
+            if was_running:
+                log("stopping bot…")
+                _stop_and_wait(inst)
+            bak = os.path.join(directory, "prebuild-" + time.strftime("%Y%m%d-%H%M%S"))
+            os.makedirs(bak)
+            try:
+                for fn in ("launch_config.json", "launch") + _WIN_LAUNCHER_FILES:
+                    if os.path.isfile(os.path.join(directory, fn)):
+                        shutil.copy2(os.path.join(directory, fn), os.path.join(bak, fn))
+                _swap_launcher_dir(directory, fetched, keep=os.path.join(bak, "launcher"))
+                for fn, src in new_files.items():
+                    shutil.copy2(src, os.path.join(directory, fn))
+                    if fn == "launch":
+                        os.chmod(os.path.join(directory, fn), 0o755)
+                _pin_launch_config(directory, tag, channel)
+            except Exception as e:
+                log(f"[error] {e} — putting the old build back")
+                _restore_build(directory, bak)
+                if was_running:
+                    start(inst)
+                raise ValueError(f"nothing was changed: {e}")
+            for old in _prebuild_backups(directory)[:-2]:      # a build is up to 220 MB: keep the last two
+                shutil.rmtree(os.path.join(directory, old), ignore_errors=True)
+            log(f"now on {tag}; the old build is in {os.path.basename(bak)}")
+        finally:
+            shutil.rmtree(tmp, ignore_errors=True)
+        if was_running:
+            log("starting bot…")
+            start(inst)
+        log("✓ done — settings and account kept."
+            + (" Send `connect` to log back in." if was_running else " The bot was stopped, so it stays stopped."))
+
+    MIGRATE_JOB.start(name, target)
+    return {"ok": True, "name": name, "dir": directory}
+
+
+def undo_switch_build(cfg_path, name):
+    """Go back to the build the bot had before the last switch_build. Background job; poll MIGRATE_JOB."""
+    cfg = load_config(cfg_path)
+    inst = cfg["by_name"].get(name)
+    if not inst:
+        raise ValueError("no such bot")
+    baks = _prebuild_backups(inst["dir"])
+    if not baks:
+        raise ValueError("no earlier build is saved for this bot")
+
+    def target(log):
+        was_running = instance_status(inst) == "running"
+        if was_running:
+            log("stopping bot…")
+            _stop_and_wait(inst)
+        _restore_build(inst["dir"], os.path.join(inst["dir"], baks[-1]))
+        log(f"restored {(proxy_info(inst['dir']) or {}).get('version_full')}")
+        if was_running:
+            log("starting bot…")
+            start(inst)
+        log("✓ rolled back to the earlier build")
+
+    MIGRATE_JOB.start(name, target)
+    return {"ok": True, "name": name}
 
 
 def rollback_migration(cfg_path, name):
@@ -5335,15 +5539,8 @@ def rollback_migration(cfg_path, name):
                 break
             time.sleep(0.5)
         # drop the AquariusProxy jar (top-level legacy spot + the launcher/ dir we now pin into)
-        for d in (directory, os.path.join(directory, "launcher")):
-            if not os.path.isdir(d):
-                continue
-            for fn in os.listdir(d):
-                if fn.lower().endswith(".jar") and "aquarius" in fn.lower():
-                    try:
-                        os.remove(os.path.join(d, fn)); log(f"removed {os.path.relpath(os.path.join(d, fn), directory)}")
-                    except OSError:
-                        pass
+        for fn in _remove_aquarius_files(directory):
+            log(f"removed {fn}")
         for fn in os.listdir(bak):
             shutil.copy2(os.path.join(bak, fn), os.path.join(directory, fn))
         lpath = os.path.join(directory, "launch")
@@ -12269,7 +12466,8 @@ class Handler(BaseHTTPRequestHandler):
                                                p.get("source"), owner_repo=p.get("owner_repo"),
                                                limits=p.get("limits"),
                                                autostart=p.get("autostart", True),
-                                               viewer=p.get("viewer", True)))
+                                               viewer=p.get("viewer", True),
+                                               native=bool(p.get("native"))))
             except ValueError as e:
                 return self._json({"error": str(e)}, 400)
             except json.JSONDecodeError as e:
@@ -12352,7 +12550,18 @@ class Handler(BaseHTTPRequestHandler):
         m = re.match(r"^/api/instances/([^/]+)/migrate$", path)
         if m:
             try:
-                return self._json(migrate_to_aquarius(self.cfg_path, urllib.parse.unquote(m.group(1))))
+                p = json.loads(self._read_body() or b"{}")
+                return self._json(migrate_to_aquarius(self.cfg_path, urllib.parse.unquote(m.group(1)), bool(p.get("native"))))
+            except ValueError as e:
+                return self._json({"error": str(e)}, 400)
+        # AquariusProxy: Java <-> native build (owner-only; background job) + undo
+        m = re.match(r"^/api/instances/([^/]+)/build(/undo)?$", path)
+        if m:
+            try:
+                name = urllib.parse.unquote(m.group(1))
+                p = json.loads(self._read_body() or b"{}")
+                return self._json(undo_switch_build(self.cfg_path, name) if m.group(2)
+                                  else switch_build(self.cfg_path, name, bool(p.get("native"))))
             except ValueError as e:
                 return self._json({"error": str(e)}, 400)
         m = re.match(r"^/api/instances/([^/]+)/migrate/rollback$", path)
@@ -13098,6 +13307,7 @@ def main():
     p.add_argument("--cpu", default=None, help="optional CPU cap, percent of one core")
     p.add_argument("--no-autostart", dest="no_autostart", action="store_true",
                    help="don't relaunch this bot on VPS reboot (autostart is on by default)")
+    p.add_argument("--native", action="store_true", help="AquariusProxy: use the native build instead of Java (no plugin jars)")
     p.add_argument("--no-viewer", dest="no_viewer", action="store_true",
                    help="don't enable the live map / control plane by default (AquariusProxy only)")
 
@@ -13487,7 +13697,7 @@ def main():
         try:
             deploy_proxy(args.config, args.name, args.dir, args.source,
                          owner_repo=args.repo, limits=lim, autostart=not args.no_autostart,
-                         viewer=not args.no_viewer)
+                         viewer=not args.no_viewer, native=args.native)
         except ValueError as e:
             die(str(e))
         seen = 0                       # stream the background job's log to stdout
@@ -15063,6 +15273,12 @@ body.tf-client #abmNodeBar{display:none}
         <div class="chip" data-s="custom" onclick="pickSrc('custom',this)">Custom fork</div>
       </div>
     </label>
+    <label id="depBuildWrap">Build <span class="hint">native needs no Java and less memory, but can't load plugin jars</span>
+      <div id="depBuild" style="display:flex;gap:.5rem;flex-wrap:wrap;margin-top:.25rem">
+        <div class="chip sel" data-b="java" onclick="pickBuild('java',this)">Java</div>
+        <div class="chip" data-b="native" onclick="pickBuild('native',this)">Native</div>
+      </div>
+    </label>
     <label id="depRepoWrap" style="display:none">Custom repo <span class="hint">owner/repo on GitHub — must publish a launcher-v3 release</span>
       <input id="dep_repo" placeholder="youruser/YourProxyFork" autocomplete="off"></label>
     <label>Name <span class="hint">spaces &amp; symbols become "-" (Linux-safe)</span>
@@ -15085,14 +15301,17 @@ body.tf-client #abmNodeBar{display:none}
 
 <div class="scrim" id="migrateScrim" onclick="closeMigrate(event)">
   <div class="modal" style="width:min(620px,94vw)" onclick="event.stopPropagation()">
-    <div class="mhead">⇪ Migrate to AquariusProxy</div>
-    <div class="hint" style="margin:-.3rem 0 .5rem">Convert <b id="migName">this bot</b> from ZenithProxy to <b>AquariusProxy</b> in place — <b>keeps its config and Minecraft account</b>. The bot is stopped, its files backed up, the launcher swapped, and it's restarted on AquariusProxy.</div>
+    <div class="mhead" id="migHead">⇪ Migrate to AquariusProxy</div>
+    <div id="bldText" class="hint" style="display:none;margin:-.3rem 0 .5rem;line-height:1.6"></div>
+    <div id="migText"><div class="hint" style="margin:-.3rem 0 .5rem">Convert <b id="migName">this bot</b> from ZenithProxy to <b>AquariusProxy</b> in place — <b>keeps its config and Minecraft account</b>. The bot is stopped, its files backed up, the launcher swapped, and it's restarted on AquariusProxy.</div>
     <ul class="hint" style="margin:.2rem 0 .5rem;padding-left:1.1rem;line-height:1.6">
       <li>Stops the bot, then backs up <span style="font-family:var(--mono);font-size:.9em">config.json · mc_auth_cache.json · launch_config.json · launch · the jar</span> to a <span style="font-family:var(--mono);font-size:.9em">premigrate-…</span> folder.</li>
       <li>Repoints the launcher to AquariusProxy and swaps the <span style="font-family:var(--mono);font-size:.9em">launch</span> binary, then starts it again.</li>
       <li><b>External plugin jars won't load</b> on AquariusProxy (many have baked-in equivalents). Your account &amp; settings carry over.</li>
       <li>If anything looks off afterward, hit <b>Roll back</b> to restore the backup.</li>
     </ul>
+    <label style="flex-direction:row;align-items:center;gap:.4rem;color:var(--txt);font-weight:400">
+      <input type="checkbox" id="migNative" style="width:auto"> Use the native build <span class="hint">(no Java, less memory, no plugin jars)</span></label></div>
     <pre class="log" id="migLog" style="display:none;min-height:120px;max-height:34vh">…</pre>
     <div class="mbar"><span class="msg" id="migMsg" style="flex:1;color:var(--dim)"></span>
       <button onclick="closeMigrate()">Close</button>
@@ -16996,7 +17215,7 @@ function skinHydrate(list){
 function ptagText(px){
   const brand=({AquariusProxy:'Aquarius',ZenithProxy:'Zenith'})[px.fork]||px.fork||'';
   let v=px.version||''; const k=v.indexOf('.dev'); if(k>0) v=v.slice(0,k)+'-dev';
-  return brand+(v?' '+v:'');
+  return brand+(v?' '+v:'')+(px.platform==='Windows'||px.platform==='Linux'?' · native':'');
 }
 function prioIcon(p){
   if(p==null) return '';                         // not a 2b2t bot: no queue, no badge
@@ -17043,7 +17262,7 @@ function cardHTML(i){
           <span class="star cap-config ${i.autostart?'on':''}" title="${i.autostart?'Autostart on — launches on boot':'Autostart off'}" onclick="toggleAuto('${jsq(i.name)}',${!i.autostart})">${i.autostart?'★':'☆'}</span>
           ${badge(i.status)}
         </div>
-        ${i.proxy?`<div class="ptag ${i.proxy.fork==='AquariusProxy'?'aqua':(i.proxy.fork==='ZenithProxy'?'zenith':'')}" title="${esc(i.proxy.version_full||i.proxy.fork)}"><span class="pdot"></span>${esc(ptagText(i.proxy))}${i.proxy.fork==='ZenithProxy'?`<span class="mig owner-only" title="Migrate to AquariusProxy (keeps config + account)" onclick="openMigrate('${jsq(i.name)}')">⇪ Aquarius</span>`:''}</div>`:''}
+        ${i.proxy?`<div class="ptag ${i.proxy.fork==='AquariusProxy'?'aqua':(i.proxy.fork==='ZenithProxy'?'zenith':'')}" title="${esc(i.proxy.version_full||i.proxy.fork)}"><span class="pdot"></span>${esc(ptagText(i.proxy))}${i.proxy.fork==='ZenithProxy'?`<span class="mig owner-only" title="Migrate to AquariusProxy (keeps config + account)" onclick="openMigrate('${jsq(i.name)}')">⇪ Aquarius</span>`:''}${i.proxy.fork==='AquariusProxy'&&i.proxy.platform?`<span class="mig owner-only" title="Switch build (keeps config + account)" onclick="openBuild('${jsq(i.name)}',${i.proxy.platform==='Java'})">⇄ ${i.proxy.platform==='Java'?'Native':'Java'}</span>`:''}</div>`:''}
         <div class="cstate s-${i.conn?i.conn.state:'offline'}">${connLabel(i.conn)}${routeTag(i.route)}</div>
       </div>
       ${i.status==='running'&&i.stats?statBars(i.stats,i.limits):''}
@@ -20167,17 +20386,19 @@ function openDeploy(){
   $('deployScrim').classList.add('open'); setTimeout(()=>$('dep_name').focus(),50);
 }
 function closeDeploy(e){ if(e&&e.target!==$('deployScrim'))return; if(depTimer){clearInterval(depTimer);depTimer=null;} $('deployScrim').classList.remove('open'); }
-function pickSrc(s,el){ depSrc=s; document.querySelectorAll('#depSrc .chip').forEach(c=>c.classList.toggle('sel',c.dataset.s===s)); $('depRepoWrap').style.display=s==='custom'?'':'none'; }
+function pickSrc(s,el){ depSrc=s; document.querySelectorAll('#depSrc .chip').forEach(c=>c.classList.toggle('sel',c.dataset.s===s)); $('depRepoWrap').style.display=s==='custom'?'':'none'; $('depBuildWrap').style.display=s==='aquarius'?'':'none'; }
 function depPreview(){
   const base=((SETTINGS&&SETTINGS.base_dir)||'').replace(/[\/\\]+$/,''), n=lxSafe($('dep_name').value);
   $('dep_path').textContent = n ? ('Installs to: '+(base?base+'/':'')+n) : '';
 }
+let depBuild='java';
+function pickBuild(b,el){ depBuild=b; $('depBuild').querySelectorAll('.chip').forEach(c=>c.classList.toggle('sel',c===el)); }
 async function startDeploy(){
   const name=lxSafe($('dep_name').value);
   if(!name){ $('depMsg').style.color='var(--crash)'; $('depMsg').textContent='enter a name (letters & digits)'; return; }
   const body={name,source:depSrc,owner_repo:$('dep_repo').value.trim(),
               limits:{memory:$('dep_mem').value.trim(),cpu:$('dep_cpu').value.trim()},
-              autostart:$('dep_autostart').checked};
+              autostart:$('dep_autostart').checked, native:depSrc==='aquarius'&&depBuild==='native'};
   $('depMsg').style.color='var(--dim)'; $('depMsg').textContent='starting…'; $('depBtn').disabled=true;
   const d=await api('/api/deploy','POST',body);
   if(d.error){ $('depMsg').style.color='var(--crash)'; $('depMsg').textContent='✗ '+d.error; $('depBtn').disabled=false; return; }
@@ -20197,8 +20418,16 @@ async function pollDeploy(){
   }
 }
 /* ---- migrate ZenithProxy -> AquariusProxy (owner) ---- */
-let migName=null, migTimer=null;
+let migName=null, migTimer=null, bldNative=null;   // bldNative: null = migrate, else the build to switch to
+function openBuild(name,native){
+  openMigrate(name); bldNative=native; const to=native?'native':'Java';
+  $('migHead').textContent='⇄ Switch to the '+to+' build'; $('migText').style.display='none'; $('bldText').style.display='';
+  $('bldText').innerHTML=(native?'The native build needs no Java and uses less memory. <b>It cannot load plugin jars</b>, only what is built in. '
+    :'The Java build can load plugin jars. ')+'<b>'+esc(name)+'</b> is stopped, its program swapped, and it starts again if it was running. Settings and account stay. <b>Roll back</b> brings the old build back.';
+  $('migBtn').textContent='Switch'; $('migRollBtn').style.display=''; $('migRollBtn').disabled=false;
+}
 function openMigrate(name){
+  bldNative=null; $('migHead').textContent='⇪ Migrate to AquariusProxy'; $('migText').style.display=''; $('bldText').style.display='none'; $('migBtn').textContent='Migrate'; $('migNative').checked=false;
   migName=name; $('migName').textContent=name;
   $('migLog').style.display='none'; $('migLog').textContent='';
   $('migMsg').textContent=''; $('migBtn').disabled=false; $('migBtn').style.display='';
@@ -20209,15 +20438,15 @@ function closeMigrate(e){ if(e&&e.target!==$('migrateScrim'))return; if(migTimer
 async function startMigrate(){
   if(!migName)return;
   $('migMsg').style.color='var(--dim)'; $('migMsg').textContent='starting…'; $('migBtn').disabled=true; $('migRollBtn').style.display='none';
-  const d=await api('/api/instances/'+encodeURIComponent(migName)+'/migrate','POST',{});
+  const d=await api('/api/instances/'+encodeURIComponent(migName)+(bldNative===null?'/migrate':'/build'),'POST',{native:bldNative===null?$('migNative').checked:bldNative});
   if(d.error){ $('migMsg').style.color='var(--crash)'; $('migMsg').textContent='✗ '+d.error; $('migBtn').disabled=false; return; }
-  $('migLog').style.display=''; $('migMsg').textContent='migrating…';
+  $('migLog').style.display=''; $('migMsg').textContent=bldNative===null?'migrating…':'switching…';
   if(migTimer)clearInterval(migTimer); migTimer=setInterval(pollMigrate,700); pollMigrate();
 }
 async function rollbackMigrate(){
-  if(!migName)return; if(!confirm('Roll back '+migName+' to ZenithProxy from the latest backup?'))return;
+  if(!migName)return; if(!confirm('Roll back '+migName+(bldNative===null?' to ZenithProxy from the latest backup?':' to the build it had before?')))return;
   $('migMsg').style.color='var(--dim)'; $('migMsg').textContent='rolling back…'; $('migRollBtn').disabled=true; $('migBtn').disabled=true;
-  const d=await api('/api/instances/'+encodeURIComponent(migName)+'/migrate/rollback','POST',{});
+  const d=await api('/api/instances/'+encodeURIComponent(migName)+(bldNative===null?'/migrate/rollback':'/build/undo'),'POST',{});
   if(d.error){ $('migMsg').style.color='var(--crash)'; $('migMsg').textContent='✗ '+d.error; $('migRollBtn').disabled=false; return; }
   $('migLog').style.display=''; $('migMsg').textContent='rolling back…';
   if(migTimer)clearInterval(migTimer); migTimer=setInterval(pollMigrate,700); pollMigrate();
