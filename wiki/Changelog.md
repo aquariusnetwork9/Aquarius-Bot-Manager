@@ -41,7 +41,19 @@ Downloads are on the [Releases page](https://github.com/aquariusnetwork9/Aquariu
 - When no trade is on, the panel says why the trader stands still. With the next AquariusProxy release the bot says it too, in its log and its reply to `trader on`.
 - The header shows how many of your trades are on instead of a sample text.
 
+**Native build of AquariusProxy** ([guide](Usage#java-or-native)) (comes with the next AquariusProxy release)
+- **🚀 Deploy** and **⇪ Aquarius** (migrate from ZenithProxy) can use the native build: no Java and less memory. It can't load plugin jars.
+- **⇄ Native** and **⇄ Java** on a bot's card switch an existing bot. The new build is downloaded before the bot stops, its settings and login stay, and **Roll back** brings the old build back.
+- Scanning for existing bots finds native ones too.
+
+**Textured 3D view for every Minecraft version**
+- The live 3D view, its pop-out and the [Cam Wall](Cam-Wall) use the textures of the bot's own Minecraft version instead of always 1.21.4.
+- If this machine doesn't have them yet, the view says so and owners and admins can build them with one click. It downloads the game files from Mojang and takes a minute or two.
+- ZenithProxy bots need the [ABM bridge plugin](https://github.com/aquariusnetwork9/zenith-abm-bridge/releases) for it; the newest version also covers Minecraft 26.
+
 **Fixed**
+- Building 3D textures from the dashboard on Windows ended as "failed" even when it had worked.
+- 💬 Discord page: the bot's picture stays current after you change it in Discord.
 - Control Surface: a click could get lost without a message when the bot was just saving its settings, most often when changing several things quickly. The command now goes through, or the panel says that the bot is offline.
 
 ## v4.2.0 (latest)

@@ -11,7 +11,7 @@ If you do have several servers, install the manager on each and link them with t
 - **Linux or Windows only**, not macOS.
 - **On Windows**, CPU limits aren't enforced (memory limits are), and the one-line installer, HTTPS mode and DigitalOcean server creation are Linux only.
 - **Admins can do everything.** Other users and share links can be limited. See [[Security]].
-- **Saved passwords and tokens are hidden, not encrypted.** See [[Security]].
+- **A bot's own files aren't encrypted**, and on Linux the manager's saved passwords and tokens aren't either. See [[Security]].
 - **It runs the bots; it isn't the bot.** How a bot plays (pathfinding, modules, anti-AFK) is up to AquariusProxy or ZenithProxy.
 - **Alert levels are per machine.** Each server's dashboard shows its own.
 

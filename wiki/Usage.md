@@ -14,7 +14,7 @@ Above the cards, **search**, **Filter** and **Sort** narrow down a big list, and
 
 The main buttons:
 
-- **🚀 Deploy**: add a new bot. Name it, pick AquariusProxy or ZenithProxy, and it sets everything up.
+- **🚀 Deploy**: add a new bot. Name it, pick AquariusProxy or ZenithProxy, and it sets everything up. For AquariusProxy you can also pick the [build](#java-or-native).
 - **🌐 Proxies**: give bots their own IPs. See [[Proxies]].
 - **📁 Files**: browse and edit the bots' files.
 - **🖥 Boxes**: your other servers. See [[Multi-VPS Controller]].
@@ -32,9 +32,26 @@ Click **⋯** on a card to open its drawer:
 - **Config**: the bot's settings as switches and fields. **Save**, or **Save & Restart** to apply them now.
 - **Limits**: cap how much memory (and on Linux, CPU) the bot may use.
 
-The **👁** button on a card opens the live viewer: the 3D view, map, inventory, the [[Control Surface]] and the **🛠 Crafter** tab ([[AutoCrafter]]) the **🏗 Builder** tab ([[Builder]]) and the **🏷 Rename / Bundles** tab ([[Rename and Bundles]]). To watch several bots at once, open the **▣ Cam Wall** ([[Cam Wall]]).
+The **👁** button on a card opens the live viewer: the 3D view, map, inventory, the [[Control Surface]], the **🛠 Crafter** tab ([[AutoCrafter]]), the **🏗 Builder** tab ([[Builder]]) and the **🏷 Rename / Bundles** tab ([[Rename and Bundles]]). To watch several bots at once, open the **▣ Cam Wall** ([[Cam Wall]]).
 
 ![Console](https://raw.githubusercontent.com/wiki/aquariusnetwork9/Aquarius-Bot-Manager/console.png)
+
+### 3D textures
+
+The 3D view uses the textures of the bot's own Minecraft version. When this machine doesn't have them yet, you see a basic view with a note, and an owner or admin can build them with one click. It downloads the game files from Mojang (about 100 MB) and takes a minute or two, once per version.
+
+## Java or native
+
+AquariusProxy comes in two builds. Both have the same modules and settings.
+
+| Build | Good for |
+|---|---|
+| **Java** | Everything, including extra plugin jars. |
+| **Native** | Less memory per bot, and no Java needed. It can't load plugin jars. |
+
+Pick one under **Build** when you deploy a bot. To change it later, click **⇄ Native** or **⇄ Java** next to the version on the bot's card. The new build is downloaded first, then the bot stops, switches, and starts again if it was running. Its settings and login stay. A bot in the 2b2t queue loses its place. If something looks wrong, **Roll back** in the same window brings the old build back.
+
+A bot's card says **native** next to its version when it runs that build.
 
 ## Automation
 

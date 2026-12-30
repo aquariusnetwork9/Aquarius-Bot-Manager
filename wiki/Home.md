@@ -8,14 +8,14 @@ Run all your [AquariusProxy](https://github.com/aquariusnetwork9/AquariusProxy) 
 
 - **Start, stop and restart** any bot, or all of them at once. Connect or disconnect a bot from its server with one click.
 - **Live console** for each bot, with quick-command buttons and autocomplete.
-- **Live viewer**: a 3D view of what the bot sees, with sign text and map art, a live map and its inventory.
+- **Live viewer**: a 3D view of what the bot sees, with sign text and map art, a live map and its inventory. The textures match the bot's own Minecraft version.
 - **AutoCrafter**: tell a bot what to craft and how many, and design banners, shields and firework rockets in your browser. See [[AutoCrafter]].
 - **Builder**: upload schematics from your device, see them in 3D with textures up to Minecraft 26.3, check the materials and let the bot build them. See [[Builder]].
 - **Rename and Bundles**: rename items at an anvil, and craft, dye and pack bundles, with chests and settings set from your browser. See [[Rename and Bundles]].
 - **Cam Wall**: watch several bots' live 3D views at once in a grid you arrange yourself, like a wall of security cameras. See [[Cam Wall]].
 - **Discord status board**: a live board of every bot in your own Discord server, kept up to date. See [[Discord]].
 - **Control Surface**: toggle modules, change settings and fly the bot from a map. See [[Control Surface]].
-- **One-click deploy** of a new bot. It downloads Java and the proxy for you.
+- **One-click deploy** of a new bot. It downloads Java and the proxy for you, or the [native build](Usage#java-or-native) that needs no Java.
 - **Proxies**: give each bot its own IP, import from Webshare, replace dead proxies automatically and pick the fastest routes to 2b2t. See [[Proxies]].
 - **Monitoring**: CPU, memory and disk for the machine and each bot.
 - **Sort and filter** the bot list; card colours show who's in game, in queue or offline.
