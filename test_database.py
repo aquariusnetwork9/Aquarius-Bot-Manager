@@ -2,7 +2,7 @@
   python test_database.py <path-to-manager.py-directory>            quick
   python test_database.py <path-to-manager.py-directory> --server   also downloads and runs a real PostgreSQL (about 1 minute)"""
 import atexit,base64,hashlib,hmac,json,os,shutil,sys,tempfile,time
-sys.path.insert(0,sys.argv[1]); import manager as m, bot_database as D
+sys.path.insert(0,sys.argv[1]); import manager as m, bot_database as D, bot_stats as S
 R=tempfile.mkdtemp(prefix='abm-db-'); atexit.register(lambda: shutil.rmtree(R,ignore_errors=True)); C=os.path.join(R,'instances.json'); bad=0
 def ck(n,ok,i=''):
     global bad; bad+=not ok; print('PASS' if ok else 'FAIL',n,'' if ok else i)
@@ -39,6 +39,29 @@ class X(m.Handler):
     def _is_owner(s,p): return s.o
 src=open(os.path.join(sys.argv[1],'manager.py'),encoding='utf-8').read(); ck('admins only',all('_is_owner(princ)' in src.split(x)[1][:120] for x in ('if path == "/api/database":','if path.startswith(("/api/database/", "/api/discord/")):')))
 ck('word needed to delete',post('remove',confirm='yes')[1]==400)
+get=lambda what,**q: S.handle(cfg(),what,{k:[str(v)] for k,v in q.items()})
+ck('stats: no database in use',S.handle({'raw':{'settings':{}},'instances':[]},'overview',{})==({'off':True,'found':False},200))
+def stats(db):
+    """The 2b2t Stats page (bot_stats.py): first with next to nothing in the database, then with a few entries."""
+    d,c=get('overview',span='all'); ck('stats: empty overview',c==200 and d['queue'] is None and d['queue_points']==[] and d['restarts']==[] and d['killers']==[],d)
+    ck('stats: empty pages',get('deaths')==({'rows':[],'more':False},200) and get('online')==({'t':None,'names':[]},200) and get('player',name='nobody')==({'found':False},200))
+    bob,al='2a4d9a32-7ab4-37b8-8e1e-616cd8bc44f6','11111111-7ab4-37b8-8e1e-616cd8bc44f6'
+    for q,*a in (("INSERT INTO connections VALUES (now()-interval '2 hours','JOIN','Bobby',$1),(now()-interval '1 hour','LEAVE','Bobby',$1),(now()-interval '10 minutes','JOIN','bob',$1)",bob),
+        ("INSERT INTO deaths (time,death_message,victim_player_name,victim_player_uuid,killer_player_name,killer_player_uuid,weapon_name) VALUES (now(),'bob killed al_ex','al_ex',$2,'bob',$1,'Sword'),(now()-interval '1 minute','al_ex fell','al_ex',$2,NULL,NULL,NULL)",bob,al),
+        ("INSERT INTO playtime (player_name,player_uuid,playtime_seconds,start_time,end_time) VALUES ('bob',$1,300,now()-interval '10 minutes',now()-interval '5 minutes'),('bob',$1,300,now()-interval '5 minutes',now())",bob),
+        ("INSERT INTO queuelength (time,regular,prio) SELECT now()-n*interval '1 hour',100+n,n FROM generate_series(0,5) n",),("INSERT INTO tablist (player_name,player_uuid,time) VALUES ('bob',$1,now())",bob),
+        ("INSERT INTO chats SELECT now()-n*interval '1 second','100% <b>_x\\y '||n,'al_ex',$1 FROM generate_series(1,150) n",al)): db.query(q,*a)
+    S._CACHE.clear(); d,_=get('overview',span='24h'); ck('stats: overview',d['queue']['regular']==100 and len(d['queue_points'])==6 and d['killers']==[{'name':'bob','n':1}] and d['playtime']==[{'name':'bob','n':600}],d)
+    p,_=get('player',name='BOBBY'); ck('stats: player by an old name',p['found'] and p['name']=='Bobby' and p['online'] and p['since'] and p['visits']==2 and p['playtime']==600 and (p['kills'],p['deaths'],p['chats'])==(1,0,1) and {n['name'] for n in p['names']}=={'bob','Bobby'},p)
+    a,_=get('chat',q='100% <b>_x\\y'); b,_=get('chat',q='100% <b>_x\\y',before=a['rows'][-1]['t']); ck('stats: chat search, older ones',len(a['rows'])==100 and a['more'] and len(b['rows'])==50 and not b['more'],(len(a['rows']),len(b['rows'])))
+    ck('stats: % and _ are plain characters',not get('chat',q='1%0')[0]['rows'] and not get('chat',q='b>zx')[0]['rows'] and len(get('chat',q='_x\\',name='AL_EX')[0]['rows'])==100)
+    ck('stats: deaths',len(get('deaths')[0]['rows'])==2 and len(get('deaths',name='bob')[0]['rows'])==1 and len(get('deaths',name='al_ex')[0]['rows'])==2)
+    ck('stats: suggestions and online',get('suggest',q='BOB')[0]=={'names':['bob','Bobby']} and get('online')[0]['names']==['bob'],get('suggest',q='BOB'))
+    ck('stats: bad input explained',get('player',name="x' OR 1=1")[1]==400 and get('chat',q='ab')[1]==400 and get('chat',before='x')[1]==400 and get('nothing')[1]==404)
+    try:
+        with S._Db(D.target(D._settings())) as c: c.query("INSERT INTO restarts VALUES (now())")
+        ck('stats: read-only',False)
+    except D.PgError as e: ck('stats: read-only','read-only' in str(e),e)
 if '--server' in sys.argv:
     m.instance_status=lambda i:'stopped'; json.dump({'instances':[],'settings':{}},open(C,'w')); D.M,D._CFG_PATH=m,C
     try:
@@ -47,9 +70,10 @@ if '--server' in sys.argv:
         for q in ('DELETE FROM chats','UPDATE chats SET chat=1::text','DROP TABLE chats','CREATE TABLE x(a int)'):
             try: db.query(q); ck('bots may not: '+q,False)
             except D.PgError: pass
+        stats(db)
         post('login',user='other',password='Another.pass_2?'); ck('new login',not wait(),D.JOB)
         try: D.Pg('127.0.0.1',o['port'],'aquarius','My.pass-word_1!'); ck('old login gone',False)
         except D.PgError as e: ck('old login gone','refused' in D.say_why(e))
-        post('off'); ck('off',not wait() and not D._server_pid()); post('on'); ck('on, data kept',not wait() and D.status()['stats']['tables'][0]['rows']==1); post('remove',confirm='delete'); ck('deleted',not wait() and not D.has_data() and not D._settings().get('own'),D._settings())
+        post('off'); ck('off',not wait() and not D._server_pid()); post('on'); ck('on, data kept',not wait() and D.status()['stats']['tables'][0]['rows']==151); post('remove',confirm='delete'); ck('deleted',not wait() and not D.has_data() and not D._settings().get('own'),D._settings())
     finally: D.stop_server() if D.has_data() else None
 print('ALL PASS' if not bad else f'{bad} FAILED'); sys.exit(bool(bad))

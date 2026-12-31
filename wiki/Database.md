@@ -11,6 +11,7 @@ It needs the next AquariusProxy release on the bots that record.
 1. Open **🗄 Database**. Pick a username and a password, or click **Make one**. Write the password down if you want to open the database with other programs.
 2. Click **Switch on**. On an older install the button says **Create database**, and ABM first downloads PostgreSQL (about 50 MB).
 3. Tick two or three bots under **Bots that record** and click **Apply**. Running bots don't restart.
+4. See the results on the [2b2t Stats](2b2t-Stats) page.
 
 New installs already have an empty database prepared. It's switched off and uses no memory until you switch it on. It takes about 150 MB on disk, and running about 50 MB of memory. To install without it on Linux, set `ABM_DATABASE=no` for the installer.
 

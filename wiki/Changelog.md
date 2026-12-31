@@ -74,6 +74,9 @@ Downloads are on the [Releases page](https://github.com/aquariusnetwork9/Aquariu
 - New installs come with an empty one, switched off until you want it.
 - If your bots already record to a database, the page finds it and uses that one.
 
+**2b2t Stats** ([guide](2b2t-Stats))
+- New **📊 2b2t Stats** page for the owner and admins. It shows what your database holds: queue and player count over time, player lookup, chat search, deaths and who is online.
+
 **Textured 3D view for every Minecraft version**
 - The live 3D view, its pop-out and the [Cam Wall](Cam-Wall) use the textures of the bot's own Minecraft version instead of always 1.21.4.
 - If this machine doesn't have them yet, the view says so and owners and admins can build them with one click. It downloads the game files from Mojang and takes a minute or two.

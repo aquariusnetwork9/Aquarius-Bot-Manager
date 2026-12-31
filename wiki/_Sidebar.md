@@ -9,6 +9,7 @@
 - [[Rename and Bundles]]
 - [[Cam Wall]]
 - [[Database]]
+- [[2b2t Stats]]
 - [[Discord]]
 - [[Proxies]]
 - [[Notifications]]

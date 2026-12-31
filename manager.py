@@ -76,6 +76,7 @@ import mcassets_fetch   # builds a 3D texture bundle for any Minecraft version f
 import route_rank   # measured route ping/reliability per proxy -> the best free proxy is handed out first
 import bot_history   # History page: outages, crashes, jobs, proxy changes and who did what (sidebar → History)
 import bot_database   # the bots' own PostgreSQL database: setup, login, which bots record (sidebar → Database)
+import bot_stats      # 2b2t Stats page: reads what the bots recorded into that database
 import discord_board   # Discord status board: one live embed per channel listing every bot (sidebar → Discord)
 
 # ---------------------------------------------------------------------------
@@ -11035,7 +11036,7 @@ class Handler(BaseHTTPRequestHandler):
                       "index.html", "v2.html", "v3.html",
                       "control-v4-spatial-map.html",
                       "leaflet.js", "leaflet.css", "view3d.html", "view3d.js", "camwall.html", "camwall.js", "abm-crafter.js", "abm-builder.js", "abm-stations.js",
-                      "abm-timers.js", "abm-history.js", "abm-database.js"}
+                      "abm-timers.js", "abm-history.js", "abm-database.js", "abm-stats.js"}
     MCASSET_FILES = {"models.json", "textures.json"}
     # browser tab / home-screen icons (files in control/icons/), served at the usual root paths
     ICON_FILES = {
@@ -11968,6 +11969,13 @@ class Handler(BaseHTTPRequestHandler):
             if not self._is_owner(princ):
                 return self._json({"error": "forbidden"}, 403)
             return self._json(bot_database.status())
+
+        # 2b2t Stats page (owner/admin only; see bot_stats.py)
+        if path.startswith("/api/stats/"):
+            if not self._is_owner(princ):
+                return self._json({"error": "forbidden"}, 403)
+            payload, code = bot_stats.handle(self._cfg(), path[len("/api/stats/"):], q)
+            return self._json(payload, code)
 
         # Discord status board settings + pickers (owner/admin only; see discord_board.py)
         if path == "/api/discord" or path.startswith("/api/discord/"):
@@ -15369,6 +15377,7 @@ body.tf-client #abmNodeBar{display:none}
   <div id="viewNotifications" style="display:none"></div>
   <div id="viewDiscord" style="display:none"></div>
   <div id="viewDatabase" style="display:none"></div>
+  <div id="viewStats" style="display:none"></div>
 </main>
 </div></div>
 
@@ -19730,6 +19739,7 @@ function navModel(){
     {ic:'▣',lbl:'Cam Wall',act:'openCamWall()',open:true},
     {ic:'❖',lbl:'Fleet',view:'fleet',own:true},
     {ic:'🕘',lbl:'History',view:'history',pip:cr||null,pipwarn:true,own:true},
+    {ic:'📊',lbl:'2b2t Stats',view:'stats',own:true},
     {ic:'🔔',lbl:'Notifications',view:'notifications'},
     {ic:'💬',lbl:'Discord',view:'discord',own:true},
     {g:'Infrastructure',own:true},
@@ -19986,7 +19996,7 @@ function updateSidebarLive(){
 
 function showView(name,arg){
   CURVIEW=name;
-  ['Dashboard','Fleet','History','Telemetry','Notifications','Discord','Database'].forEach(v=>{
+  ['Dashboard','Fleet','History','Telemetry','Notifications','Discord','Database','Stats'].forEach(v=>{
     const el=$('view'+v); if(el) el.style.display=(v.toLowerCase()===name)?'':'none';
   });
   if(telTimer&&name!=='telemetry'){clearInterval(telTimer);telTimer=null;}
@@ -19997,6 +20007,7 @@ function showView(name,arg){
   else if(name==='notifications'){ loadMyNotificationsView(); }
   else if(name==='discord'){ loadDiscordView(); }
   else if(name==='database'){ loadDatabaseView(); }
+  else if(name==='stats'){ loadStatsView(); }
   renderSlimTop(); refreshNavActive(); refreshClientTabsActive();
   window.scrollTo(0,0);
 }
@@ -20176,7 +20187,7 @@ function palItems(){
   ];
   const views=[
     {ic:'▦',lbl:'Dashboard',go:()=>showView('dashboard')},{ic:'❖',lbl:'Fleet',go:()=>showView('fleet')},
-    {ic:'🕘',lbl:'History',go:()=>showView('history')},{ic:'🗄',lbl:'Database',go:()=>showView('database')},
+    {ic:'🕘',lbl:'History',go:()=>showView('history')},{ic:'🗄',lbl:'Database',go:()=>showView('database')},{ic:'📊',lbl:'2b2t Stats',go:()=>showView('stats')},
     {ic:'▣',lbl:'Cam Wall',go:()=>openCamWall()},
   ];
   (side?views.concat(modal):modal).forEach(p=>items.push(Object.assign({kind:'page'},p)));
@@ -22075,6 +22086,7 @@ window.addEventListener('focus',()=>refresh());
 <script src="/control/abm-timers.js"></script>
 <script src="/control/abm-history.js"></script>
 <script src="/control/abm-database.js"></script>
+<script src="/control/abm-stats.js"></script>
 </body>
 </html>
 """
