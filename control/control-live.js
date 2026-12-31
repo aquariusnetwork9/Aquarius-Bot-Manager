@@ -759,14 +759,14 @@
     var d=cv.querySelector('.amDest'); if(d){ d.style.display='block'; d.style.left=(px*100)+'%'; d.style.top=(py*100)+'%'; }
     var box=cv.closest('.abmmap'), ro=box&&box.querySelector('.amReadout');
     if(ro){ ro.dataset.dest='1';
-      ro.innerHTML='<b>Destination</b> <span class="amMono">'+wx+', ~64, '+wz+'</span> '+
+      ro.innerHTML='<b>Destination</b> <span class="amMono coordv">'+wx+', ~64, '+wz+'</span> '+
         '<button class="amAct" id="amSendDest">▶ Send to Elytra</button>'+
         '<button class="amAct ghost" id="amClearDest">clear</button>';
       var dim=(LIVE.state&&(LIVE.state.dimension||'')).toLowerCase();
       var dd=dim.indexOf('nether')>=0?'nether':dim.indexOf('end')>=0?'end':'overworld';
       $('#amSendDest').onclick=function(){
         runCommand('fly trip '+dd+' '+wx+' '+wz, {label:'Fly'}).then(function(){
-          ro.innerHTML='✅ Sent to Elytra Autopilot — flying to '+wx+', '+wz+' ('+dd+').';
+          ro.innerHTML='✅ Sent to Elytra Autopilot — flying to <span class="coordv">'+wx+', '+wz+'</span> ('+dd+').';
         });
       };
       $('#amClearDest').onclick=function(){ if(d)d.style.display='none'; delete ro.dataset.dest; ro.textContent='Tip: click the map to drop an Elytra destination.'; };
@@ -798,7 +798,7 @@
     var hp=Math.round((s.health!=null?s.health:0));
     var fd=Math.round((s.food!=null?s.food:0));
     chip.innerHTML='<span class="hp">♥ '+hp+'</span><span class="fd">🍗 '+fd+'</span>'+
-      '<span class="ps">⌖ '+Math.round(s.x)+', '+Math.round(s.y)+', '+Math.round(s.z)+'</span>'+
+      '<span class="ps coordv">⌖ '+Math.round(s.x)+', '+Math.round(s.y)+', '+Math.round(s.z)+'</span>'+
       '<span>'+prettyDim(s.dimension)+'</span>'+
       (LIVE.speed>1?'<span>'+Math.round(LIVE.speed)+' b/s</span>':'');
   }
@@ -1466,8 +1466,7 @@
       '.ppBtn{flex:none;font:inherit;font-size:.7rem;font-weight:700;background:#06090c;color:#cdd9e2;border:1px solid var(--line,#1d2730);border-radius:7px;padding:.25rem .5rem;cursor:pointer}'+
       '.ppBtn:hover{border-color:var(--acc-dim,#1f7a55)}'+
       '.ppLoad{color:var(--acc,#3ddc97);border-color:var(--acc-dim,#1f7a55)}'+
-      '.ppDel:hover{border-color:var(--crash,#ff5d5d)}'+
-      'body.maskcoords .ppIt .c{filter:blur(5px);user-select:none}';   // pearl coords hide with 🙈 Mask coordinates
+      '.ppDel:hover{border-color:var(--crash,#ff5d5d)}';
     document.head.appendChild(st);
   }
   function buildPearlPanel(){
@@ -1480,7 +1479,7 @@
         var acts=(canLoad?'<button class="ppBtn ppLoad" title="Load this pearl (pulls '+esc(pl.name)+' to it)" data-pl="'+esc(pl.name)+'" data-id="'+esc(pe.id)+'">▶ Load</button>':'')+
                  (canEdit?'<button class="ppBtn ppDel" title="Delete this pearl" data-pl="'+esc(pl.name)+'" data-id="'+esc(pe.id)+'">🗑</button>':'');
         return '<div class="it ppIt"><span class="it-ic">🔮</span><div class="it-bd"><div class="n">'+esc(pe.id)+
-          (pe.isDef?' <span class="ppDef">default</span>':'')+'</div><div class="c">'+esc(pe.x+', '+pe.y+', '+pe.z)+'</div></div>'+acts+'</div>';
+          (pe.isDef?' <span class="ppDef">default</span>':'')+'</div><div class="c coordv">'+esc(pe.x+', '+pe.y+', '+pe.z)+'</div></div>'+acts+'</div>';
       }).join('') || '<div class="leEmpty">No pearls saved.</div>';
       return '<div class="ppPl"><div class="ppPlHead"><span class="ppPlName">'+esc(pl.name)+'</span>'+
         '<span class="ppPlSub">'+pl.pearls.length+' pearl'+(pl.pearls.length===1?'':'s')+'</span>'+

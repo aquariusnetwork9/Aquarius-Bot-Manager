@@ -79,13 +79,19 @@ button.go{border-color:#1f7a55;color:var(--acc);background:#3ddc9714}
 #toast .tt{background:var(--glass);border:1px solid var(--line);border-radius:9px;padding:.45rem .8rem;font-size:.74rem;backdrop-filter:blur(12px);box-shadow:0 8px 24px #0008;animation:ttin .18s ease}
 #toast .tt.err{border-color:#5a2b2b;color:#ffb4b4}
 @keyframes ttin{from{opacity:0;transform:translateY(-6px)}to{opacity:1}}
-</style></head>
+/* coordinates masked: the world map, grid and highways would show where the bot is, so only the bot's own chunks stay */
+.coords-hidden .leaflet-tile-pane,.coords-hidden .leaflet-grid-pane,.coords-hidden .leaflet-highways-pane{display:none}
+#maskNote{display:none} .coords-hidden #maskNote{display:block;position:absolute;left:14px;bottom:46px;z-index:600;font-size:.68rem;color:var(--dim);background:var(--glass);border:1px solid var(--line);border-radius:9px;padding:.4rem .65rem}
+</style>
+<script src="/control/abm-privacy.js"></script>
+</head>
 <body><div class="stage">
   <div id="map"></div>
   <div class="topbar">
     <a class="brand btn" id="backlink" href="#" title="Back to control surface"><span class="dot" id="conn"></span><span id="brandname">ABM</span></a>
     <span class="vchip" id="vitals">—</span>
     <button class="btn" id="recbtn" title="Save the chunks this bot explores to its map (toggle). Past chunks stay visible either way.">● Record</button>
+    <button class="btn coordMaskBtn" type="button"></button>
   </div>
   <div id="toast"></div>
   <div class="layers" id="layers">
@@ -103,6 +109,7 @@ button.go{border-color:#1f7a55;color:var(--acc);background:#3ddc9714}
     <label><input type="checkbox" id="ly_follow" checked><span class="sw" style="background:#5cc8ff"></span>Follow bot</label>
   </div>
   <div class="coordlbl" id="coordlbl">connecting…</div>
+  <div id="maskNote">Coordinates are masked: world map, grid and highways are hidden.</div>
   <button class="btn recenter" id="recenter" title="Recenter on bot">⌖ Recenter</button>
   <div class="readout" id="readout">Click the map to set an Elytra destination.</div>
 </div>
@@ -182,7 +189,8 @@ button.go{border-color:#1f7a55;color:var(--acc);background:#3ddc9714}
      `?v=` is bumped on each redraw while recording so freshly-saved tiles refresh in place. ---- */
   var exploredVer = 1;
   var ExpCls = L.TileLayer.extend({ getTileUrl: function(c){ return api('/map/explored/'+DIM+'/0/'+c.x+'/'+c.y)+'?v='+exploredVer; } });
-  var exploredLayer = new ExpCls(null, { tileSize:512, minNativeZoom:10, maxNativeZoom:10, noWrap:true,
+  map.createPane('explored'); map.getPane('explored').style.zIndex=205; map.getPane('explored').style.pointerEvents='none';
+  var exploredLayer = new ExpCls(null, { pane:'explored', tileSize:512, minNativeZoom:10, maxNativeZoom:10, noWrap:true,
                                          zIndex:4, keepBuffer:2, updateWhenZooming:false, opacity:.96 });
 
   /* ---- highways (the 8 nether roads: axes + x=±z diagonals from origin) ---- */
@@ -270,11 +278,11 @@ button.go{border-color:#1f7a55;color:var(--acc);background:#3ddc9714}
     if(nd!==DIM){ DIM=nd; satLayer.redraw(); obsLayer.redraw(); newLayer.redraw(); exploredLayer.redraw(); drawWaypoints(); didInitView=false; }
     var ll=w2ll(s.x, s.z);
     botMarker.setLatLng(ll); if(!map.hasLayer(botMarker)) botMarker.addTo(map);
-    var bn=document.getElementById('botnm'); if(bn) bn.textContent=(INST||'bot')+' · '+Math.round(s.x)+', '+Math.round(s.y)+', '+Math.round(s.z);
+    var bn=document.getElementById('botnm'); if(bn) bn.innerHTML=esc(INST||'bot')+' · <span class="coordv">'+Math.round(s.x)+', '+Math.round(s.y)+', '+Math.round(s.z)+'</span>';
     document.getElementById('vitals').innerHTML=
       '<span class="hp">♥ '+Math.round(s.health||0)+'</span>'+
       '<span class="fd">🍗 '+Math.round(s.food||0)+'</span>'+
-      '<span class="ps">⌖ '+Math.round(s.x)+', '+Math.round(s.y)+', '+Math.round(s.z)+'</span>'+
+      '<span class="ps coordv">⌖ '+Math.round(s.x)+', '+Math.round(s.y)+', '+Math.round(s.z)+'</span>'+
       '<span>'+prettyDim(DIM)+'</span>';
     drawEntities(s);
     if(!didInitView){ didInitView=true; map.setView(ll, Math.max(map.getZoom(), 9), {animate:false}); }
@@ -286,7 +294,7 @@ button.go{border-color:#1f7a55;color:var(--acc);background:#3ddc9714}
   map.on('mousemove', function(ev){
     var w=ll2w(ev.latlng);
     var live = state ? ' · ● live · '+((state.entities&&state.entities.length)||0)+' nearby' : ' · ○ no bot feed';
-    coordlbl.innerHTML='<b>'+w.x+', '+w.z+'</b> · '+prettyDim(DIM)+live;
+    coordlbl.innerHTML='<b class="coordv">'+w.x+', '+w.z+'</b> · '+prettyDim(DIM)+live;
   });
   map.on('click', function(ev){
     if(measureA){ finishMeasure(ev.latlng); return; }
@@ -296,11 +304,11 @@ button.go{border-color:#1f7a55;color:var(--acc);background:#3ddc9714}
     else destMarker.setLatLng(ev.latlng);
     var dd = DIM===1?'nether':DIM===2?'end':'overworld';
     var ro=document.getElementById('readout');
-    ro.innerHTML='<b>Destination</b> <span class="mono">'+w.x+', ~'+Math.round(state.y)+', '+w.z+'</span> '+
+    ro.innerHTML='<b>Destination</b> <span class="mono coordv">'+w.x+', ~'+Math.round(state.y)+', '+w.z+'</span> '+
       '<button class="go" id="send">▶ Send to Elytra</button><button id="clr">clear</button>';
     document.getElementById('send').onclick=function(){
       runCommand('fly trip '+dd+' '+w.x+' '+w.z).then(function(){
-        ro.innerHTML='✅ Sent to Elytra Autopilot — flying to '+w.x+', '+w.z+' ('+dd+').';
+        ro.innerHTML='✅ Sent to Elytra Autopilot — flying to <span class="coordv">'+w.x+', '+w.z+'</span> ('+dd+').';
       }).catch(function(e){ ro.innerHTML='⚠ '+(e.message||'failed to send'); });
     };
     document.getElementById('clr').onclick=function(){ if(destMarker){ map.removeLayer(destMarker); destMarker=null; } ro.textContent='Click the map to set an Elytra destination.'; };
@@ -335,6 +343,7 @@ button.go{border-color:#1f7a55;color:var(--acc);background:#3ddc9714}
   function toast(msg, err){ var t=document.getElementById('toast'); if(!t) return;
     var d=document.createElement('div'); d.className='tt'+(err?' err':''); d.textContent=msg; t.appendChild(d);
     setTimeout(function(){ d.style.transition='opacity .3s'; d.style.opacity='0'; setTimeout(function(){ if(d.parentNode) d.remove(); },300); }, err?4200:2600); }
+  function shown(w){ return ABMCoords.hidden?'':': '+w.x+', '+w.z; }
   function dd(){ return DIM===1?'nether':DIM===2?'end':'overworld'; }
   function otherDimText(x,z){ if(DIM===1) return 'Overworld ~'+(x*8)+', '+(z*8); if(DIM===0) return 'Nether ~'+Math.round(x/8)+', '+Math.round(z/8); return 'no OW/Nether pair'; }
   function nearestHighway(x,z){ var d=[['X-axis (z=0)',Math.abs(z)],['Z-axis (x=0)',Math.abs(x)],['diag x=z',Math.abs(x-z)/1.414],['diag x=-z',Math.abs(x+z)/1.414]];
@@ -347,13 +356,13 @@ button.go{border-color:#1f7a55;color:var(--acc);background:#3ddc9714}
       var icon=L.divIcon({className:'', html:'<div class="wpmk" style="--c:'+esc(w.color||'#5cc8ff')+'"><i></i><b>'+esc(w.label||'')+'</b></div>', iconSize:[0,0]});
       var m=L.marker(w2ll(w.x,w.z), {icon:icon});
       var box=document.createElement('div');
-      box.innerHTML='<b>'+esc(w.label||'Waypoint')+'</b><br><span style="font-family:var(--mono)">'+w.x+', '+w.z+'</span><br>';
+      box.innerHTML='<b>'+esc(w.label||'Waypoint')+'</b><br><span class="coordv" style="font-family:var(--mono)">'+w.x+', '+w.z+'</span><br>';
       var del=document.createElement('button'); del.textContent='delete'; del.style.marginTop='.3rem';
       del.onclick=function(){ deleteWaypoint(w.id); m.closePopup(); };
       box.appendChild(del); m.bindPopup(box); wpGroup.addLayer(m); }); }
   function loadWaypoints(){ if(!INST) return;
     fetch(api('/map/waypoints')).then(function(r){return r.ok?r.json():{};}).then(function(d){ waypoints=(d&&d.waypoints)||[]; drawWaypoints(); }).catch(function(){}); }
-  function addWaypoint(x,z){ var label=window.prompt('Waypoint name:', 'WP '+x+','+z); if(label===null) return;
+  function addWaypoint(x,z){ var label=window.prompt('Waypoint name:', ABMCoords.hidden?'Waypoint':'WP '+x+','+z); if(label===null) return;
     fetch(api('/map/waypoints'),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({x:x,z:z,dim:DIM,label:label||('WP '+x+','+z),color:'#5cc8ff'})})
       .then(function(r){ if(r.status===403) throw new Error('no permission'); return r.json(); })
       .then(function(d){ waypoints=(d&&d.waypoints)||waypoints; drawWaypoints(); toast('Waypoint saved'); })
@@ -388,7 +397,7 @@ button.go{border-color:#1f7a55;color:var(--acc);background:#3ddc9714}
   var measureA=null, measureLine=null, measureMk=null;
   function startMeasure(w){ clearMeasure(); measureA=w;
     measureMk=L.marker(w2ll(w.x,w.z),{icon:L.divIcon({className:'mmk',iconSize:[10,10]}),interactive:false}).addTo(map);
-    document.getElementById('readout').innerHTML='📏 Measuring from <span class="mono">'+w.x+', '+w.z+'</span> — click the second point.'; }
+    document.getElementById('readout').innerHTML='📏 Measuring from <span class="mono coordv">'+w.x+', '+w.z+'</span> — click the second point.'; }
   function finishMeasure(latlng){ var b=ll2w(latlng), a=measureA;
     var dist=Math.round(Math.hypot(b.x-a.x, b.z-a.z));
     measureLine=L.polyline([w2ll(a.x,a.z), w2ll(b.x,b.z)], {color:'#ffb454',weight:1.5,dashArray:'5,5',interactive:false}).addTo(map);
@@ -407,13 +416,13 @@ button.go{border-color:#1f7a55;color:var(--acc);background:#3ddc9714}
     d.onclick=function(e){ e.stopPropagation(); closeMenu(); fn(); }; return d; }
   function showMenu(px,py,latlng){ closeMenu(); var w=ll2w(latlng);
     ctxEl=document.createElement('div'); ctxEl.className='ctxmenu';
-    var hd=document.createElement('div'); hd.className='hd'; hd.textContent=w.x+', '+w.z+' · '+prettyDim(DIM); ctxEl.appendChild(hd);
+    var hd=document.createElement('div'); hd.className='hd'; hd.innerHTML='<span class="coordv">'+w.x+', '+w.z+'</span> · '+prettyDim(DIM); ctxEl.appendChild(hd);
     ctxEl.appendChild(menuItem('▶','Go here (fly)', function(){ if(!state){ toast('no bot feed', true); return; }
-      runCommand('fly trip '+dd()+' '+w.x+' '+w.z).then(function(){ toast('▶ Flying to '+w.x+', '+w.z); }).catch(function(e){ toast('⚠ '+(e.message||'failed'), true); }); }));
+      runCommand('fly trip '+dd()+' '+w.x+' '+w.z).then(function(){ toast('▶ Flying there'+shown(w)); }).catch(function(e){ toast('⚠ '+(e.message||'failed'), true); }); }));
     ctxEl.appendChild(menuItem('⧉','Copy coordinates', function(){
       var txt=w.x+', '+w.z+' ('+prettyDim(DIM)+') · '+otherDimText(w.x,w.z)+' · nearest '+nearestHighway(w.x,w.z);
       (navigator.clipboard&&navigator.clipboard.writeText? navigator.clipboard.writeText(txt): Promise.reject())
-        .then(function(){ toast('Copied: '+w.x+', '+w.z); }).catch(function(){ window.prompt('Copy these coordinates:', txt); }); }));
+        .then(function(){ toast('Copied'+shown(w)); }).catch(function(){ window.prompt('Copy these coordinates:', txt); }); }));
     ctxEl.appendChild(menuItem('📍','Add waypoint', function(){ addWaypoint(w.x,w.z); }));
     ctxEl.appendChild(menuItem('📏','Measure distance', function(){ startMeasure(w); }));
     var sep=document.createElement('div'); sep.className='sep'; ctxEl.appendChild(sep);
@@ -430,6 +439,13 @@ button.go{border-color:#1f7a55;color:var(--acc);background:#3ddc9714}
   bindLayer('ly_explored', exploredLayer);
   document.getElementById('ly_wp').onchange=function(){ if(this.checked) wpGroup.addTo(map); else map.removeLayer(wpGroup); };
   document.getElementById('recbtn').onclick=toggleRecord;
+
+  /* with the world map hidden, the bot's own render is the only ground to look at */
+  var autoLive=false;
+  function maskChanged(){ var cb=document.getElementById('ly_live');
+    if(ABMCoords.hidden&&!cb.checked){ autoLive=cb.checked=true; cb.onchange(); }
+    else if(!ABMCoords.hidden&&autoLive){ autoLive=cb.checked=false; cb.onchange(); } }
+  window.addEventListener('abm-coords',maskChanged); maskChanged();
 
   /* ---------------- boot ---------------- */
   if(!INST && !MOCK && !DIRECT){ coordlbl.textContent='no bot selected (missing ?inst=)'; }

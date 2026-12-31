@@ -975,7 +975,7 @@ const ABMMap = {
       '<div class="amTop">'+
         '<span class="amLive"><i></i>LIVE · 20 Hz</span>'+
         '<span class="amPill">🌍 '+b.dim+'</span>'+
-        '<span class="amPill amMono">⌖ '+b.x+', '+b.y+', '+b.z+'</span>'+
+        '<span class="amPill amMono coordv">⌖ '+b.x+', '+b.y+', '+b.z+'</span>'+
         '<span style="flex:1"></span>'+
         '<button class="amBtn on" onclick="abmMapFollow(this)">⌖ Following '+b.name+'</button>'+
         "<button class=\"amBtn\" onclick=\"window.open('control-v4-spatial-map.html','_blank')\">⛶ Fullscreen</button>"+
@@ -1000,7 +1000,7 @@ const ABMMap = {
 };
 function abmMapFollow(btn){ var on=!btn.classList.contains('on'); btn.classList.toggle('on',on); btn.textContent=on?('⌖ Following '+ABMMap.bot.name):'✋ Free pan'; var box=btn.closest('.abmmap'); if(box){var cv=box.querySelector('.amCanvas'); if(cv) cv.classList.toggle('panning',!on);} }
 function abmMapClick(ev,cv){ if(ev.target&&ev.target.closest&&ev.target.closest('.amPin'))return; var r=cv.getBoundingClientRect?cv.getBoundingClientRect():{left:0,top:0,width:1,height:1}; var px=(ev.clientX-r.left)/r.width, py=(ev.clientY-r.top)/r.height; px=Math.max(0,Math.min(1,px||.5)); py=Math.max(0,Math.min(1,py||.5)); var span=parseFloat(cv.dataset.span)||512; var wx=Math.round((parseFloat(cv.dataset.bx)||0)+(px-.5)*span), wz=Math.round((parseFloat(cv.dataset.bz)||0)+(py-.5)*span); var d=cv.querySelector('.amDest'); if(d){d.style.display='block';d.style.left=(px*100)+'%';d.style.top=(py*100)+'%';} var box=cv.closest('.abmmap'),ro=box&&box.querySelector('.amReadout'); if(ro) ro.innerHTML='<b>Destination</b> <span class="amMono">'+wx+', ~64, '+wz+'</span> <button class="amAct" onclick="abmMapSend(this)">▶ Send to Elytra</button><button class="amAct ghost" onclick="abmMapClear(this)">clear</button>'; }
-function abmMapPin(ev,el){ if(ev&&ev.stopPropagation)ev.stopPropagation(); var box=el.closest('.abmmap'); if(box) box.querySelectorAll('.amPin').forEach(function(p){p.classList.remove('sel');}); el.classList.add('sel'); var acts=(el.dataset.act||'').split('|').filter(Boolean).map(function(a){return '<button class="amAct">'+a+'</button>';}).join(''); var ro=box&&box.querySelector('.amReadout'); if(ro) ro.innerHTML='<b>'+el.dataset.label+'</b> <span class="amMono">'+el.dataset.coord+'</span> '+acts; }
+function abmMapPin(ev,el){ if(ev&&ev.stopPropagation)ev.stopPropagation(); var box=el.closest('.abmmap'); if(box) box.querySelectorAll('.amPin').forEach(function(p){p.classList.remove('sel');}); el.classList.add('sel'); var acts=(el.dataset.act||'').split('|').filter(Boolean).map(function(a){return '<button class="amAct">'+a+'</button>';}).join(''); var ro=box&&box.querySelector('.amReadout'); if(ro) ro.innerHTML='<b>'+el.dataset.label+'</b> <span class="amMono coordv">'+el.dataset.coord+'</span> '+acts; }
 function abmMapSend(btn){ var ro=btn.closest('.amReadout'); if(ro) ro.innerHTML='✅ Destination handed to Elytra Autopilot — open that module to launch.'; }
 function abmMapClear(btn){ var box=btn.closest('.abmmap'); if(!box)return; var d=box.querySelector('.amDest'); if(d)d.style.display='none'; var ro=box.querySelector('.amReadout'); if(ro) ro.innerHTML='Tip: click anywhere on the map to drop an Elytra destination, or a pin to act on it.'; }
 (function(){ if(typeof document==='undefined'||!document.head) return;
@@ -1060,30 +1060,15 @@ function abmMapClear(btn){ var box=btn.closest('.abmmap'); if(!box)return; var d
 
 /* ---- password fields (Discord token, etc.) — masked with a reveal eye ---- */
 function togglePass(el){ var w=el.parentNode; w.classList.toggle('show'); el.textContent=w.classList.contains('show')?'🙈':'👁'; }
-/* ---- "mask coordinates" — obfuscate coordinate fields like a password ---- */
 (function(){ if(typeof document==='undefined'||!document.head) return;
   var st=document.createElement('style');
-  st.textContent='body.maskcoords .coord input,body.maskcoords [data-fid="tx"] input,body.maskcoords [data-fid="tz"] input'+
-    '{-webkit-text-security:disc;text-security:disc;letter-spacing:.14em}'+
-    '.passwrap{display:flex;align-items:center;gap:.35rem;width:100%}'+
+  st.textContent='.passwrap{display:flex;align-items:center;gap:.35rem;width:100%}'+
     '.passwrap input{flex:1;min-width:0;-webkit-text-security:disc;text-security:disc;letter-spacing:.12em}'+
     '.passwrap.show input{-webkit-text-security:none;text-security:none;letter-spacing:0}'+
     '.passwrap .eye{cursor:pointer;opacity:.55;font-size:.85rem;user-select:none;flex:none}'+
     '.passwrap .eye:hover{opacity:1}';
   document.head.appendChild(st);
 })();
-if(typeof window!=='undefined' && window.addEventListener){
-  window.addEventListener('DOMContentLoaded', function(){
-    var b=document.createElement('button'); b.id='coordMaskBtn'; b.type='button'; b.textContent='🙈 Mask coordinates';
-    b.style.cssText='position:fixed;left:50%;bottom:14px;transform:translateX(-50%);z-index:9999;font-family:inherit;'+
-      'font-size:.74rem;font-weight:600;color:#cdd9e2;background:rgba(10,14,18,.85);backdrop-filter:blur(8px);'+
-      'border:1px solid rgba(255,255,255,.18);border-radius:20px;padding:.42rem .85rem;cursor:pointer;box-shadow:0 8px 24px #0008';
-    b.onclick=function(){ var on=document.body.classList.toggle('maskcoords');
-      b.textContent=on?'👁 Reveal coordinates':'🙈 Mask coordinates';
-      b.style.borderColor=on?'#3ddc97':'rgba(255,255,255,.18)'; b.style.color=on?'#3ddc97':'#cdd9e2'; };
-    document.body.appendChild(b);
-  });
-}
 
 /* Expose the builder singletons on window so INLINE on*= handlers can resolve them.
    Top-level `const` is shared between <script>s (control-live.js can call ABMTrade.box()),

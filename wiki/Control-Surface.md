@@ -54,9 +54,22 @@ The map is centred on the bot and shows nearby players (blue), mobs (red), anima
 ## Safety
 
 - Passwords and tokens are never shown.
-- **🙈 Mask coordinates** blurs every coordinate, for streaming or screenshots.
+- **🙈 Mask coordinates** hides every coordinate on every page, for streaming or screenshots. See [Masking coordinates](#masking-coordinates).
 - Users only see and change what their permissions allow.
 - Movement and combat modules (e-bounce, Combat Assist, Spawn Patrol) can get an account flagged on anarchy servers. Try them somewhere safe first.
+
+## Masking coordinates
+
+Click **🙈 Mask coordinates** on any page. The button is in the dashboard header, the bot's console window, the live viewer, the Control Surface, the live map, the 3D view and the Cam Wall. **👁 Reveal coordinates** shows them again.
+
+- It covers all pages and tabs in your browser at once and stays on until you turn it off, also after a reload.
+- Hidden: the bot's position, coordinates in the console, chat, routines and timers, saved trips, pearls, trades and chests, and coordinate boxes in every form.
+- A coordinate box shows dots while you type in it.
+- Config and file editors are blurred completely when they contain coordinates.
+- The live map hides the world map, grid and highways, because they show where the bot is. The bot's own surroundings stay visible.
+- Numbers that only look like coordinates can get covered too.
+
+It changes what your screen shows. Other users and share links still see coordinates, and so do names you typed yourself that give a place away.
 
 ## Modules to be careful with
 

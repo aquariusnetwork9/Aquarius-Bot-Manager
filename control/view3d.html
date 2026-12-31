@@ -28,9 +28,11 @@
   body.embed #bar button{padding:3px 6px;font-size:10.5px}
   body.wall #hud,body.wall #bar,body.wall #cross,html.wall #hud,html.wall #bar,html.wall #cross{display:none}
   body.wall #msg{font-size:12px;padding:1rem}
+  body.embed #mask{display:none}
   #full{display:none}
   body.embed #full{display:inline-block}
 </style>
+<script src="/control/abm-privacy.js"></script>
 <script>if (/[?&]wall=1(&|$)/.test(location.search)) document.documentElement.className = 'wall';</script>
 </head>
 <body>
@@ -46,6 +48,7 @@
   <button data-r="64">r64</button>
   <button data-r="96">r96</button>
   <button id="ents" class="on">Entities</button>
+  <button id="mask" class="coordMaskBtn" data-short type="button"></button>
   <button id="full" title="Open in its own tab">⛶</button>
 </div>
 <div id="msg">Loading block models and textures…</div>

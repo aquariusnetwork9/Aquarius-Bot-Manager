@@ -167,7 +167,7 @@
     t.el.querySelector('.tr').innerHTML = tr.join('');
     var bl = [];
     if ((ov.coords && info.pos) || (ov.dim && info.dim)) {
-      bl.push('<div>' + (ov.coords && info.pos ? info.pos.map(function (v) { return Math.floor(v); }).join(' ') : '') + (ov.dim ? dimTag(info.dim) : '') + '</div>');
+      bl.push('<div>' + (ov.coords && info.pos ? '<span class="coordv">' + info.pos.map(function (v) { return Math.floor(v); }).join(' ') + '</span>' : '') + (ov.dim ? dimTag(info.dim) : '') + '</div>');
     }
     if (ov.hp && info.health != null) bl.push('<div class="hpbar"><span>❤ ' + Math.round(+info.health) + '</span>' + (info.food != null ? '<span>🍗 ' + Math.round(+info.food) + '</span>' : '') + '</div>');
     t.el.querySelector('.bl').innerHTML = bl.join('');

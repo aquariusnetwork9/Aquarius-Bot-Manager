@@ -1611,13 +1611,13 @@
     if (EMBED) {          // compact: position + what's around, details only on the full page
       var cnt = {}; ents.forEach(function (e) { cnt[e.type] = (cnt[e.type] || 0) + 1; });
       var tp = Object.keys(cnt).sort(function (a, b) { return cnt[b] - cnt[a]; }).slice(0, 3);
-      $('hud').innerHTML = (p ? p.x.toFixed(0) + ' ' + p.y.toFixed(0) + ' ' + p.z.toFixed(0) : 'waiting for position…') + (gline ? '<br>' + gline : '') +
+      $('hud').innerHTML = (p ? '<span class="coordv">' + p.x.toFixed(0) + ' ' + p.y.toFixed(0) + ' ' + p.z.toFixed(0) + '</span>' : 'waiting for position…') + (gline ? '<br>' + gline : '') +
         (tp.length ? '<br>' + tp.map(function (k) { return k.toLowerCase().replace(/_/g, ' ') + ' ×' + cnt[k]; }).join(', ') : '') +
         (feedErr ? '<br><span style="color:#f88">' + feedErr + '</span>' : '');
       return;
     }
     var lines = ['<b>' + INST + '</b> &nbsp;' + fps + ' fps'];
-    if (p) lines.push('pos <b>' + p.x.toFixed(1) + ' ' + p.y.toFixed(1) + ' ' + p.z.toFixed(1) + '</b> ' + (dim || '').replace('minecraft:', ''));
+    if (p) lines.push('pos <b class="coordv">' + p.x.toFixed(1) + ' ' + p.y.toFixed(1) + ' ' + p.z.toFixed(1) + '</b> ' + (dim || '').replace('minecraft:', ''));
     else lines.push('waiting for the bot\'s position…');
     lines.push('sections ' + stats.sections + ' · ' + Math.round(stats.tris / 1000) + 'k tris · r' + radius);
     var age = stats.lastBox ? ((Date.now() - stats.lastBox) / 1000).toFixed(1) + 's' : '—';

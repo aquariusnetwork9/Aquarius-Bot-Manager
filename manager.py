@@ -11039,7 +11039,7 @@ class Handler(BaseHTTPRequestHandler):
                       "index.html", "v2.html", "v3.html",
                       "control-v4-spatial-map.html",
                       "leaflet.js", "leaflet.css", "view3d.html", "view3d.js", "camwall.html", "camwall.js", "abm-crafter.js", "abm-builder.js", "abm-stations.js",
-                      "abm-timers.js", "abm-routines.js", "abm-history.js", "abm-database.js", "abm-stats.js"}
+                      "abm-privacy.js", "abm-timers.js", "abm-routines.js", "abm-history.js", "abm-database.js", "abm-stats.js"}
     MCASSET_FILES = {"models.json", "textures.json"}
     # browser tab / home-screen icons (files in control/icons/), served at the usual root paths
     ICON_FILES = {
@@ -14678,6 +14678,7 @@ PAGE = r"""<!DOCTYPE html>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Space+Mono:wght@400;700&family=Sora:wght@400;600;700;800&display=swap" rel="stylesheet">
+<script src="/control/abm-privacy.js"></script>
 <style>
 :root{
   --bg:#0a0e12; --panel:#11171e; --panel-2:#0d1319; --line:#1d2730;
@@ -15343,6 +15344,7 @@ body.tf-client #abmNodeBar{display:none}
   <div class="bulk">
     <button onclick="manualRefresh(this)" title="Refresh now">🔄 Refresh</button>
     <button onclick="openCamWall()" title="Several bots' 3D views on one screen">▣ Cam Wall</button>
+    <button class="coordMaskBtn" type="button"></button>
     <span id="guestBadge" class="guest-badge" style="display:none"></span>
     <button class="scoped-only" onclick="openMyAppearance()" title="Change how the dashboard looks for you">🎨 Appearance</button>
     <button class="owner-only" onclick="openSettings()">⚙ Settings</button>
@@ -15958,6 +15960,7 @@ body.tf-client #abmNodeBar{display:none}
       <span id="vwMode" style="font-family:var(--mono);font-size:.6rem;color:var(--acc);border:1px solid var(--acc-dim);border-radius:5px;padding:.05rem .35rem"></span>
       <button id="vwRecenter" onclick="vwRecenter()" title="Recenter + follow the bot"
         style="margin-left:auto;font-size:.7rem;padding:.3rem .55rem;border:1px solid var(--line);background:var(--panel);color:var(--txt);border-radius:7px;cursor:pointer">⌖ follow</button>
+      <button class="coordMaskBtn" type="button" style="font-size:.7rem;padding:.3rem .55rem"></button>
     </div>
     <div class="tabs" style="padding:0;margin:.1rem 0 .6rem;display:flex;gap:.4rem">
       <div class="tab active" id="vwTabMap" onclick="vwSetTab('map')">🗺 Map</div>
@@ -16325,6 +16328,7 @@ body.tf-client #abmNodeBar{display:none}
 <aside class="drawer" id="drawer">
   <header>
     <div class="brand" id="drawerName" style="font-size:1rem"></div>
+    <button class="coordMaskBtn" type="button" style="margin-left:auto;margin-right:.6rem;font-size:.72rem;padding:.35rem .6rem"></button>
     <button class="close" onclick="closeDrawer()">×</button>
   </header>
   <div class="tabs">
@@ -18149,7 +18153,7 @@ function vwApplyState(d){
   if(!vwRender.has){ vwRender.x=s.x; vwRender.y=s.y; vwRender.z=s.z; vwRender.yaw=s.yaw; vwRender.pitch=s.pitch; vwRender.has=true; vwCam.x=s.x; vwCam.z=s.z; }
   if(vwTab==='control'){ vwRenderVitals(); vwRenderFlight(); }
   const band=d.band&&d.band!=='CLEAR'?' <span style="color:var(--warn)">⚠ '+esc(d.band)+'</span>':'';
-  vwPatch($('vwHud'),'<span>📍 '+Math.round(d.x)+', '+Math.round(d.y)+', '+Math.round(d.z)+'</span>'
+  vwPatch($('vwHud'),'<span class="coordv">📍 '+Math.round(d.x)+', '+Math.round(d.y)+', '+Math.round(d.z)+'</span>'
     +'<span>'+esc(d.dimension||'?')+'</span>'
     +'<span>❤ '+(+d.health).toFixed(0)+'</span><span>🍗 '+d.food+'</span>'
     +'<span>✈ '+esc(d.flightPhase||'-')+band+'</span><span>↻ '+Math.round(d.yaw)+'°</span>');
@@ -19856,6 +19860,7 @@ function renderSlimTop(){
     discord:['Discord','live bot-status board']};
   const t=T[CURVIEW]||['Dashboard',''];
   top.innerHTML=`<div><div class="pt">${esc(t[0])}</div><div class="sub">${esc(t[1])}</div><div id="metaSlotSlim"></div></div><div class="sp"></div>`
+    +'<button class="coordMaskBtn" type="button"></button>'
     +(SCOPED_BADGE?'<span class="guest-badge scoped-only">'+esc(SCOPED_BADGE)+'</span>':'')
     +'<button class="scoped-only" onclick="manualRefresh(this)" title="Refresh now">🔄 Refresh</button>'
     +'<button class="scoped-only" onclick="openMyAppearance()" title="Change how the dashboard looks for you">🎨 Appearance</button>'
@@ -19863,7 +19868,7 @@ function renderSlimTop(){
     +'<button class="warn owner-only" onclick="bulk(\'restart\')">⟳ Restart all</button>'
     +'<button class="danger owner-only" onclick="bulk(\'stop\')">■ Stop all</button>'
     +'<button class="go owner-only" onclick="openDeploy()">➕ Add Bot</button>';
-  placeMeta();
+  if(window.ABMCoords) ABMCoords.label(); placeMeta();
 }
 /* ---- Client theme: top tab-bar chrome, built from the same navModel() as the sidebar ---- */
 function renderClientChrome(){
@@ -19896,11 +19901,12 @@ function renderClientChrome(){
         +'<button class="danger" onclick="bulk(\'stop\')">■ Stop all</button>'
       +'</div>'
     +'</div>'
+    +'<button class="coordMaskBtn" data-short type="button"></button>'
     +(SCOPED_BADGE?'<span class="guest-badge scoped-only">'+esc(SCOPED_BADGE)+'</span>':'')
     +'<button class="scoped-only" onclick="openMyAppearance()" title="Change how the dashboard looks for you">🎨</button>'
     +'<button onclick="manualRefresh(this)" title="Refresh now">🔄</button>'
     +'<button class="danger" onclick="location.href=\'/logout\'" title="Log out">⎋</button>';
-  loadBoxswitch();
+  if(window.ABMCoords) ABMCoords.label(); loadBoxswitch();
   refreshClientTabsActive();
   placeMeta();
 }

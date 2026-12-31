@@ -12,6 +12,11 @@ Downloads are on the [Releases page](https://github.com/aquariusnetwork9/Aquariu
 - Behind a Cloudflare tunnel, the wrong-password lockout counts each visitor separately, and the login cookie is only sent over HTTPS.
 - The dashboard can't be shown inside another website's frame.
 
+**Mask coordinates works everywhere** ([guide](Control-Surface#masking-coordinates))
+- One button hides coordinates on every page: dashboard, console, config, live viewer, Control Surface, live map, 3D view and Cam Wall. Before, it only covered some boxes on the Control Surface.
+- It stays on after a reload and applies to all open tabs.
+- The live map hides the world map, grid and highways while coordinates are masked.
+
 **Faster crafting and kit making** (comes with the next AquariusProxy release; nothing to set in ABM)
 - The bot crafts and makes kits as fast as 2b2t allows, staying 10% under the click limit that gets players kicked. On 2b2t, 576 iron ingots became blocks in 9 seconds instead of 41.
 - Kit Builder: the overview rows now show and edit the bot's real settings (template chest, radius, matching, max kits, partial kits, pausing near players, disconnect when done). Before, they showed sample values. The sample **Pacing** rows are gone.
