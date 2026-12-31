@@ -11,6 +11,8 @@ You need one machine that will run all your bots: a **Windows** PC or server, or
 
 To open the manager again later, double-click the same file.
 
+The first start also prepares an empty [database](Database) in the background. It stays switched off until you want it.
+
 ## Linux
 
 Connect to your VPS and run:
@@ -24,7 +26,7 @@ It installs everything, starts the dashboard and asks how you want to reach it:
 - **SSH tunnel** (recommended): the dashboard stays private. The installer prints the exact line to connect.
 - **Public HTTPS**: reach it from anywhere with a bookmark. Give it a domain name for a proper certificate.
 
-The manager starts by itself every time the VPS boots.
+The manager starts by itself every time the VPS boots. Its first start also prepares an empty [database](Database), switched off until you want it.
 
 ## First login
 

@@ -75,6 +75,7 @@ import schematic_io   # .litematic/.nbt/.schem reading, conversion, materials an
 import mcassets_fetch   # builds a 3D texture bundle for any Minecraft version from Mojang's jars, in the background
 import route_rank   # measured route ping/reliability per proxy -> the best free proxy is handed out first
 import bot_history   # History page: outages, crashes, jobs, proxy changes and who did what (sidebar → History)
+import bot_database   # the bots' own PostgreSQL database: setup, login, which bots record (sidebar → Database)
 import discord_board   # Discord status board: one live embed per channel listing every bot (sidebar → Discord)
 
 # ---------------------------------------------------------------------------
@@ -11034,7 +11035,7 @@ class Handler(BaseHTTPRequestHandler):
                       "index.html", "v2.html", "v3.html",
                       "control-v4-spatial-map.html",
                       "leaflet.js", "leaflet.css", "view3d.html", "view3d.js", "camwall.html", "camwall.js", "abm-crafter.js", "abm-builder.js", "abm-stations.js",
-                      "abm-timers.js", "abm-history.js"}
+                      "abm-timers.js", "abm-history.js", "abm-database.js"}
     MCASSET_FILES = {"models.json", "textures.json"}
     # browser tab / home-screen icons (files in control/icons/), served at the usual root paths
     ICON_FILES = {
@@ -11962,6 +11963,12 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json({"error": "not running"}, 503)
             return self._json(bot_history.handle(self._cfg(), q))
 
+        # Database page (owner/admin only; see bot_database.py)
+        if path == "/api/database":
+            if not self._is_owner(princ):
+                return self._json({"error": "forbidden"}, 403)
+            return self._json(bot_database.status())
+
         # Discord status board settings + pickers (owner/admin only; see discord_board.py)
         if path == "/api/discord" or path.startswith("/api/discord/"):
             if not self._is_owner(princ):
@@ -12845,8 +12852,8 @@ class Handler(BaseHTTPRequestHandler):
             except Exception as e:
                 return self._json({"ok": True, "reachable": False, "error": str(e)})
 
-        # Discord status board: token, boards, post now (owner/admin only; see discord_board.py)
-        if path.startswith("/api/discord/"):
+        # Database page + Discord status board (owner/admin only; see bot_database.py, discord_board.py)
+        if path.startswith(("/api/database/", "/api/discord/")):
             if not self._is_owner(princ):
                 return self._json({"error": "forbidden"}, 403)
             try:
@@ -12855,7 +12862,10 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json({"error": "bad request"}, 400)
             if not isinstance(p, dict):
                 return self._json({"error": "bad request"}, 400)
-            payload, code = discord_board.handle(self, self._cfg(), "POST", path, {}, p)
+            if path.startswith("/api/database/"):
+                payload, code = bot_database.handle(self._cfg(), path, p)
+            else:
+                payload, code = discord_board.handle(self, self._cfg(), "POST", path, {}, p)
             return self._json(payload, code)
 
         # controller: bulk start/stop/restart across this box + nodes
@@ -13511,7 +13521,11 @@ def serve(cfg_path, host, port):
     Handler.cfg_path = cfg_path
     _MGR_CFG_PATH[0] = cfg_path
     Handler.bind_port = port
+    fresh = not os.path.exists(cfg_path)
     cfg = load_config(cfg_path)  # validate early
+    if fresh:                    # a new install on Windows (install.sh writes the same into its starter config)
+        cfg["raw"]["settings"]["database"] = {"prepare": True}
+        save_config(cfg)
     try:                         # users' default look: a snapshot of the owner's, taken once (re-taken from Settings)
         if not isinstance(cfg["raw"].get("settings", {}).get("user_default_appearance"), dict):
             snapshot_user_default_appearance(cfg)
@@ -13574,6 +13588,7 @@ def serve(cfg_path, host, port):
     JOBS = JobWatch(cfg_path)
     JOBS.start()
     bot_history.start(sys.modules[__name__], cfg_path)
+    bot_database.start(sys.modules[__name__], cfg_path)
     # Discord status board (idles while it's off; settings.discord_bot, page sidebar → Discord)
     discord_board.start(sys.modules[__name__], cfg_path)
     if (cfg["raw"].get("settings", {}).get("discord_bot") or {}).get("enabled"):
@@ -15353,6 +15368,7 @@ body.tf-client #abmNodeBar{display:none}
   <div id="viewTelemetry" style="display:none"></div>
   <div id="viewNotifications" style="display:none"></div>
   <div id="viewDiscord" style="display:none"></div>
+  <div id="viewDatabase" style="display:none"></div>
 </main>
 </div></div>
 
@@ -19719,6 +19735,7 @@ function navModel(){
     {g:'Infrastructure',own:true},
     {ic:'🖥',lbl:'Boxes',act:'openBoxes()'},
     {ic:'🌐',lbl:'Proxies',act:'openProxies()'},
+    {ic:'🗄',lbl:'Database',view:'database',own:true},
     {ic:'➕',lbl:'Add Bot',act:'openDeploy()'},
     {ic:'📁',lbl:'Files',act:'openFiles()'},
     {ic:'👥',lbl:'Share',act:'openShares()'},
@@ -19969,7 +19986,7 @@ function updateSidebarLive(){
 
 function showView(name,arg){
   CURVIEW=name;
-  ['Dashboard','Fleet','History','Telemetry','Notifications','Discord'].forEach(v=>{
+  ['Dashboard','Fleet','History','Telemetry','Notifications','Discord','Database'].forEach(v=>{
     const el=$('view'+v); if(el) el.style.display=(v.toLowerCase()===name)?'':'none';
   });
   if(telTimer&&name!=='telemetry'){clearInterval(telTimer);telTimer=null;}
@@ -19979,6 +19996,7 @@ function showView(name,arg){
   else if(name==='telemetry'){ openTelemetry(arg); }
   else if(name==='notifications'){ loadMyNotificationsView(); }
   else if(name==='discord'){ loadDiscordView(); }
+  else if(name==='database'){ loadDatabaseView(); }
   renderSlimTop(); refreshNavActive(); refreshClientTabsActive();
   window.scrollTo(0,0);
 }
@@ -20158,7 +20176,7 @@ function palItems(){
   ];
   const views=[
     {ic:'▦',lbl:'Dashboard',go:()=>showView('dashboard')},{ic:'❖',lbl:'Fleet',go:()=>showView('fleet')},
-    {ic:'🕘',lbl:'History',go:()=>showView('history')},
+    {ic:'🕘',lbl:'History',go:()=>showView('history')},{ic:'🗄',lbl:'Database',go:()=>showView('database')},
     {ic:'▣',lbl:'Cam Wall',go:()=>openCamWall()},
   ];
   (side?views.concat(modal):modal).forEach(p=>items.push(Object.assign({kind:'page'},p)));
@@ -22056,6 +22074,7 @@ window.addEventListener('focus',()=>refresh());
 <script src="/control/abm-stations.js"></script>
 <script src="/control/abm-timers.js"></script>
 <script src="/control/abm-history.js"></script>
+<script src="/control/abm-database.js"></script>
 </body>
 </html>
 """

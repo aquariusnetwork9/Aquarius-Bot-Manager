@@ -460,7 +460,11 @@ _BOX = {"/api/start_all": "Started all bots", "/api/stop_all": "Stopped all bots
         "/api/deploy": "Added a bot", "/api/instances/add": "Added a bot", "/api/adopt": "Added a running bot",
         "/api/proxies/bulk": "Changed proxies", "/api/proxies/webshare": "Changed proxies", "/api/settings": "Changed the manager's settings",
         "/api/selfupdate": "Updated the manager", "/api/restore": "Restored a backup", "/api/users": "Changed users",
-        "/api/shares": "Changed share links", "/api/shares/revoke": "Removed a share link", "/api/shares/revoke_all": "Removed all share links"}
+        "/api/shares": "Changed share links", "/api/shares/revoke": "Removed a share link", "/api/shares/revoke_all": "Removed all share links",
+        "/api/database/setup": "Set up the database", "/api/database/use": "Connected a database", "/api/database/forget": "Disconnected the database",
+        "/api/database/on": "Switched the database on", "/api/database/off": "Switched the database off",
+        "/api/database/login": "Changed the database login", "/api/database/bots": "Changed which bots record to the database",
+        "/api/database/remove": "Deleted the database"}
 
 
 def did(who, path, body):

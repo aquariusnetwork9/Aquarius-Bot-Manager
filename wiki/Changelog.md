@@ -68,6 +68,12 @@ Downloads are on the [Releases page](https://github.com/aquariusnetwork9/Aquariu
 - Filter by bot, type and day. Each bot's drawer has the same list in **⋯ → History**.
 - It fills itself from the bots' logs the first time, so the last 30 days are there right away.
 
+**Your own database** ([guide](Database)) (the bots need the next AquariusProxy release)
+- New **🗄 Database** page for the owner and admins: a private database of what your bots see on 2b2t. Chat, joins and leaves, deaths, play sessions, queue times and more.
+- ABM sets it up and keeps it running. You pick the username and password, then tick the bots that record. Nothing to install and no Redis needed.
+- New installs come with an empty one, switched off until you want it.
+- If your bots already record to a database, the page finds it and uses that one.
+
 **Textured 3D view for every Minecraft version**
 - The live 3D view, its pop-out and the [Cam Wall](Cam-Wall) use the textures of the bot's own Minecraft version instead of always 1.21.4.
 - If this machine doesn't have them yet, the view says so and owners and admins can build them with one click. It downloads the game files from Mojang and takes a minute or two.

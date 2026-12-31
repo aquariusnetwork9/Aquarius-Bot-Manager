@@ -12,6 +12,7 @@
 #   ABM_ACCESS=https             expose over HTTPS via Caddy (set ABM_DOMAIN for a real cert)
 #   ABM_DOMAIN=bots.example.com  domain pointed at this VPS (HTTPS mode; omit for a self-signed cert)
 #   ABM_RUN_USER=ubuntu  ABM_PORT=8765  ABM_BASE_DIR=/home/ubuntu/zenith
+#   ABM_DATABASE=no              don't prepare the empty database (Database page; about 150 MB on disk, off until you use it)
 set -euo pipefail
 
 if [ "$(id -u)" -ne 0 ]; then
@@ -94,10 +95,13 @@ mkdir -p "$BASE_DIR"
 
 # starter config so the web UI can start before any instances exist
 if [ ! -f "$INSTALL_DIR/instances.json" ]; then
+  # the manager gets an empty, switched-off database ready at its first start (see bot_database.py)
+  PREPARE_DB=true
+  if [ "${ABM_DATABASE:-}" = "no" ] || [ "$ACCESS" = "agent" ] || [ "$ACCESS" = "node" ]; then PREPARE_DB=false; fi
   cat > "$INSTALL_DIR/instances.json" <<JSON
 {
   "instances": [],
-  "settings": { "base_dir": "$BASE_DIR" }
+  "settings": { "base_dir": "$BASE_DIR", "database": { "prepare": $PREPARE_DB } }
 }
 JSON
 fi
