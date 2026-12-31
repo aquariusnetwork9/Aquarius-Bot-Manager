@@ -9,7 +9,7 @@ Get alerts on your phone through [ntfy](https://ntfy.sh): free, and no account n
 3. In the ntfy app, subscribe to that topic, or scan the QR code.
 4. Turn **Enabled** on, click **Save**, then **Send test**.
 
-You now get the manager's own alerts: scheduled jobs, crashed bots restarted by the watchdog, and bots going offline or coming back.
+You now get the manager's own alerts: crashed bots that were restarted, scheduled restarts, and bots going offline or coming back.
 
 ## Alerts from the bots
 

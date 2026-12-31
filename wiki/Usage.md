@@ -53,11 +53,18 @@ Pick one under **Build** when you deploy a bot. To change it later, click **⇄ 
 
 A bot's card says **native** next to its version when it runs that build.
 
-## Automation
+## Timers and crash restart
 
-The **Automation** page runs jobs for you: restart a bot every day at 4 AM, send a command every 2 hours, or restart a bot automatically when it crashes. A job can target one bot or all of them, on this server or every linked one.
+Every bot has its own **Timers** tab: **⋯ → Timers**.
 
-![Automation](https://raw.githubusercontent.com/wiki/aquariusnetwork9/Aquarius-Bot-Manager/automation.png)
+![Timers](https://raw.githubusercontent.com/wiki/aquariusnetwork9/Aquarius-Bot-Manager/timers.png)
+
+- **Restart after a crash**: if the bot's program dies, the manager starts it again and puts it back in game. You pick how many times in a row it tries. You get an alert each time, and another one when it gives up. The ↻ on the bot's card is the same switch. A bot you stopped, or shut down with `shutdown`, stays down.
+- **Restart on a schedule**: pick a time and the days. The manager waits until the bot is offline before it restarts it, so the bot never loses its place in the queue.
+- **Commands on a timer**: every day at a time, every few minutes, hours or days, once, or when something happens, such as the bot getting in game or dying. The bot runs these itself, also when the manager is closed. They are the same as its `tasks` command. Needs the next AquariusProxy release.
+- **Online at set times**: the bot queues early enough to be in game at the times you pick.
+
+The first two belong to the manager and work for every bot. The other two need the bot running with its live viewer on.
 
 ## Monitoring
 

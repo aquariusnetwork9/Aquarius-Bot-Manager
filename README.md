@@ -112,7 +112,7 @@ Draw a banner with up to 6 layers and see the banner and shield as they'll look 
 | **Appearance for everyone** | Users and share links can pick their own theme and layout; text sizes up to 3×. |
 | **My Notifications** | Each person picks their own per-bot alerts on one personal ntfy topic; 22 AquariusProxy event types; self-hostable ntfy. Discord is optional. [Notifications →](https://github.com/aquariusnetwork9/Aquarius-Bot-Manager/wiki/Notifications) |
 
-Still here from 3.x: the Live Control Surface, shareable guest links, public sharing through a tunnel menu, named user accounts with roles and per-module permissions, the multi-VPS controller and the automation scheduler.
+Still here from 3.x: the Live Control Surface, shareable guest links, public sharing through a tunnel menu, named user accounts with roles and per-module permissions, and the multi-VPS controller.
 
 ---
 
@@ -127,7 +127,7 @@ A quick map of the surface — each links to its wiki page for the full guide.
 - **Jailed file manager** — browse / edit / rename / delete files (incl. upload/download and cross-box transfer), realpath-jailed to an allowlist of roots.
 - **Access control** — shareable guest links, named user accounts with roles + per-bot scopes, and per-user fine-grained module/console/lifecycle permissions. [Security →](https://github.com/aquariusnetwork9/Aquarius-Bot-Manager/wiki/Security)
 - **Multi-VPS controller** — drive your other boxes from one tab over SSH tunnels; DigitalOcean connect / provision / destroy. [Multi-VPS Controller →](https://github.com/aquariusnetwork9/Aquarius-Bot-Manager/wiki/Multi-VPS-Controller)
-- **Automation** — scheduled restarts/commands + on-crash watchdog, this box or fleet-wide. [Notifications →](https://github.com/aquariusnetwork9/Aquarius-Bot-Manager/wiki/Notifications) cover ntfy / Apprise / legacy Discord alerts for it.
+- **Timers & crash restart** — per bot: restart after a crash, a restart schedule that waits until the bot is offline, commands on a timer and online times. [Usage →](https://github.com/aquariusnetwork9/Aquarius-Bot-Manager/wiki/Usage#timers-and-crash-restart)
 - **Appearance** — themes, a custom background image, density, selectable fonts, and a selectable sidebar (icon rail / full / command center, left or right) with dedicated Fleet, Activity and per-bot Telemetry pages and a ⌘K command palette.
 - **Self-update & backup** — in-place `git pull` self-update (bots untouched) with an "update available" badge and an optional daily timer; portable config backup/restore.
 - **Live viewer** — a textured 3D view, a live map and the bot's inventory for AquariusProxy bots.
@@ -198,7 +198,7 @@ abm serve --host 127.0.0.1 --port 8765   # run the web UI
 - `schematic_io.py` — reads .litematic / .nbt / .schem, converts to .nbt, counts materials (Builder tab)
 - `schema.py` — curated AquariusProxy/ZenithProxy config schema for the structured editor
 - `abm` — short CLI wrapper (`abm restart bot1`)
-- `control/` — the Live Control Surface, 3D view, Crafter tab (`abm-crafter.js`) and Builder tab (`abm-builder.js`) served by the manager
+- `control/` — the Live Control Surface, 3D view, Crafter tab (`abm-crafter.js`), Builder tab (`abm-builder.js`) and Timers tab (`abm-timers.js`) served by the manager
 - `fleet.py` — **experimental** multi-droplet fleet controller (DigitalOcean); `abmfleet` is its wrapper
 - `install.sh` / `cloud-init.yaml` — fresh-VPS installer + first-boot provisioning template
 - `aquarius-bot-manager*.service` — systemd units (web UI + boot autostart, Linux)

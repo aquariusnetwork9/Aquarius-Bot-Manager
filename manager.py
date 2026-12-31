@@ -4370,6 +4370,74 @@ def set_autostart(cfg, name, enabled):
     return inst["autostart"]
 
 
+def crash_restart_view(inst):
+    """{enabled, max_tries}: does the manager start this bot again when its program dies, and how often in a row."""
+    c = inst.get("crash_restart")
+    c = c if isinstance(c, dict) else {}
+    try:
+        tries = min(20, max(1, int(c.get("max_tries", 3))))
+    except (TypeError, ValueError):
+        tries = 3
+    return {"enabled": bool(c.get("enabled")), "max_tries": tries}
+
+
+def set_crash_restart(cfg, name, enabled=None, max_tries=None):
+    inst = cfg["by_name"].get(name)
+    if not inst:
+        raise ValueError(f"no such instance: {name}")
+    cur = crash_restart_view(inst)
+    if enabled is not None:
+        cur["enabled"] = bool(enabled)
+    if max_tries is not None:
+        try:
+            cur["max_tries"] = int(max_tries)
+        except (TypeError, ValueError):
+            raise ValueError("the number of tries must be a whole number")
+        if not 1 <= cur["max_tries"] <= 20:
+            raise ValueError("the number of tries must be 1 to 20")
+    inst["crash_restart"] = cur
+    save_config(cfg)
+    return cur
+
+
+def restart_timer_when(timer):
+    """A bot's restart timer {"at": "HH:MM", "days": [0..6, Sunday = 0; empty = every day]} as a cron line."""
+    m = re.match(r"^(\d{1,2}):(\d{2})$", str(timer.get("at") or "").strip())
+    if not m or int(m.group(1)) > 23 or int(m.group(2)) > 59:
+        raise ValueError("the time must look like 04:00")
+    days = timer.get("days") or []
+    if not isinstance(days, list) or any(type(d) is not int or not 0 <= d <= 6 for d in days):
+        raise ValueError("days must be a list of 0 (Sunday) to 6 (Saturday)")
+    return f"{int(m.group(2))} {int(m.group(1))} * * " + (",".join(str(d) for d in sorted(set(days))) or "*")
+
+
+def set_restart_timer(cfg, name, timer):
+    """Set a bot's restart timer, or clear it with None. The restart itself waits until the bot is offline."""
+    inst = cfg["by_name"].get(name)
+    if not inst:
+        raise ValueError(f"no such instance: {name}")
+    if timer is None:
+        inst.pop("restart_timer", None)
+    else:
+        if not isinstance(timer, dict):
+            raise ValueError("timer must be an object")
+        minute, hour = restart_timer_when(timer).split()[:2]
+        days = sorted(set(timer.get("days") or []))
+        inst["restart_timer"] = {"at": f"{int(hour):02d}:{int(minute):02d}", "days": [] if len(days) == 7 else days}
+    save_config(cfg)
+    return inst.get("restart_timer")
+
+
+def asked_to_shut_down(inst):
+    """True when the bot's program ended because someone typed `shutdown` (console, Discord, in game). The launcher
+    exits with the same code after a crash, so its last words are the only difference."""
+    try:
+        text = logs(inst, lines=80)
+    except Exception:
+        return False
+    return text.rfind("Shutdown requested by user") > text.rfind("Launching ")
+
+
 SETTABLE_FIELDS = ("launch_cmd", "dir", "config_file", "stop_timeout", "platform")
 
 
@@ -6197,7 +6265,7 @@ def _sysinfo_pct(info=None):
         cpu = None
     mt = info.get("mem_total") or 0
     mem = 100.0 * (info.get("mem_used") or 0) / mt if mt else None
-    return {"pct_only": True,
+    return {"pct_only": True, "utc_offset": time.localtime().tm_gmtoff,
             "cpu_pct": None if cpu is None else round(min(100.0, cpu), 1),
             "mem_pct": None if mem is None else round(mem, 1)}
 
@@ -6229,6 +6297,7 @@ def _sysinfo():
     else:
         _sysinfo_linux(info)
     info["cgroup_limits"] = _supports_cgroup_limits()
+    info["utc_offset"] = time.localtime().tm_gmtoff
     return info
 
 
@@ -8966,10 +9035,10 @@ TUNNELS = None
 
 
 # ---------------------------------------------------------------------------
-# Automation scheduler (v1.6): time-based jobs (cron / interval / daily) and an
-# on-crash watchdog, targeting this box or any connected node, with optional
-# Discord notifications. Job *definitions* persist in settings.schedules; runtime
-# state (next/last run, watchdog attempts) is kept in-memory by the Scheduler.
+# Scheduler: per-bot crash restart (inst.crash_restart) and restart timer (inst.restart_timer), plus the jobs left
+# over from the old Automation page (settings.schedules: cron / interval / daily and on-crash, this box or a
+# connected one). New jobs can't be made in the dashboard; saved ones keep running and are listed in Settings ->
+# System until deleted. Commands on a timer live in the bot itself (its `tasks` command).
 # ---------------------------------------------------------------------------
 SCHED_ACTIONS = ("restart", "start", "stop", "command")
 
@@ -9392,7 +9461,7 @@ NOTIFY_EVENT_CATALOG = {
     "abm": [
         ("offline", "Bot crashed / went offline", "Bot status"),
         ("online", "Bot came back online", "Bot status"),
-        ("watchdog", "Watchdog restarted the bot", "Bot status"),
+        ("watchdog", "Restarted after a crash, or proxy fixed", "Bot status"),
     ],
     "proxy": [
         ("visualRange", "Someone got close to the base", "World"),
@@ -9698,9 +9767,37 @@ def save_notify_prefs(cfg, princ, bots_payload, relay_base_url):
     return notify_prefs_bundle(cfg, princ)
 
 
+def adopt_crash_jobs(cfg):
+    """Turn this box's on-crash jobs from the old Automation page into the per-bot switch. -> number converted."""
+    sched = cfg["raw"].get("settings", {}).get("schedules")
+    if not isinstance(sched, dict) or not isinstance(sched.get("jobs"), list):
+        return 0
+    keep, done = [], 0
+    for j in sched["jobs"]:
+        if not (isinstance(j, dict) and j.get("trigger") == "on_crash" and j.get("box") in (None, "", "(this box)")):
+            keep.append(j)
+            continue
+        done += 1
+        target = j.get("target") or "all"
+        for inst in cfg["instances"]:
+            if target in ("all", inst["name"]) and not crash_restart_view(inst)["enabled"]:
+                try:
+                    tries = min(20, max(1, int(j.get("max_tries", 3))))
+                except (TypeError, ValueError):
+                    tries = 3
+                inst["crash_restart"] = {"enabled": bool(j.get("enabled", True)), "max_tries": tries}
+    if done:
+        sched["jobs"] = keep
+        save_config(cfg)
+    return done
+
+
 class Scheduler:
-    """Background runner for settings.schedules. Re-reads the config each tick so edits
-    take effect live; never throws out of the loop (a bad job is reported, not fatal)."""
+    """Background runner for the per-bot crash restart and restart timers, and for settings.schedules. Re-reads the
+    config each tick so edits take effect live; never throws out of the loop (a bad job is reported, not fatal)."""
+
+    CRASH_COOLDOWN = 60          # seconds between two restarts of the same crashing bot
+    CRASH_FORGET = 600           # up this long: the crash is over, the tries start from zero again
 
     def __init__(self, cfg_path, interval=30):
         self.cfg_path = cfg_path
@@ -9709,6 +9806,8 @@ class Scheduler:
         self._started = False
         self._rt = {}            # job id -> {next_run,last_run,last_result,tries}
         self._proc_status = {}   # bot name -> last-seen instance_status(), for online/offline events
+        self._crash = {}         # bot name -> {tries, last, up, linked, gave_up} (crash restart)
+        self._timers = {}        # bot name -> {when, next, due, linked} (restart timer; due: waiting for it to be offline)
         self._lock = threading.Lock()
 
     def start(self):
@@ -9722,10 +9821,22 @@ class Scheduler:
 
     def _loop(self):
         # prime next_run for time jobs so we don't fire everything immediately on boot
+        try:
+            n = adopt_crash_jobs(load_config(self.cfg_path))
+            if n:
+                print(f"scheduler: {n} on-crash job(s) moved to the bots' own crash restart switch")
+        except Exception as e:
+            print(f"[scheduler] could not move the on-crash jobs: {e}")
         self._reschedule_all()
-        while not self._stop.wait(self.interval):
+        last = time.monotonic()
+        # a bot that got kicked is back in the queue within seconds, so a restart waiting for that looks often
+        while not self._stop.wait(2 if any(t.get("due") for t in self._timers.values()) else self.interval):
             try:
-                self._tick()
+                if time.monotonic() - last >= self.interval:
+                    last = time.monotonic()
+                    self._tick()
+                else:
+                    self._due_restarts(load_config(self.cfg_path))
             except Exception as e:
                 print(f"[scheduler] tick error: {e}")
 
@@ -9756,6 +9867,11 @@ class Scheduler:
     def _tick(self):
         cfg = load_config(self.cfg_path)
         self._watch_status(cfg)
+        for step in (self._crash_restarts, self._restart_timers, self._due_restarts):
+            try:
+                step(cfg)
+            except Exception as e:
+                print(f"[scheduler] {step.__name__.strip('_')}: {e}")
         try:
             proxyfix_tick(self.cfg_path)          # cheap unless the live proxy fixer is enabled and a scan/sweep is due
         except Exception as e:
@@ -9808,6 +9924,122 @@ class Scheduler:
             elif st == "running" and prev == "crashed":
                 notify_event(cfg, "online", f"🟢 {name} online", f"{name} is back up", bot=name)
 
+    def _crash_restarts(self, cfg):
+        """Start a bot again whose program died, up to max_tries times in a row. A bot that was in game or in the
+        queue goes back there."""
+        now = time.time()
+        for gone in [n for n in self._crash if n not in cfg["by_name"]]:
+            self._crash.pop(gone, None)
+        for inst in cfg["instances"]:
+            name, cr = inst["name"], crash_restart_view(inst)
+            if not cr["enabled"]:
+                self._crash.pop(name, None)
+                continue
+            rt = self._crash.setdefault(name, {"tries": 0, "last": 0, "up": None, "linked": False, "gave_up": False})
+            st = self._proc_status.get(name)
+            if st == "running":
+                rt["up"] = rt["up"] or now
+                if now - rt["up"] >= self.CRASH_FORGET:
+                    rt.update(tries=0, gave_up=False)
+                if bot_connected_now(inst):
+                    rt["linked"] = True
+                elif now - rt["up"] >= 120:
+                    rt["linked"] = False
+                continue
+            rt["up"] = None
+            if st != "crashed":
+                rt.update(tries=0, linked=False, gave_up=False)       # stopped on purpose
+                continue
+            if rt["gave_up"] or now - rt["last"] < self.CRASH_COOLDOWN:
+                continue
+            if asked_to_shut_down(inst):
+                continue
+            if rt["tries"] >= cr["max_tries"]:
+                rt["gave_up"] = True
+                notify_event(cfg, "watchdog", f"🛑 {name} keeps crashing",
+                             f"{name} was restarted {rt['tries']}× and crashed again, so it stays down now. "
+                             "Its console shows why.", bot=name)
+                continue
+            rt["tries"] += 1
+            rt["last"] = now
+            try:
+                res = restart(inst)
+                if rt["linked"]:
+                    reconnect_after_boot(inst)
+            except Exception as e:
+                res = f"error: {e}"
+            self._proc_status[name] = instance_status(inst)
+            print(f"[crash-restart] {name}: {res} (try {rt['tries']}/{cr['max_tries']})")
+            notify_event(cfg, "watchdog", f"🔁 {name} crashed and was restarted",
+                         f"try {rt['tries']} of {cr['max_tries']}: {res}", bot=name)
+
+    def _restart_timers(self, cfg):
+        """Mark the bots whose restart time has come; _due_restarts does the restart once they are offline."""
+        now = time.time()
+        for inst in cfg["instances"]:
+            name, timer = inst["name"], inst.get("restart_timer")
+            if not isinstance(timer, dict):
+                self._timers.pop(name, None)
+                continue
+            try:
+                when = restart_timer_when(timer)
+            except ValueError:
+                self._timers.pop(name, None)
+                continue
+            t = self._timers.get(name)
+            if not t or t["when"] != when:
+                t = {"when": when, "next": next_fire(when, now), "due": None, "linked": False}
+            if now >= t["next"]:
+                t["next"] = next_fire(when, now)
+                if instance_status(inst) == "running":
+                    t.update(due=now, linked=False)
+            self._timers[name] = t
+        for gone in [n for n in self._timers if n not in cfg["by_name"]]:
+            self._timers.pop(gone, None)
+
+    def _due_restarts(self, cfg):
+        for name, t in list(self._timers.items()):
+            if not t.get("due"):
+                continue
+            inst = cfg["by_name"].get(name)
+            if not inst or not isinstance(inst.get("restart_timer"), dict) or instance_status(inst) != "running":
+                t["due"] = None                          # timer removed, or the bot isn't running: nothing to restart
+                continue
+            try:
+                state = connection_state(inst, "running").get("state")
+            except Exception:
+                continue                                 # can't tell: keep waiting, never cost it its place
+            if state in ("online", "in-queue"):
+                t["linked"] = True
+                continue
+            if state not in ("offline", "reconnecting"):
+                continue
+            if state == "reconnecting":
+                t["linked"] = True
+            last = route_rank.last_disconnect(sys.modules[__name__], inst)
+            by_hand = bool(last and last[2])
+            if by_hand and not _autoconnect_off(inst):
+                continue                                 # taken offline on purpose; a fresh start would log it in
+            t["due"] = None
+            res = restart(inst)
+            if t["linked"] and not by_hand:
+                reconnect_after_boot(inst)
+            print(f"[restart-timer] {name}: {res}")
+            notify_event(cfg, "job", f"⏱ {name} restarted", f"restart timer: {res}", bot=None)
+
+    def restart_timer_view(self, inst):
+        timer = inst.get("restart_timer")
+        if not isinstance(timer, dict):
+            return None
+        t = self._timers.get(inst["name"]) or {}
+        nxt = t.get("next")
+        if nxt is None:
+            try:
+                nxt = next_fire(restart_timer_when(timer), time.time())
+            except ValueError:
+                nxt = None
+        return {**timer, "next": nxt, "waiting": bool(t.get("due"))}
+
     def _statuses(self, cfg, box):
         """Map bot name -> status for a box ('' = this box, else node name)."""
         if not box or box == "(this box)":
@@ -9831,6 +10063,8 @@ class Scheduler:
             statuses = self._statuses(cfg, box)
             targets = ([job["target"]] if job["target"] != "all" else list(statuses))
             for bot in targets:
+                if box in ("", "(this box)") and crash_restart_view(cfg["by_name"].get(bot) or {})["enabled"]:
+                    continue                 # that bot's own switch takes care of it
                 st = statuses.get(bot)
                 key = f"{job['id']}@{box}/{bot}"
                 rt = self._rt.setdefault(key, {})
@@ -10223,7 +10457,7 @@ class Handler(BaseHTTPRequestHandler):
             return "view" if rest in ("logs", "config") else None
         if rest in ("start", "stop", "restart", "command"):
             return "operate"
-        if rest in ("config", "proxy", "limits", "autostart", "notify_relay"):
+        if rest in ("config", "proxy", "limits", "autostart", "notify_relay", "crash_restart", "restart_timer"):
             return "config"
         return None     # delete / rename / anything else => owner-only
 
@@ -10271,7 +10505,7 @@ class Handler(BaseHTTPRequestHandler):
             # fine-grained: a named user without the lifecycle grant can't start/stop/restart bots
             if princ.get("type") == "user":
                 action = path.rsplit("/", 1)[-1]
-                if action in ("start", "stop", "restart") and not self._perms_for(princ, name).get("lifecycle"):
+                if action in ("start", "stop", "restart", "crash_restart", "restart_timer") and not self._perms_for(princ, name).get("lifecycle"):
                     self._json({"error": "forbidden"}, 403)
                     return False, None
             if method == "POST":                     # audit scoped mutations (best-effort)
@@ -10646,7 +10880,8 @@ class Handler(BaseHTTPRequestHandler):
     CONTROL_ASSETS = {"abm-control-data.js", "abm-item-catalog.js", "control-live.js",
                       "index.html", "v2.html", "v3.html",
                       "control-v4-spatial-map.html",
-                      "leaflet.js", "leaflet.css", "view3d.html", "view3d.js", "camwall.html", "camwall.js", "abm-crafter.js", "abm-builder.js", "abm-stations.js"}
+                      "leaflet.js", "leaflet.css", "view3d.html", "view3d.js", "camwall.html", "camwall.js", "abm-crafter.js", "abm-builder.js", "abm-stations.js",
+                      "abm-timers.js"}
     MCASSET_FILES = {"models.json", "textures.json"}
     # browser tab / home-screen icons (files in control/icons/), served at the usual root paths
     ICON_FILES = {
@@ -11558,7 +11793,7 @@ class Handler(BaseHTTPRequestHandler):
             except ValueError as e:
                 return self._json({"error": str(e)}, 400)
 
-        # automation: job definitions + live runtime (next/last run, watchdog tries)
+        # jobs left over from the old Automation page + their live runtime
         if path == "/api/schedules":
             sched = self._cfg()["raw"].get("settings", {}).get("schedules") or {"notify_webhook": "", "jobs": []}
             rt = SCHEDULER.snapshot() if SCHEDULER is not None else {}
@@ -11701,6 +11936,8 @@ class Handler(BaseHTTPRequestHandler):
                     "launch_cmd": i["launch_cmd"],
                     "status": st,
                     "autostart": bool(i.get("autostart")),
+                    "crash_restart": crash_restart_view(i),
+                    "restart_timer": SCHEDULER.restart_timer_view(i) if SCHEDULER is not None else i.get("restart_timer"),
                     "limits": limits_view(i),
                     "proxy": proxy_info(i["dir"]),
                     "mc_user": mc_username(i),                                     # the Minecraft account it plays as
@@ -12334,7 +12571,7 @@ class Handler(BaseHTTPRequestHandler):
             except ValueError as e:
                 return self._json({"error": str(e)}, 400)
 
-        # automation: fire a job right now ("Run now")
+        # run one of those jobs right now
         if path == "/api/schedules/run":
             try:
                 p = json.loads(self._read_body() or b"{}")
@@ -12974,6 +13211,27 @@ class Handler(BaseHTTPRequestHandler):
             except json.JSONDecodeError as e:
                 return self._json({"error": f"invalid request: {e}"}, 400)
 
+        # crash restart switch ({enabled, max_tries}) and restart timer ({at, days} or {} to clear)
+        m = re.match(r"^/api/instances/([^/]+)/(crash_restart|restart_timer)$", path)
+        if m:
+            try:
+                p = json.loads(self._read_body() or b"{}")
+                if not isinstance(p, dict):
+                    raise ValueError("invalid request")
+                if m.group(2) == "crash_restart":
+                    return self._json({"ok": True, "crash_restart": set_crash_restart(
+                        cfg, m.group(1), p.get("enabled"), p.get("max_tries"))})
+                set_restart_timer(cfg, m.group(1), p if p.get("at") else None)
+                if SCHEDULER is not None:
+                    SCHEDULER._restart_timers(cfg)
+                inst = cfg["by_name"][m.group(1)]
+                return self._json({"ok": True, "restart_timer":
+                                   SCHEDULER.restart_timer_view(inst) if SCHEDULER is not None else inst.get("restart_timer")})
+            except json.JSONDecodeError as e:
+                return self._json({"error": f"invalid request: {e}"}, 400)
+            except ValueError as e:
+                return self._json({"error": str(e)}, 404 if str(e).startswith("no such") else 400)
+
         # turn ABM's per-bot ntfy notification relay on/off (see set_ntfy_relay) - auto-called by
         # the My Notifications page the first time anyone opts into a proxy-source event for this bot
         m = re.match(r"^/api/instances/([^/]+)/notify_relay$", path)
@@ -13141,7 +13399,7 @@ def serve(cfg_path, host, port):
         TUNNELS.start()
         print(f"controller: starting {len(reg['nodes'])} node tunnel(s): "
               + ", ".join(n["name"] for n in reg["nodes"]))
-    # automation: start the schedule runner (time jobs + on-crash watchdog)
+    # crash restarts, restart timers and leftover jobs
     global SCHEDULER
     SCHEDULER = Scheduler(cfg_path)
     SCHEDULER.start()
@@ -14323,6 +14581,9 @@ body.guest #hostStrip .gauge:nth-child(n+3){display:none}
 .star{cursor:pointer;font-size:1rem;line-height:1;color:var(--stop);user-select:none;transition:.15s}
 .star:hover{transform:scale(1.2)}
 .star.on{color:var(--warn)}
+.crsw{cursor:pointer;line-height:0;color:var(--stop);user-select:none;transition:.15s}
+.crsw:hover{transform:scale(1.2)}
+.crsw.on{color:var(--run)}
 .path{font-family:var(--mono);font-size:.7rem;color:var(--dim);margin:.45rem 0 .15rem;word-break:break-all}
 .cmd{font-family:var(--mono);font-size:.7rem;color:#586675;margin-bottom:.85rem;word-break:break-all}
 /* connection state line (replaces the launch-cmd line) — server/queue state, colour-coded */
@@ -14909,7 +15170,6 @@ body.tf-client #abmNodeBar{display:none}
   <div id="viewFleet" style="display:none"></div>
   <div id="viewActivity" style="display:none"></div>
   <div id="viewTelemetry" style="display:none"></div>
-  <div id="viewAutomation" style="display:none"></div>
   <div id="viewNotifications" style="display:none"></div>
   <div id="viewDiscord" style="display:none"></div>
 </main>
@@ -15777,6 +16037,7 @@ body.tf-client #abmNodeBar{display:none}
           <span class="msg" id="bkpMsg" style="color:var(--dim);flex:1"></span>
         </div>
       </div>
+      <div id="oldJobs" style="display:none;margin:.9rem 0;padding:.6rem .7rem;border:1px solid var(--line);border-radius:10px"></div>
       <div style="display:flex;align-items:center;gap:.6rem;margin:.9rem 0;padding:.6rem .7rem;border:1px solid var(--line);border-radius:10px">
         <input type="checkbox" id="sysEnable" onchange="toggleSystem()" style="width:18px;height:18px">
         <label for="sysEnable" style="margin:0;color:var(--txt);font-size:.85rem">Enable system actions (reboot / OS update)</label>
@@ -15792,7 +16053,7 @@ body.tf-client #abmNodeBar{display:none}
     </div>
 
     <div id="stNot" style="display:none">
-      <div class="hint" style="margin-bottom:.6rem">Push alerts for scheduled jobs, watchdog restarts, a bot's process going offline/coming back, and 22 per-bot AquariusProxy events — no Discord account, server, or bot needed for any of it. Per-job <b>Notify</b> toggles live in Automation; per-person filtering lives in 🔔 My Notifications.</div>
+      <div class="hint" style="margin-bottom:.6rem">Push alerts for crash restarts, restart timers, a bot's process going offline/coming back, and 22 per-bot AquariusProxy events — no Discord account, server, or bot needed for any of it. Per-person filtering lives in 🔔 My Notifications.</div>
 
       <div style="padding:.6rem .7rem;border:1px solid var(--line);border-radius:10px;margin-bottom:.8rem">
         <div style="font-size:.85rem;color:var(--txt);font-weight:600;margin-bottom:.35rem">ntfy <span class="hint" style="text-transform:none;letter-spacing:0">— no account, subscribe to a topic and go</span></div>
@@ -15855,6 +16116,7 @@ body.tf-client #abmNodeBar{display:none}
   <div class="tabs">
     <div class="tab active" id="tabLogsBtn" onclick="showTab('logs')">Console</div>
     <div class="tab" id="tabCfgBtn" onclick="showTab('cfg')">Config</div>
+    <div class="tab" id="tabTimBtn" onclick="showTab('tim')">Timers</div>
     <div class="tab" id="tabLimBtn" onclick="showTab('lim')">Limits</div>
   </div>
   <div class="body">
@@ -15872,6 +16134,7 @@ body.tf-client #abmNodeBar{display:none}
         <button class="go" onclick="sendCmd()">Send</button>
       </div>
     </div>
+    <div id="tabTim" style="display:none"></div>
     <div id="tabLim" style="display:none">
       <div class="hint" id="limCap" style="margin-bottom:.8rem"></div>
       <div class="frow"><div class="flabel">Memory cap <span class="unit">hard</span></div>
@@ -16775,6 +17038,12 @@ function connLabel(c){
   const label=({offline:'Offline',online:'Online',updating:'Updating…',restarting:'Restarting…',reconnecting:'Reconnecting…'})[c.state]||c.state;
   return label+(c.detail?(' · '+c.detail):'');
 }
+const CRASH_ICON='<svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M13.4 9.6A5.7 5.7 0 1 1 12.6 4.6L13.8 5.8"/><path d="M13.9 2.4v3.5h-3.5"/><path d="M8 5.2v3.3"/><path d="M8 10.9v.1"/></svg>';
+async function toggleCrash(name,enabled){
+  const d=await api(`/api/instances/${encodeURIComponent(name)}/crash_restart`,'POST',{enabled}).catch(()=>({error:'no reply from the manager'}));
+  if(d&&d.error) alert('✗ crash restart '+name+': '+d.error);
+  refreshFresh();
+}
 async function toggleAuto(name,enabled){
   const d=await api(`/api/instances/${encodeURIComponent(name)}/autostart`,'POST',{enabled}).catch(()=>({error:'no reply from the manager'}));
   if(d&&d.error) alert('✗ autostart '+name+': '+d.error);
@@ -16849,7 +17118,7 @@ async function saveThresholds(){
   SETTINGS=d.settings; renderHost(); $('monMsg').textContent='✓ saved';
 }
 
-const NOT_EVENT_LABELS={job:'Job ran',watchdog:'Watchdog restarted',offline:'Bot offline',online:'Bot online'};
+const NOT_EVENT_LABELS={job:'Restart timer ran',watchdog:'Crash restart, proxy fix',offline:'Bot offline',online:'Bot online'};
 function renderNotifications(){
   const n=(SETTINGS&&SETTINGS.notifications)||{ntfy:{},apprise_urls:[],batching:{},events:{}};
   $('notNtfyOn').classList.toggle('on', !!(n.ntfy&&n.ntfy.enabled));
@@ -17191,6 +17460,7 @@ const BF_GROUPS=[
    m:(i,v)=>{const r=i.route; if(v==='direct') return !!(r&&r.via==='direct'); if(v==='proxy') return !!(r&&r.via&&r.via!=='direct');
      if(v==='bad') return !!(r&&(r.state==='failing'||r.state==='flaky')); return !(r&&(r.ms!=null||r.state==='failing'));}},
   {k:'auto',t:'Autostart',o:[['on','On'],['off','Off']], m:(i,v)=>(!!i.autostart)===(v==='on')},
+  {k:'crash',t:'After a crash',o:[['on','Restarts by itself'],['off','Stays down']], m:(i,v)=>(!!(i.crash_restart&&i.crash_restart.enabled))===(v==='on')},
   {k:'acct',t:'Minecraft account',o:[['yes','Signed in'],['no','None signed in']], m:(i,v)=>(!!i.mc_user)===(v==='yes')},
 ];
 let BF={}, BSDIR=1;
@@ -17371,6 +17641,7 @@ function cardHTML(i){
           :`<div class="name">${esc(i.name)}</div>${i.proxy?'<div class="mcuser none" title="This bot has not signed in to a Minecraft account yet">⛏ no account signed in</div>':''}`}
         </div>
         <div class="tr">
+          <span class="crsw cap-config ${i.crash_restart&&i.crash_restart.enabled?'on':''}" title="${i.crash_restart&&i.crash_restart.enabled?'Restarts by itself after a crash':'Stays down after a crash. Click to restart it by itself'}" onclick="toggleCrash('${jsq(i.name)}',${!(i.crash_restart&&i.crash_restart.enabled)})">${CRASH_ICON}</span>
           <span class="star cap-config ${i.autostart?'on':''}" title="${i.autostart?'Autostart on — launches on boot':'Autostart off'}" onclick="toggleAuto('${jsq(i.name)}',${!i.autostart})">${i.autostart?'★':'☆'}</span>
           ${badge(i.status)}
         </div>
@@ -18393,6 +18664,8 @@ function showTab(t){
   $('tabLogsBtn').classList.toggle('active',t==='logs');
   $('tabCfgBtn').classList.toggle('active',t==='cfg');
   $('tabLimBtn').classList.toggle('active',t==='lim');
+  $('tabTimBtn').classList.toggle('active',t==='tim');
+  $('tabTim').style.display=t==='tim'?'':'none';
   $('tabLogs').style.display=t==='logs'?'':'none';
   $('tabCfg').style.display=t==='cfg'?'':'none';
   $('tabLim').style.display=t==='lim'?'':'none';
@@ -18403,6 +18676,7 @@ function showTab(t){
   if(t==='logs'){renderPresetBar();logPinned=true;lastLogText=null;loadLogs();logTimer=setInterval(loadLogs,3000);}
   else if(t==='cfg'){loadCfg();}
   else if(t==='lim'){renderLimits();}
+  else if(t==='tim'){timOpen(CUR);}
 }
 function renderPresetBar(){
   const bar=$('presetBar'); if(!bar)return;
@@ -19234,7 +19508,6 @@ function navModel(){
     {ic:'▣',lbl:'Cam Wall',act:'openCamWall()',open:true},
     {ic:'❖',lbl:'Fleet',view:'fleet',own:true},
     {ic:'⚡',lbl:'Activity',view:'activity',pip:cr||null,pipwarn:true,own:true},
-    {ic:'⏱',lbl:'Automation',view:'automation',own:true},
     {ic:'🔔',lbl:'Notifications',view:'notifications'},
     {ic:'💬',lbl:'Discord',view:'discord',own:true},
     {g:'Infrastructure',own:true},
@@ -19334,7 +19607,7 @@ function renderSlimTop(){
   const top=$('slimTop'); parkMeta(); if(!top||top.style.display==='none'){ placeMeta(); return; }
   const T={dashboard:['Dashboard','your bots on this box'],fleet:['Fleet','multi-box overview'],
     activity:['Activity & alerts','live snapshot'],telemetry:['Telemetry','bot detail'],
-    automation:['Automation','scheduled actions & auto-recovery'],discord:['Discord','live bot-status board']};
+    discord:['Discord','live bot-status board']};
   const t=T[CURVIEW]||['Dashboard',''];
   top.innerHTML=`<div><div class="pt">${esc(t[0])}</div><div class="sub">${esc(t[1])}</div><div id="metaSlotSlim"></div></div><div class="sp"></div>`
     +(SCOPED_BADGE?'<span class="guest-badge scoped-only">'+esc(SCOPED_BADGE)+'</span>':'')
@@ -19490,7 +19763,7 @@ function updateSidebarLive(){
 
 function showView(name,arg){
   CURVIEW=name;
-  ['Dashboard','Fleet','Activity','Telemetry','Automation','Notifications','Discord'].forEach(v=>{
+  ['Dashboard','Fleet','Activity','Telemetry','Notifications','Discord'].forEach(v=>{
     const el=$('view'+v); if(el) el.style.display=(v.toLowerCase()===name)?'':'none';
   });
   if(telTimer&&name!=='telemetry'){clearInterval(telTimer);telTimer=null;}
@@ -19498,7 +19771,6 @@ function showView(name,arg){
   else if(name==='fleet'){ loadFleetView(); }
   else if(name==='activity'){ loadActivityView(); }
   else if(name==='telemetry'){ openTelemetry(arg); }
-  else if(name==='automation'){ renderAutomationView(); }
   else if(name==='notifications'){ loadMyNotificationsView(); }
   else if(name==='discord'){ loadDiscordView(); }
   renderSlimTop(); refreshNavActive(); refreshClientTabsActive();
@@ -19678,110 +19950,6 @@ function telTick(){
   const tt=$('telTiles'); if(tt)tt.innerHTML=telTilesHtml(i);
   telDrawChart(); telTailNow();
 }
-let SCHEDJOBS=[], SCHEDHOOK='', SCHEDRT={}, SCHEDBOXES=[], SCHEDBOTS={};
-async function renderAutomationView(){
-  const el=$('viewAutomation');
-  el.innerHTML='<div class="pagehd"><h1>Automation</h1><span class="sub">loading…</span></div>';
-  let d; try{ d=await api('/api/schedules'); }catch(e){ el.innerHTML='<div class="pagehd"><h1>Automation</h1></div><div class="panel hint">failed to load</div>'; return; }
-  SCHEDJOBS=(d.schedules&&d.schedules.jobs)||[]; SCHEDHOOK=(d.schedules&&d.schedules.notify_webhook)||''; SCHEDRT=d.runtime||{};
-  SCHEDBOXES=[{v:'',l:curBoxLabel()}]; SCHEDBOTS={'':[]};
-  // this box's bots (running or not) — authoritative local instance list
-  try{ const il=await api('/api/instances'); SCHEDBOTS['']=((il&&il.instances)||[]).map(i=>i.name).filter(Boolean).sort(); }catch(e){}
-  // connected boxes + their bots (best-effort; one fleet sweep)
-  try{
-    const fs=await api('/api/fleet/status'); let nodes=0;
-    ((fs&&fs.fleet)||[]).forEach(r=>{
-      if(r.controller)return; nodes++;
-      SCHEDBOXES.push({v:r.name,l:r.name});
-      SCHEDBOTS[r.name]=Array.isArray(r.bot_names)?r.bot_names.filter(Boolean).slice().sort():[];
-    });
-    if(nodes)SCHEDBOXES.push({v:'*',l:'All boxes'});
-  }catch(e){}
-  schedDraw();
-}
-// options for the target-bot dropdown given the selected box
-function schedBotOpts(box,sel){
-  const opts=[`<option value="all"${sel==='all'?' selected':''}>All bots</option>`];
-  if(box==='*')return opts.join('');   // across all boxes only "all" is meaningful
-  (SCHEDBOTS[box]||[]).forEach(nm=>opts.push(`<option value="${esc(nm)}"${nm===sel?' selected':''}>${esc(nm)}</option>`));
-  return opts.join('');
-}
-// repopulate the target-bot dropdown when the box changes
-function schedBoxSync(){
-  const box=$('njBox')?$('njBox').value:'', sel=$('njTarget'); if(!sel)return;
-  const cur=sel.value;
-  sel.innerHTML=schedBotOpts(box,cur);
-  if(![...sel.options].some(o=>o.value===cur))sel.value='all';
-  sel.disabled=(box==='*');
-}
-function schedRel(ts){ const ms=ts*1000-Date.now(); if(ms<0)return'due'; const m=Math.round(ms/60000); if(m<60)return'in '+m+'m'; const h=Math.floor(m/60); return 'in '+h+'h '+(m%60)+'m'; }
-function schedDraw(){
-  const el=$('viewAutomation');
-  const rows=SCHEDJOBS.length?SCHEDJOBS.map(j=>{
-    const rt=SCHEDRT[j.id]||{};
-    const when=j.trigger==='on_crash'?('on crash · up to '+(j.max_tries||3)+'×'):esc(j.when||'');
-    const tgt=(j.box==='*'?'all boxes':(j.box?esc(j.box):curBoxLabel()))+' · '+esc(j.target||'all');
-    const act=esc(j.action)+(j.action==='command'?(': '+esc(j.command||'')):'');
-    const nxt=j.trigger==='on_crash'?'watching':(rt.next_run?schedRel(rt.next_run):'—');
-    return `<tr>
-      <td><div class="tgl ${j.enabled?'on':''}" onclick="schedToggle('${j.id}')"></div></td>
-      <td style="font-weight:600">${esc(j.name||act)}<div class="hint" style="font-family:var(--mono);font-size:.6rem">${when}</div></td>
-      <td style="font-family:var(--mono);font-size:.73rem;color:var(--dim)">${tgt}</td>
-      <td style="font-family:var(--mono);font-size:.73rem">${act}</td>
-      <td style="font-family:var(--mono);font-size:.72rem;color:var(--acc)">${nxt}</td>
-      <td style="font-family:var(--mono);font-size:.66rem;color:var(--dim);max-width:230px;overflow:hidden;text-overflow:ellipsis">${rt.last_result?esc(rt.last_result):'—'}</td>
-      <td style="white-space:nowrap"><button onclick="schedRun('${j.id}')">Run</button> <button class="danger" onclick="schedDelete('${j.id}')">✕</button></td></tr>`;
-  }).join(''):'<tr><td colspan="7" class="hint">No jobs yet — add one below.</td></tr>';
-  const boxopts=SCHEDBOXES.map(b=>`<option value="${esc(b.v)}">${esc(b.l)}</option>`).join('');
-  el.innerHTML=`<div class="pagehd"><h1>Automation</h1><span class="sub">${SCHEDJOBS.length} job(s) · ${SCHEDJOBS.filter(j=>j.enabled).length} active · runner ticks ~30s</span></div>
-    <div class="panel" style="margin-bottom:1rem"><h3>Scheduled jobs<span class="sub">restart / command / watchdog · this box or any connected box</span></h3>
-      <table class="tbl"><thead><tr><th>On</th><th>Job</th><th>Target</th><th>Action</th><th>Next</th><th>Last result</th><th></th></tr></thead><tbody>${rows}</tbody></table></div>
-    <div class="cols" style="grid-template-columns:1.4fr 1fr">
-      <div class="panel"><h3>New job</h3>
-        <div class="frow"><div class="flabel">Trigger</div><div class="fctrl"><select id="njTrig" onchange="schedFormSync()"><option value="time">Time schedule</option><option value="on_crash">On crash (watchdog)</option></select></div></div>
-        <div class="frow" id="njWhenRow"><div class="flabel">When <span class="unit">cron / every / daily</span></div><div class="fctrl"><input type="text" id="njWhen" placeholder="0 4 * * *   ·   every:2h   ·   daily:04:00"></div></div>
-        <div class="frow" id="njTriesRow" style="display:none"><div class="flabel">Max restarts · cooldown s</div><div class="fctrl"><input type="text" id="njTries" value="3" class="snum"> <input type="text" id="njCool" value="60" class="snum"></div></div>
-        <div class="frow"><div class="flabel">Box</div><div class="fctrl"><select id="njBox" onchange="schedBoxSync()">${boxopts}</select></div></div>
-        <div class="frow"><div class="flabel">Target bot <span class="unit">running or not</span></div><div class="fctrl"><select id="njTarget">${schedBotOpts('','all')}</select></div></div>
-        <div class="frow"><div class="flabel">Action</div><div class="fctrl"><select id="njAction" onchange="schedFormSync()"><option value="restart">Restart</option><option value="start">Start</option><option value="stop">Stop</option><option value="command">Send command</option></select></div></div>
-        <div class="frow" id="njCmdRow" style="display:none"><div class="flabel">Command</div><div class="fctrl"><input type="text" id="njCmd" placeholder="fly resupplyspares"></div></div>
-        <div class="frow"><div class="flabel">Name <span class="unit">optional</span></div><div class="fctrl"><input type="text" id="njName" placeholder="Nightly restart"></div></div>
-        <div class="frow"><div class="flabel">Notify</div><div class="fctrl"><div class="tgl" id="njNotify" onclick="this.classList.toggle('on')"></div></div></div>
-        <div class="mbar" style="margin-top:.6rem"><span class="msg" id="njMsg" style="color:var(--dim);flex:1"></span><button class="go" onclick="schedAdd()">+ Add job</button></div></div>
-      <div class="panel"><h3>Notifications</h3>
-        <div class="hint" style="margin-bottom:.5rem">Jobs with <b>Notify</b> on ping ntfy (Apprise/Discord too, if you've also set those up) when they run or the watchdog restarts a bot.</div>
-        <div class="row"><button onclick="openSettings();setTab('not')">⚙ Configure in Settings → Notifications</button></div>
-        <div class="hint" style="margin-top:.9rem">Schedule examples: <code>every:30m</code>, <code>daily:04:00</code>, cron <code>0 */6 * * *</code> (every 6h). For resupply, use action <b>Send command</b> with <code>fly resupplyspares</code>.</div></div>
-    </div>`;
-  schedFormSync(); schedBoxSync();
-}
-function schedFormSync(){
-  if(!$('njTrig'))return;
-  $('njWhenRow').style.display=($('njTrig').value==='time')?'':'none';
-  $('njTriesRow').style.display=($('njTrig').value==='on_crash')?'':'none';
-  $('njCmdRow').style.display=($('njAction').value==='command')?'':'none';
-}
-async function schedPersist(msgEl){
-  const d=await api('/api/settings','POST',{schedules:{notify_webhook:SCHEDHOOK, jobs:SCHEDJOBS}});
-  if(d.error){ if(msgEl){msgEl.style.color='var(--crash)';msgEl.textContent='✗ '+d.error;} return false; }
-  if(d.settings&&d.settings.schedules){ SCHEDJOBS=d.settings.schedules.jobs||SCHEDJOBS; SCHEDHOOK=d.settings.schedules.notify_webhook||''; }
-  return true;
-}
-async function schedAdd(){
-  const t=$('njTrig').value, action=$('njAction').value;
-  const job={trigger:t, box:$('njBox').value, target:($('njTarget').value.trim()||'all'),
-    action:action, command:$('njCmd')?$('njCmd').value.trim():'', name:$('njName').value.trim(),
-    notify:$('njNotify').classList.contains('on'), enabled:true};
-  if(t==='time'){ job.when=$('njWhen').value.trim(); if(!job.when){ $('njMsg').style.color='var(--crash)'; $('njMsg').textContent='enter a schedule'; return; } }
-  else { job.max_tries=parseInt($('njTries').value)||3; job.cooldown=parseInt($('njCool').value)||60; }
-  if(action==='command'&&!job.command){ $('njMsg').style.color='var(--crash)'; $('njMsg').textContent='enter a command'; return; }
-  SCHEDJOBS.push(job); $('njMsg').style.color='var(--dim)'; $('njMsg').textContent='saving…';
-  if(await schedPersist($('njMsg'))) renderAutomationView(); else SCHEDJOBS.pop();
-}
-async function schedToggle(id){ const j=SCHEDJOBS.find(x=>x.id===id); if(!j)return; j.enabled=!j.enabled; if(await schedPersist())schedDraw(); }
-async function schedDelete(id){ if(!confirm('Delete this job?'))return; SCHEDJOBS=SCHEDJOBS.filter(x=>x.id!==id); if(await schedPersist())renderAutomationView(); }
-async function schedRun(id){ const d=await api('/api/schedules/run','POST',{id}); if(d.error)alert('Run failed: '+d.error); else setTimeout(renderAutomationView,500); }
-
 /* settings → appearance: sidebar picker */
 function pickSidebar(v){ SELSIDEBAR=v; document.querySelectorAll('#sidebarRow .chip').forEach(c=>c.classList.toggle('sel',c.dataset.sb===v)); previewLayout(); }
 function pickSide(v){ SELSIDE=v; previewLayout(); }
@@ -19817,7 +19985,7 @@ function palItems(){
   ];
   const views=[
     {ic:'▦',lbl:'Dashboard',go:()=>showView('dashboard')},{ic:'❖',lbl:'Fleet',go:()=>showView('fleet')},
-    {ic:'⚡',lbl:'Activity & alerts',go:()=>showView('activity')},{ic:'⏱',lbl:'Automation',go:()=>showView('automation')},
+    {ic:'⚡',lbl:'Activity & alerts',go:()=>showView('activity')},
     {ic:'▣',lbl:'Cam Wall',go:()=>openCamWall()},
   ];
   (side?views.concat(modal):modal).forEach(p=>items.push(Object.assign({kind:'page'},p)));
@@ -20756,7 +20924,30 @@ function setTab(t){
   if(t==='pre'){renderPresetEditor();}
   if(t==='mon'){renderThresholds();}
   if(t==='not'){renderNotifications();}
-  if(t==='sys'){loadSysInfo();loadSysJob();renderSysToggle();sysTimer=setInterval(()=>{loadSysInfo();loadSysJob();},4000);}
+  if(t==='sys'){loadOldJobs();loadSysInfo();loadSysJob();renderSysToggle();sysTimer=setInterval(()=>{loadSysInfo();loadSysJob();},4000);}
+}
+// jobs saved on the old Automation page: they keep running until deleted here
+async function loadOldJobs(){
+  const el=$('oldJobs'); let d;
+  try{ d=await api('/api/schedules'); }catch(e){ return; }
+  const jobs=(d.schedules&&d.schedules.jobs)||[], rt=d.runtime||{};
+  el.style.display=jobs.length?'':'none';
+  if(!jobs.length) return;
+  el.innerHTML='<div style="font-size:.85rem;color:var(--txt);font-weight:600;margin-bottom:.35rem">Jobs from the old Automation page</div>'
+    +'<div class="hint" style="margin-bottom:.4rem">These keep running until you delete them. New timers are on each bot: <b>⋯ → Timers</b>.</div>'
+    +jobs.map(j=>{ const r=rt[j.id]||{};
+      return '<div class="frow"><div class="flabel">'+esc(j.name||j.action)+(j.enabled?'':' (off)')
+        +'<div class="hint">'+esc((j.trigger==='on_crash'?'after a crash':j.when||'')+' · '+j.action+(j.action==='command'?' “'+(j.command||'')+'”':'')+' · '+(j.box==='*'?'all boxes':(j.box||'this box'))+' · '+(j.target==='all'?'all bots':j.target))
+        +(r.last_result?'<br>last: '+esc(String(r.last_result)):'')+'</div></div>'
+        +'<button class="danger" style="width:auto" onclick="delOldJob(\''+jsq(j.id)+'\')">Delete</button></div>'; }).join('');
+}
+async function delOldJob(id){
+  if(!confirm('Delete this job? It stops running and can\'t be brought back.')) return;
+  let d; try{ d=await api('/api/schedules'); }catch(e){ return; }
+  const sc=d.schedules||{};
+  const r=await api('/api/settings','POST',{schedules:{notify_webhook:sc.notify_webhook||'',jobs:(sc.jobs||[]).filter(j=>j.id!==id)}});
+  if(r.error) alert('✗ '+r.error); else SETTINGS=r.settings||SETTINGS;
+  loadOldJobs();
 }
 function presetRow(label,command){
   const row=document.createElement('div'); row.style.cssText='display:flex;gap:.4rem;align-items:center';
@@ -21690,6 +21881,7 @@ window.addEventListener('focus',()=>refresh());
 <script src="/control/abm-builder.js"></script>
 <script src="/control/abm-item-catalog.js"></script>
 <script src="/control/abm-stations.js"></script>
+<script src="/control/abm-timers.js"></script>
 </body>
 </html>
 """

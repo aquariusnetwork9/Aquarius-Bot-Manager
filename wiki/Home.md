@@ -20,7 +20,7 @@ Run all your [AquariusProxy](https://github.com/aquariusnetwork9/AquariusProxy) 
 - **Monitoring**: CPU, memory and disk for the machine and each bot.
 - **Sort and filter** the bot list; card colours show who's in game, in queue or offline.
 - **Users and share links** with their own permissions. See [[Security]].
-- **Automation**: scheduled restarts and an auto-restart for crashed bots.
+- **Timers**: restart crashed bots by themselves, restart on a schedule, and run commands at set times. See [Usage](Usage#timers-and-crash-restart).
 - **Phone alerts** through ntfy. See [[Notifications]].
 - **Themes**: colours, fonts, background image and text size.
 - **More than one server?** Run them all from one dashboard. See [[Multi-VPS Controller]].

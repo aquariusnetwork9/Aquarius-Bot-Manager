@@ -52,6 +52,11 @@ Downloads are on the [Releases page](https://github.com/aquariusnetwork9/Aquariu
 - **Roll back** keeps launch settings you changed since the switch, such as the memory limit. The bot's settings at that moment are saved in a `prerollback-…` folder first.
 - Migrating from ZenithProxy brings the VillagerTrader plugin's trades along, like PearlPlus's pearls, and turns the live viewer on.
 
+**Timers and crash restart** ([guide](Usage#timers-and-crash-restart)) — replaces the Automation page
+- New ↻ switch on every bot's card: restart the bot by itself after a crash and put it back in game. It gives up after a number of tries you pick and tells you.
+- New **⋯ → Timers** tab: a restart schedule that waits until the bot is offline, commands on a timer (every day, every few hours, once, or when something happens), and the times the bot should be online. Commands on a timer need the next AquariusProxy release.
+- The **Automation** page is gone. Its on-crash jobs for this server become the new switch. Other saved jobs keep running; see and delete them in **Settings → System**.
+
 **Textured 3D view for every Minecraft version**
 - The live 3D view, its pop-out and the [Cam Wall](Cam-Wall) use the textures of the bot's own Minecraft version instead of always 1.21.4.
 - If this machine doesn't have them yet, the view says so and owners and admins can build them with one click. It downloads the game files from Mojang and takes a minute or two.
