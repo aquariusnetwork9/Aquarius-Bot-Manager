@@ -2,6 +2,7 @@
 instances.json
 # Runtime state next to it (proxy-fixer crash note, route ping measurements)
 instances.json.*.json
+instances.json.history.db*
 
 # Fleet registry (contains the DigitalOcean API token + agent credentials)
 fleet.json

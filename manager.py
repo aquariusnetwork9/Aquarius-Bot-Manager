@@ -74,6 +74,7 @@ import secretstore   # passwords/tokens in instances.json (and nodes.json) encry
 import schematic_io   # .litematic/.nbt/.schem reading, conversion, materials and 3D-view packing (Builder tab)
 import mcassets_fetch   # builds a 3D texture bundle for any Minecraft version from Mojang's jars, in the background
 import route_rank   # measured route ping/reliability per proxy -> the best free proxy is handed out first
+import bot_history   # History page: outages, crashes, jobs, proxy changes and who did what (sidebar → History)
 import discord_board   # Discord status board: one live embed per channel listing every bot (sidebar → Discord)
 
 # ---------------------------------------------------------------------------
@@ -1790,6 +1791,15 @@ def webshare_import(cfg, target_names, auth="userpass", token=None, assign_mode=
 # Tunable per-deployment via settings.proxy_health.patterns (a list of regexes) — when
 # you see the exact wording your proxies produce, add it there. The scan shows the
 # matching line as evidence so you can confirm a pattern is hitting the right thing.
+# In front of every console line: "> [2026/12/29 07:25:28] [Proxy] [ERROR] ". [Proxy] there is the bot program itself, so
+# "[Proxy] [ERROR] Failed to check for updates: request timed out" says nothing about the bot's proxy. Same for the
+# program's name.
+_LOG_PREFIX_RE = re.compile(r"^[\s>]*(?:\[[^\]]*\]\s*){2}\[[A-Z]+\]\s*")
+_PROGRAM_NAME_RE = re.compile(r"(?:aquarius|zenith)proxy", re.I)
+# The bot got into the queue or the world after these, so an error above them is over. "Connected to" is no such sign:
+# it is printed before the proxy answers.
+_GOT_IN_RE = re.compile(r"\] \[Client\].*Server teleport|^\W*\d{4}/[\d: /.]+\] \[Chat\] |^\s*(?:Online|Started Queuing|Queue Duration)\s*$")
+
 DEFAULT_PROXY_ERROR_PATTERNS = [
     r"prox(?:y|ies)\b.{0,60}(?:refus|timed?\s*out|time-?out|unreachable|unable|fail|error|cannot connect|no route|reset|broken|disconnect|denied)",
     r"(?:refus|timed?\s*out|time-?out|unreachable|unable to connect|connection reset|no route|broken pipe).{0,60}\bprox(?:y|ies)\b",
@@ -1803,6 +1813,19 @@ DEFAULT_PROXY_ERROR_PATTERNS = [
 def _proxy_error_patterns(cfg):
     pats = (cfg.get("raw", {}).get("settings", {}) or {}).get("proxy_health", {}).get("patterns")
     return pats if isinstance(pats, list) and pats else DEFAULT_PROXY_ERROR_PATTERNS
+
+
+def proxy_error_lines(text, pats):
+    """The lines of a console that say the bot's proxy fails, newest last. Errors from before it last got in are over."""
+    hits = []
+    for ln in _ANSI_RE.sub("", text or "").splitlines():
+        if _GOT_IN_RE.search(ln):                 # also every chat line: players say all kinds of things
+            hits = []
+            continue
+        msg = _PROGRAM_NAME_RE.sub("", _LOG_PREFIX_RE.sub("", ln))
+        if any(p.search(msg) for p in pats):
+            hits.append(ln.strip())
+    return hits
 
 
 def detect_proxy_issues(cfg, names=None, lines=200):
@@ -1829,8 +1852,7 @@ def detect_proxy_issues(cfg, names=None, lines=200):
             rec = {"name": inst["name"], "host": prox.get("host"), "port": prox.get("port"),
                    "running": running, "errored": False, "hits": 0, "evidence": ""}
             if running:
-                text = logs(inst, lines=lines) or ""
-                hits = [ln.strip() for ln in text.splitlines() if any(p.search(ln) for p in pats)]
+                hits = proxy_error_lines(logs(inst, lines=lines), pats)
                 if hits:
                     rec["errored"] = True
                     rec["hits"] = len(hits)
@@ -2489,11 +2511,13 @@ def _proxyfix_run(cfg, reason, dry_run, fetch, probe, list_plans, now, login_pro
             for row in reps:
                 notify_event(cfg, "watchdog", f"🔧 proxy replaced: {row['name']}",
                              f"{row['name']}: {row['old']} → {row['new']} ({row['reason']})"
-                             + (" — restarted" if row.get("restarted") else ""), bot=row["name"])
+                             + (" — restarted" if row.get("restarted") else ""), bot=row["name"],
+                             hist=("proxies", f"Proxy replaced: {row['old']} → {row['new']} ({row['reason']})"))
             if creds:
                 notify_event(cfg, "watchdog", f"🔑 proxy login updated: {len(creds)} bot(s)",
                              ", ".join(r["name"] + (" (restarted)" if r.get("restarted") else "") for r in creds)
-                             + " — Webshare credentials changed; same proxy IPs kept.")
+                             + " — Webshare credentials changed; same proxy IPs kept.",
+                             hist=("proxies", "New proxy login: " + ", ".join(r["name"] for r in creds)))
         except Exception as e:
             print(f"[proxyfix] notify failed: {e}")
     return summary
@@ -2647,7 +2671,8 @@ def proxy_planned_run(cfg, owner, now=None, logs_fn=None):
         try:
             notify_event(cfg, "watchdog", f"🔀 planned proxy on: {name}",
                          f"{name}: {snap.get('host')}:{snap.get('port')} → {row['proxy']}"
-                         + (f" ({row['label']})" if row["label"] else "") + (" — restarted" if restarted else ""), bot=name)
+                         + (f" ({row['label']})" if row["label"] else "") + (" — restarted" if restarted else ""), bot=name,
+                         hist=("proxies", f"Planned proxy turned on: {snap.get('host')}:{snap.get('port')} → {row['proxy']}"))
         except Exception:
             pass
     if done or events:
@@ -3114,7 +3139,8 @@ def prestart_ports(inst):
             try:
                 notify_event(cfg, "watchdog", f"🔌 ports fixed: {me.get('name')}",
                              "; ".join(f"{c['kind']} {c['old']} → {c['new']} ({c['why']})" for c in changed),
-                             bot=me.get("name"))
+                             bot=me.get("name"), hist=("trouble", "Ports fixed: " + "; ".join(
+                                 f"{c['kind']} {c['old']} → {c['new']}" for c in changed)))
             except Exception:
                 pass
         return changed, left
@@ -3452,13 +3478,14 @@ def prio_direct_run(cfg, owner, now=None, fetch=None, list_plans=None):
             if row["to"] == "direct":
                 notify_event(cfg, "watchdog", f"⭐ prio: {row['name']} now connects direct",
                              f"{row['name']} has priority queue — proxy {row['proxy']} turned off (kept reserved)"
-                             + (", restarted" if row["restarted"] else ""), bot=row["name"])
+                             + (", restarted" if row["restarted"] else ""), bot=row["name"],
+                             hist=("proxies", "Connects without a proxy now, it has priority queue"))
             else:
                 notify_event(cfg, "watchdog", f"🛡 {row['name']} now goes through a proxy",
                              f"{row['name']} has no priority queue — {'new ' if row['new_proxy'] else ''}proxy "
                              f"{row['proxy']} turned on" + (", restarted" if row["restarted"] else "")
                              + (" (live: it stays in game, its next connect uses this IP)" if row.get("armed") else ""),
-                             bot=row["name"])
+                             bot=row["name"], hist=("proxies", f"Goes through proxy {row['proxy']} now, it has no priority queue"))
         except Exception as e:
             print(f"[prio] notify failed: {e}")
     return {"moved": done, "failed": [e for e in events if e.get("error")], "wait": plan["wait"],
@@ -4357,6 +4384,8 @@ def rename_instance(cfg, old, new, move_dir=True):
     cfg["by_name"].pop(old, None)
     cfg["by_name"][new] = inst
     save_config(cfg)
+    if bot_history.H is not None:
+        bot_history.H.rename(old, new)
     return {"ok": True, "name": new, "dir": inst["dir"], "moved_dir": moved, "note": note}
 
 
@@ -9409,7 +9438,7 @@ def bot_display_name(inst):
     return inst.get("name") or "?"
 
 
-def notify_event(cfg, key, title, message, force=False, bot=None):
+def notify_event(cfg, key, title, message, force=False, bot=None, hist=None):
     """Fan-out for one fleet-level notification event to ntfy + Apprise + the legacy Discord
     webhook, per settings.notifications. key is one of DEFAULT_NOTIFICATIONS['events'] ('job',
     'watchdog', 'offline', 'online') or 'test' (always force=True, bypasses enabled/batching).
@@ -9418,7 +9447,15 @@ def notify_event(cfg, key, title, message, force=False, bot=None):
     out to every identity personally opted into this exact 'abm' event for this bot via My
     Notifications - sent immediately, independent of the fleet topic's own enabled/batching
     settings, since a person's explicit opt-in is a separate decision from the admin's fleet-wide
-    ntfy config."""
+    ntfy config.
+
+    Everything except the test also goes on the History page, whatever is switched off here; hist = (type, text[, bot])
+    says it in that page's words."""
+    if bot_history.H is not None and key != "test":
+        try:
+            bot_history.H.event(key, title, message, bot, hist)
+        except Exception as e:
+            print(f"[history] {type(e).__name__}: {e}")
     notif = _notifications_cfg(cfg)
     ev = notif["events"].get(key, {"enabled": True, "priority": 3, "tags": ""})
     priority = int(ev.get("priority", 3))
@@ -9924,9 +9961,11 @@ class Scheduler:
             if prev is None or st == prev:
                 continue
             if st == "crashed":
-                notify_event(cfg, "offline", f"🔴 {name} offline", f"{name} crashed or stopped responding", bot=name)
+                notify_event(cfg, "offline", f"🔴 {name} offline", f"{name} crashed or stopped responding", bot=name,
+                             hist=("trouble", "Crashed"))
             elif st == "running" and prev == "crashed":
-                notify_event(cfg, "online", f"🟢 {name} online", f"{name} is back up", bot=name)
+                notify_event(cfg, "online", f"🟢 {name} online", f"{name} is back up", bot=name,
+                             hist=("trouble", "Running again after a crash"))
 
     def _crash_restarts(self, cfg):
         """Start a bot again whose program died, up to max_tries times in a row. A bot that was in game or in the
@@ -9962,7 +10001,8 @@ class Scheduler:
                 rt["gave_up"] = True
                 notify_event(cfg, "watchdog", f"🛑 {name} keeps crashing",
                              f"{name} was restarted {rt['tries']}× and crashed again, so it stays down now. "
-                             "Its console shows why.", bot=name)
+                             "Its console shows why.", bot=name,
+                             hist=("trouble", f"Keeps crashing: stays down after {rt['tries']} restarts"))
                 continue
             rt["tries"] += 1
             rt["last"] = now
@@ -9975,7 +10015,8 @@ class Scheduler:
             self._proc_status[name] = instance_status(inst)
             print(f"[crash-restart] {name}: {res} (try {rt['tries']}/{cr['max_tries']})")
             notify_event(cfg, "watchdog", f"🔁 {name} crashed and was restarted",
-                         f"try {rt['tries']} of {cr['max_tries']}: {res}", bot=name)
+                         f"try {rt['tries']} of {cr['max_tries']}: {res}", bot=name,
+                         hist=("trouble", f"Crashed and was restarted (try {rt['tries']} of {cr['max_tries']})"))
 
     def _restart_timers(self, cfg):
         """Mark the bots whose restart time has come; _due_restarts does the restart once they are offline."""
@@ -10029,7 +10070,8 @@ class Scheduler:
             if t["linked"] and not by_hand:
                 reconnect_after_boot(inst)
             print(f"[restart-timer] {name}: {res}")
-            notify_event(cfg, "job", f"⏱ {name} restarted", f"restart timer: {res}", bot=None)
+            notify_event(cfg, "job", f"⏱ {name} restarted", f"restart timer: {res}", bot=None,
+                         hist=("trouble", "Restarted by its restart timer", name))
 
     def restart_timer_view(self, inst):
         timer = inst.get("restart_timer")
@@ -10214,7 +10256,9 @@ class JobWatch:
         if j.get("partOf") or j.get("repeat") or not (done or j.get("state") == "failed"):
             return
         notify_event(cfg, "job_done" if done else "job_stopped", f"{'✅' if done else '⚠️'} {name}: {j.get('title')}",
-                     str(j.get("notice") or j.get("title") or ""), bot=name)
+                     str(j.get("notice") or j.get("title") or ""), bot=name,
+                     hist=("jobs", str(j.get("title") or "") + (f": {why}" if (why := " · ".join(
+                         str(j[k]) for k in ("reason", "summary") if j.get(k))) else "")))
 
     def view(self, name):
         """The jobs a card can show: not the ones another job runs for itself, and nothing that was switched off."""
@@ -10761,7 +10805,19 @@ class Handler(BaseHTTPRequestHandler):
                              f"Max-Age={SESSION_TTL}{secure}")
 
     # ---- helpers ----
+    def _who(self, princ):
+        """The name the History page shows for somebody using the dashboard."""
+        princ = princ or {}
+        if princ.get("type") == "user":
+            return princ.get("username") or "User"
+        if princ.get("type") == "guest":
+            return ((find_share_by_id(self._cfg(), princ.get("grant_id")) or {}).get("label") or "") + " (share link)"
+        return "Owner"
+
     def _json(self, obj, code=200, cookie=None, clear_cookie=False):
+        did, self._did = getattr(self, "_did", None), None
+        if did and code < 400 and not (isinstance(obj, dict) and obj.get("error")):
+            bot_history.did(self._who(did[0]), did[1], getattr(self, "_body", b""))
         body = json.dumps(obj).encode()
         self.send_response(code)
         self.send_header("Content-Type", "application/json")
@@ -10818,7 +10874,9 @@ class Handler(BaseHTTPRequestHandler):
 
     def _read_body(self):
         n = int(self.headers.get("Content-Length", 0))
-        return self.rfile.read(n) if n else b""
+        body = self.rfile.read(n) if n else b""
+        self._body = body if n < 65536 else b""
+        return body
 
     def _cfg(self):
         return load_config(self.cfg_path)
@@ -10976,7 +11034,7 @@ class Handler(BaseHTTPRequestHandler):
                       "index.html", "v2.html", "v3.html",
                       "control-v4-spatial-map.html",
                       "leaflet.js", "leaflet.css", "view3d.html", "view3d.js", "camwall.html", "camwall.js", "abm-crafter.js", "abm-builder.js", "abm-stations.js",
-                      "abm-timers.js"}
+                      "abm-timers.js", "abm-history.js"}
     MCASSET_FILES = {"models.json", "textures.json"}
     # browser tab / home-screen icons (files in control/icons/), served at the usual root paths
     ICON_FILES = {
@@ -11629,6 +11687,8 @@ class Handler(BaseHTTPRequestHandler):
             return
         except Exception as e:
             return self._json({"offline": True, "error": str(e)[:120]})
+        if is_post and self.command == "POST":
+            bot_history.did(self._who(princ), path, data)
         self.send_response(200)
         self.send_header("Content-Type", ctype)
         self.send_header("Content-Length", str(len(body)))
@@ -11894,6 +11954,14 @@ class Handler(BaseHTTPRequestHandler):
             rt = SCHEDULER.snapshot() if SCHEDULER is not None else {}
             return self._json({"schedules": sched, "runtime": rt})
 
+        # History page: what happened to the bots (owner/admin only; see bot_history.py)
+        if path == "/api/history":
+            if not self._is_owner(princ):
+                return self._json({"error": "forbidden"}, 403)
+            if bot_history.H is None:
+                return self._json({"error": "not running"}, 503)
+            return self._json(bot_history.handle(self._cfg(), q))
+
         # Discord status board settings + pickers (owner/admin only; see discord_board.py)
         if path == "/api/discord" or path.startswith("/api/discord/"):
             if not self._is_owner(princ):
@@ -12139,8 +12207,10 @@ class Handler(BaseHTTPRequestHandler):
         if self.path.startswith("/api/"):
             instance_rows_invalidate()
         try:
+            self._did, self._body = None, b""
             return self._do_post()
         finally:
+            self._did = None
             if self.path.startswith("/api/"):
                 instance_rows_invalidate()
 
@@ -12241,6 +12311,7 @@ class Handler(BaseHTTPRequestHandler):
             return
         if node is not None and not self._is_switcher_path(path):
             return self._proxy_to_node(node)
+        self._did = (princ, path)                     # goes on the History page once the action answered without an error
 
         # Windows host setup, driven from the browser wizard (no command line): Java + start-at-boot.
         # Owner-only and behind the session check above -- both actions change the host. The setup
@@ -13502,6 +13573,7 @@ def serve(cfg_path, host, port):
     global JOBS
     JOBS = JobWatch(cfg_path)
     JOBS.start()
+    bot_history.start(sys.modules[__name__], cfg_path)
     # Discord status board (idles while it's off; settings.discord_bot, page sidebar → Discord)
     discord_board.start(sys.modules[__name__], cfg_path)
     if (cfg["raw"].get("settings", {}).get("discord_bot") or {}).get("enabled"):
@@ -15277,7 +15349,7 @@ body.tf-client #abmNodeBar{display:none}
     <div class="grid" id="grid"></div>
   </div>
   <div id="viewFleet" style="display:none"></div>
-  <div id="viewActivity" style="display:none"></div>
+  <div id="viewHistory" style="display:none"></div>
   <div id="viewTelemetry" style="display:none"></div>
   <div id="viewNotifications" style="display:none"></div>
   <div id="viewDiscord" style="display:none"></div>
@@ -16226,6 +16298,7 @@ body.tf-client #abmNodeBar{display:none}
     <div class="tab active" id="tabLogsBtn" onclick="showTab('logs')">Console</div>
     <div class="tab" id="tabCfgBtn" onclick="showTab('cfg')">Config</div>
     <div class="tab" id="tabTimBtn" onclick="showTab('tim')">Timers</div>
+    <div class="tab owner-only" id="tabHisBtn" onclick="showTab('his')">History</div>
     <div class="tab" id="tabLimBtn" onclick="showTab('lim')">Limits</div>
   </div>
   <div class="body">
@@ -16244,6 +16317,7 @@ body.tf-client #abmNodeBar{display:none}
       </div>
     </div>
     <div id="tabTim" style="display:none"></div>
+    <div id="tabHis" style="display:none"></div>
     <div id="tabLim" style="display:none">
       <div class="hint" id="limCap" style="margin-bottom:.8rem"></div>
       <div class="frow"><div class="flabel">Memory cap <span class="unit">hard</span></div>
@@ -18795,6 +18869,8 @@ function showTab(t){
   $('tabLimBtn').classList.toggle('active',t==='lim');
   $('tabTimBtn').classList.toggle('active',t==='tim');
   $('tabTim').style.display=t==='tim'?'':'none';
+  $('tabHisBtn').classList.toggle('active',t==='his');
+  $('tabHis').style.display=t==='his'?'':'none';
   $('tabLogs').style.display=t==='logs'?'':'none';
   $('tabCfg').style.display=t==='cfg'?'':'none';
   $('tabLim').style.display=t==='lim'?'':'none';
@@ -18806,6 +18882,7 @@ function showTab(t){
   else if(t==='cfg'){loadCfg();}
   else if(t==='lim'){renderLimits();}
   else if(t==='tim'){timOpen(CUR);}
+  else if(t==='his'){hisOpen(CUR);}
 }
 function renderPresetBar(){
   const bar=$('presetBar'); if(!bar)return;
@@ -19636,7 +19713,7 @@ function navModel(){
     {ic:'▦',lbl:'Dashboard',view:'dashboard'},
     {ic:'▣',lbl:'Cam Wall',act:'openCamWall()',open:true},
     {ic:'❖',lbl:'Fleet',view:'fleet',own:true},
-    {ic:'⚡',lbl:'Activity',view:'activity',pip:cr||null,pipwarn:true,own:true},
+    {ic:'🕘',lbl:'History',view:'history',pip:cr||null,pipwarn:true,own:true},
     {ic:'🔔',lbl:'Notifications',view:'notifications'},
     {ic:'💬',lbl:'Discord',view:'discord',own:true},
     {g:'Infrastructure',own:true},
@@ -19706,7 +19783,7 @@ function renderSidebar(ui){
   if(style!=='cmd') h+=sbBox();
   if(style==='cmd'){
     h+='<div class="spalette" onclick="openPalette()">🔍 Search bots… <span class="kbd">⌘K</span></div>';
-    h+='<div class="salert" id="sbAlert" onclick="showView(\'activity\')">checking…</div>';
+    h+='<div class="salert" id="sbAlert" onclick="showView(\'history\')">checking…</div>';
   }
   h+=navHtml();
   if(style==='cmd'){ h+='<div class="roster" id="sbRoster"></div>'; }
@@ -19735,7 +19812,7 @@ function placeMeta(){
 function renderSlimTop(){
   const top=$('slimTop'); parkMeta(); if(!top||top.style.display==='none'){ placeMeta(); return; }
   const T={dashboard:['Dashboard','your bots on this box'],fleet:['Fleet','multi-box overview'],
-    activity:['Activity & alerts','live snapshot'],telemetry:['Telemetry','bot detail'],
+    history:['History','what happened to your bots'],telemetry:['Telemetry','bot detail'],
     discord:['Discord','live bot-status board']};
   const t=T[CURVIEW]||['Dashboard',''];
   top.innerHTML=`<div><div class="pt">${esc(t[0])}</div><div class="sub">${esc(t[1])}</div><div id="metaSlotSlim"></div></div><div class="sp"></div>`
@@ -19880,11 +19957,11 @@ function updateSidebarLive(){
   }
   const a=$('sbAlert');
   if(a){
-    a.textContent=cr?('⚠ '+cr+' crashed — see Activity'):'✓ all systems normal';
+    a.textContent=cr?('⚠ '+cr+' crashed, see History'):'✓ all systems normal';
     a.style.color=cr?'var(--warn)':'var(--dim)';
     a.style.borderColor=cr?'#5a3b1f':'var(--line)';
   }
-  const av=document.querySelector('#sidebar .nav a[data-view="activity"]');
+  const av=document.querySelector('#sidebar .nav a[data-view="history"]');
   if(av){ let pip=av.querySelector('.pip');
     if(cr){ if(!pip){ pip=document.createElement('span'); pip.className='pip warn'; av.appendChild(pip); } pip.textContent=cr; pip.style.display=''; }
     else if(pip){ pip.style.display='none'; } }
@@ -19892,13 +19969,13 @@ function updateSidebarLive(){
 
 function showView(name,arg){
   CURVIEW=name;
-  ['Dashboard','Fleet','Activity','Telemetry','Notifications','Discord'].forEach(v=>{
+  ['Dashboard','Fleet','History','Telemetry','Notifications','Discord'].forEach(v=>{
     const el=$('view'+v); if(el) el.style.display=(v.toLowerCase()===name)?'':'none';
   });
   if(telTimer&&name!=='telemetry'){clearInterval(telTimer);telTimer=null;}
   if(name==='dashboard'){ refresh(); }
   else if(name==='fleet'){ loadFleetView(); }
-  else if(name==='activity'){ loadActivityView(); }
+  else if(name==='history'){ loadHistoryView(); }
   else if(name==='telemetry'){ openTelemetry(arg); }
   else if(name==='notifications'){ loadMyNotificationsView(); }
   else if(name==='discord'){ loadDiscordView(); }
@@ -19968,39 +20045,6 @@ async function reconnectBox(name,btn){
   if(d&&!d.reachable){ alert('Still offline'+(d.error?(': '+d.error):'.')); }
   // refresh whichever view called this — the Boxes modal or the separate Fleet page
   if($('boxScrim')&&$('boxScrim').classList.contains('open')) loadBoxes(); else loadFleetView();
-}
-
-async function loadActivityView(){
-  const el=$('viewActivity');
-  const list=Object.values((typeof INSTMAP!=='undefined'&&INSTMAP)||{});
-  const t=thr(); let evs=[];
-  list.filter(i=>i.status==='crashed').forEach(i=>evs.push({sev:'crit',bot:i.name,m:'crashed — needs a restart'}));
-  list.filter(i=>i.status==='running'&&i.stats).forEach(i=>{
-    const cores=(typeof HOST!=='undefined'&&HOST&&HOST.cpus)||1, memTotal=(typeof HOST!=='undefined'&&HOST&&HOST.mem_total)||0;
-    if(i.stats.cpu_pct!=null && i.stats.cpu_pct>=t.cpu_pct*cores) evs.push({sev:'warn',bot:i.name,m:'high CPU — '+i.stats.cpu_pct+'%'});
-    if(memTotal && i.stats.rss && (100*i.stats.rss/memTotal)>=t.mem_pct) evs.push({sev:'warn',bot:i.name,m:'high memory — '+fmtBytes(i.stats.rss)});
-  });
-  let ph=null; try{ ph=await api('/api/proxies/health','POST',{}); }catch(e){}
-  const phrows=(ph&&(ph.errored||ph.results||ph.instances))||[];
-  (Array.isArray(phrows)?phrows:[]).forEach(r=>{
-    const nm=r.name||r.instance||r; if(nm) evs.push({sev:'warn',bot:nm,m:'proxy issue detected — '+(r.sample||r.reason||'check the console')});
-  });
-  const run=list.filter(i=>i.status==='running');
-  run.forEach(i=>evs.push({sev:'ok',bot:i.name,m:'running'+((i.stats&&i.stats.cpu_pct!=null)?(' · '+i.stats.cpu_pct+'% cpu'):'')}));
-  const crashed=list.filter(i=>i.status==='crashed').length;
-  const warns=evs.filter(e=>e.sev==='warn').length;
-  const ord={crit:0,warn:1,info:2,ok:3};
-  evs.sort((a,b)=>ord[a.sev]-ord[b.sev]);
-  const feed=evs.map(e=>`<div class="ev ${e.sev}"><div class="when">now</div><div class="edot"></div><div class="eb"><div class="m"><span class="tag">${esc(e.bot)}</span>${esc(e.m)}</div></div></div>`).join('')||'<div class="hint" style="padding:1rem">No activity.</div>';
-  el.innerHTML=`<div class="pagehd"><h1>Activity &amp; alerts</h1><span class="sub">live snapshot of this box</span></div>
-    <div class="sumstrip">
-      <div class="s ${crashed?'bad':''}"><div class="k">Crashed</div><div class="v">${crashed}</div></div>
-      <div class="s ${warns?'warnv':''}"><div class="k">Warnings</div><div class="v">${warns}</div></div>
-      <div class="s good"><div class="k">Running</div><div class="v">${run.length}</div></div>
-      <div class="s"><div class="k">Total bots</div><div class="v">${list.length}</div></div>
-    </div>
-    <div class="filters"><span class="hint">Derived live from current status, resource thresholds and proxy-console scan. A persistent event log is coming in v1.6.</span></div>
-    <div class="panel"><div class="feed">${feed}</div></div>`;
 }
 
 function telTilesHtml(i){
@@ -20114,7 +20158,7 @@ function palItems(){
   ];
   const views=[
     {ic:'▦',lbl:'Dashboard',go:()=>showView('dashboard')},{ic:'❖',lbl:'Fleet',go:()=>showView('fleet')},
-    {ic:'⚡',lbl:'Activity & alerts',go:()=>showView('activity')},
+    {ic:'🕘',lbl:'History',go:()=>showView('history')},
     {ic:'▣',lbl:'Cam Wall',go:()=>openCamWall()},
   ];
   (side?views.concat(modal):modal).forEach(p=>items.push(Object.assign({kind:'page'},p)));
@@ -22011,6 +22055,7 @@ window.addEventListener('focus',()=>refresh());
 <script src="/control/abm-item-catalog.js"></script>
 <script src="/control/abm-stations.js"></script>
 <script src="/control/abm-timers.js"></script>
+<script src="/control/abm-history.js"></script>
 </body>
 </html>
 """

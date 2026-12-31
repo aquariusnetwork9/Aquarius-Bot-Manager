@@ -127,9 +127,10 @@ A quick map of the surface — each links to its wiki page for the full guide.
 - **Jailed file manager** — browse / edit / rename / delete files (incl. upload/download and cross-box transfer), realpath-jailed to an allowlist of roots.
 - **Access control** — shareable guest links, named user accounts with roles + per-bot scopes, and per-user fine-grained module/console/lifecycle permissions. [Security →](https://github.com/aquariusnetwork9/Aquarius-Bot-Manager/wiki/Security)
 - **Multi-VPS controller** — drive your other boxes from one tab over SSH tunnels; DigitalOcean connect / provision / destroy. [Multi-VPS Controller →](https://github.com/aquariusnetwork9/Aquarius-Bot-Manager/wiki/Multi-VPS-Controller)
+- **History** — 30 days of disconnects with reasons, queue times, deaths, crashes, jobs, proxy changes and who did what, plus a list of what needs you now. [Usage →](https://github.com/aquariusnetwork9/Aquarius-Bot-Manager/wiki/Usage#history)
 - **Jobs** — each card shows what its bot is working on and how the last job ended: finished, or stopped early and why, with phone alerts. [Usage →](https://github.com/aquariusnetwork9/Aquarius-Bot-Manager/wiki/Usage#jobs)
 - **Timers & crash restart** — per bot: restart after a crash, a restart schedule that waits until the bot is offline, commands on a timer and online times. [Usage →](https://github.com/aquariusnetwork9/Aquarius-Bot-Manager/wiki/Usage#timers-and-crash-restart)
-- **Appearance** — themes, a custom background image, density, selectable fonts, and a selectable sidebar (icon rail / full / command center, left or right) with dedicated Fleet, Activity and per-bot Telemetry pages and a ⌘K command palette.
+- **Appearance** — themes, a custom background image, density, selectable fonts, and a selectable sidebar (icon rail / full / command center, left or right) with dedicated Fleet, History and per-bot Telemetry pages and a ⌘K command palette.
 - **Self-update & backup** — in-place `git pull` self-update (bots untouched) with an "update available" badge and an optional daily timer; portable config backup/restore.
 - **Live viewer** — a textured 3D view, a live map and the bot's inventory for AquariusProxy bots.
 - **Builder** — upload schematics, preview them in 3D, check materials and run the bot's builder; a ghost of the build in the live 3D view. [Builder →](https://github.com/aquariusnetwork9/Aquarius-Bot-Manager/wiki/Builder)
@@ -191,6 +192,7 @@ abm serve --host 127.0.0.1 --port 8765   # run the web UI
 
 - `manager.py` — the program (CLI + web server, single source of truth)
 - `route_rank.py` — route ping: measures each proxy's route to 2b2t and ranks them
+- `bot_history.py` — History page: outages from the bots' logs, crashes, jobs, proxy changes and who did what
 - `bot_api.py` — read-only bot API (`/api/bot/...`) for status boards
 - `platform_win.py` — the Windows process supervisor (background bots, scheduled task, Job Objects)
 - `Start Aquarius Bot Manager.bat` / `bootstrap_win.ps1` — the Windows start file and its first-run bootstrap
@@ -199,7 +201,7 @@ abm serve --host 127.0.0.1 --port 8765   # run the web UI
 - `schematic_io.py` — reads .litematic / .nbt / .schem, converts to .nbt, counts materials (Builder tab)
 - `schema.py` — curated AquariusProxy/ZenithProxy config schema for the structured editor
 - `abm` — short CLI wrapper (`abm restart bot1`)
-- `control/` — the Live Control Surface, 3D view, Crafter tab (`abm-crafter.js`), Builder tab (`abm-builder.js`) and Timers tab (`abm-timers.js`) served by the manager
+- `control/` — the Live Control Surface, 3D view, Crafter tab (`abm-crafter.js`), Builder tab (`abm-builder.js`) and Timers tab (`abm-timers.js`), History page (`abm-history.js`) served by the manager
 - `fleet.py` — **experimental** multi-droplet fleet controller (DigitalOcean); `abmfleet` is its wrapper
 - `install.sh` / `cloud-init.yaml` — fresh-VPS installer + first-boot provisioning template
 - `aquarius-bot-manager*.service` — systemd units (web UI + boot autostart, Linux)
@@ -222,7 +224,7 @@ By default the manager binds **`127.0.0.1`** and is reached over an SSH tunnel. 
 ```bash
 python3 manager.py serve --host 127.0.0.1 --port 8765   # run the web UI locally
 python3 -m py_compile manager.py                        # syntax check
-python3 test_proxyfix.py . && python3 test_route_rank.py .   # proxy fixer + route ping tests
+python3 test_proxyfix.py . && python3 test_route_rank.py . && python3 test_history.py .   # proxy fixer, route ping, history
 ```
 
 The VPSes track `main` and update via `abm selfupdate` (`git pull --ff-only` + a `KillMode=process` restart, so bots survive). Tagged **[Releases](https://github.com/aquariusnetwork9/Aquarius-Bot-Manager/releases)** are cut for downloaders.

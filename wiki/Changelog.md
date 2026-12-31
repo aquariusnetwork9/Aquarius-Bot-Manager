@@ -62,12 +62,19 @@ Downloads are on the [Releases page](https://github.com/aquariusnetwork9/Aquariu
 - Two new phone alerts, **Job finished** and **Job stopped early**. They're on if you use phone alerts. Switch them in **Settings → Notifications**, or per bot under **My Notifications**.
 - New **Job** filter above the cards, for example to see every bot that stopped early.
 
+**History page** ([guide](Usage#history)) — replaces the Activity page
+- **Needs attention**: crashed bots, jobs that stopped early, bots that can't log in or keep failing to get back in, and proxy problems, each with a button to deal with it.
+- **Timeline** of the last 30 days: every disconnect with its reason and how long the bot was gone, queue times, deaths, crashes, restarts, jobs, proxy changes, and who started, stopped or changed a bot. Many bots dropping together, for example when the server restarts, are one line.
+- Filter by bot, type and day. Each bot's drawer has the same list in **⋯ → History**.
+- It fills itself from the bots' logs the first time, so the last 30 days are there right away.
+
 **Textured 3D view for every Minecraft version**
 - The live 3D view, its pop-out and the [Cam Wall](Cam-Wall) use the textures of the bot's own Minecraft version instead of always 1.21.4.
 - If this machine doesn't have them yet, the view says so and owners and admins can build them with one click. It downloads the game files from Mojang and takes a minute or two.
 - ZenithProxy bots need the [ABM bridge plugin](https://github.com/aquariusnetwork9/zenith-abm-bridge/releases) for it; the newest version also covers Minecraft 26.
 
 **Fixed**
+- Bots were shown with a proxy problem when only their update check had timed out, or when somebody wrote about proxies in chat. A proxy error from before the bot got back in no longer counts either. This also fixes who **Errored only** picks on the Proxies page.
 - Building 3D textures from the dashboard on Windows ended as "failed" even when it had worked.
 - 💬 Discord page: the bot's picture stays current after you change it in Discord.
 - Control Surface: a click could get lost without a message when the bot was just saving its settings, most often when changing several things quickly. The command now goes through, or the panel says that the bot is offline.

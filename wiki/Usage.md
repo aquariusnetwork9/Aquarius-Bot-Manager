@@ -34,6 +34,24 @@ A card shows what its bot is working on, for example crafting, enchanting, build
 
 Point at the line for details. **Filter → Job** finds every bot that's working, finished or stopped early. To hear about it on your phone, see [[Notifications]]. Needs the next AquariusProxy release.
 
+## History
+
+**🕘 History** in the sidebar shows what happened while you weren't looking. Only the owner and admins see it.
+
+![History](https://raw.githubusercontent.com/wiki/aquariusnetwork9/Aquarius-Bot-Manager/history.png)
+
+**Needs attention** at the top lists bots that need you now: crashed, a job stopped early, can't log in, keeps failing to get back in, or a proxy problem. The buttons take you to the fix.
+
+The timeline below keeps 30 days:
+
+- **Connection**: each disconnect with its reason, how long the bot was gone and how often it tried, and how long it waited in the queue. When many bots drop together, they're one line. Click **show** to open it.
+- **Deaths & crashes**: also restarts and failed logins.
+- **Jobs**: finished, or stopped early and why. See [Jobs](#jobs).
+- **Proxies**: replaced proxies and new proxy logins.
+- **People**: who started, stopped, connected or changed a bot in the dashboard, and who took control of it in game. Commands are counted but never stored, because they can contain passwords.
+
+Click a bot's name to see only that bot, or open **⋯ → History** on its card. The history is a file next to `instances.json` (`instances.json.history.db`). Delete it while the manager is stopped to start over.
+
 ## A bot's drawer
 
 Click **⋯** on a card to open its drawer:
