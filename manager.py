@@ -6741,6 +6741,7 @@ CONTROL_MODULES = [
     ("elytra", "Elytra Autopilot", "ElytraPilot", "control"),
     ("trader", "Villager Trading", "VillagerTrader", "control"),
     ("roller", "Villager Roller", "VillagerRoller", "control"),
+    ("sorter", "Sorter", "Sorter", "control"),
     ("pearl", "Pearl Stasis", "PearlManager", "control"),
     ("stash", "Stash Manager", "StashScanner", "control"),
     ("miner", "Auto Miner", "AquariusMiner", "control"),
@@ -6801,6 +6802,8 @@ _BUILDER_CMDS = {"litematica", "lite", "schematic"}
 _RENAMER_CMDS = {"rename", "renamer", "namer"}
 _BUNDLE_CMDS = {"bundlemaker", "bundles"}
 _ROLLER_CMDS = {"villagerroller", "roller"}
+_SORTER_CMDS = {"sorter", "sort"}
+_SORTER_USE = {"on", "off", "room", "groups"}
 _ROLLER_USE = {"on", "off", "scan", "status", "list", "offers", "force"}   # the rest changes its settings
 
 
@@ -11413,6 +11416,9 @@ class Handler(BaseHTTPRequestHandler):
             if head in _ROLLER_CMDS:
                 arg = ((body.get("command") or "").split() + ["", ""])[1].lower()
                 return bool(can_use("roller") if arg in _ROLLER_USE else can_config("roller"))
+            if head in _SORTER_CMDS:
+                arg = ((body.get("command") or "").split() + ["", ""])[1].lower()
+                return bool(can_use("sorter") if arg in _SORTER_USE else can_config("sorter"))
             m = _TOGGLE_RE.match((body.get("command") or "").strip())
             if not m:
                 return False

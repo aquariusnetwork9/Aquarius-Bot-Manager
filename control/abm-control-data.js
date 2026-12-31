@@ -144,6 +144,24 @@ const MODULES = [
       T('Discord message for every find','toggle',true,{p:'notifyDiscord'}),T('Disconnect when finished','toggle',false,{p:'autoDisconnect'})]},
   ]},
 
+/* The board (what every chest is for, what the bot keeps) is drawn live by control-live.js into the sorterBoard signature. */
+{ id:'sorter', name:'Sorter', raw:'Sorter', icon:'🗃️', cat:'control',
+  tag:'Puts what the bot carries into the right chests', status:'idle', sdot:'', enabled:false,
+  metric:'Reading the bot…', hint:'Stand the bot in the storage room. Signs and item frames on the chests say what goes where.', signature:'sorterBoard',
+  actions:[['go','▶ Put things away'],['danger','■ Stop']],
+  groups:[
+    {title:'What goes where', open:true, rows:[
+      T('Keep tools, armor, totems, rockets and a stack of food','toggle',true,{p:'keepGear'}),
+      T('Chests without a sign get what is already in them','toggle',true,{p:'byContents'}),
+      T('Start an empty chest when nothing fits','toggle',true,{p:'fillEmpty'})]},
+    {title:'Area', open:true, rows:[
+      T('Chests within','num',16,{unit:'blocks',p:'radius',hint:'max 48'}),
+      T('How far below the bot','num',4,{unit:'blocks',p:'bandDown'}),T('How far above the bot','num',6,{unit:'blocks',p:'bandUp'}),
+      T('Pick up items on the floor within','num',0,{unit:'blocks',p:'collectRadius',hint:'0 = off'})]},
+    {title:'When the server is slow', open:false, rows:[
+      T('Wait between clicks','num',2,{unit:'ticks',p:'clickDelayTicks'}),T('Wait after a chest opens','num',10,{unit:'ticks',p:'settleTicks'})]},
+  ]},
+
 { id:'pearl', name:'Pearl Stasis', raw:'PearlManager', icon:'🔮', cat:'control',
   tag:'Ender-pearl stasis loader', status:'idle', sdot:'warn', enabled:false,
   metric:'3 pearls stored · default “base” · player johannes', hint:'Pearl stasis chambers plotted below. Click one to load it.', pinKind:'pearl',

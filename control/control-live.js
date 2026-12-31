@@ -170,6 +170,7 @@
     refreshHeaderStatus();
     try{ refreshKitStatus(); }catch(e){}   // live-update the Kit Maker status panel between full renders
     try{ encSync(); }catch(e){}            // Auto Enchanter: plan list, station diagram
+    if(cur==='sorter'){ try{ soBoard(); }catch(e){ console.error(e); } }   // Sorter: what every chest is for
     if(cur==='roller'){ try{ rlBoard(); }catch(e){ console.error(e); } }   // Villager Roller: the whole board
   }
   function pollState(){
@@ -198,6 +199,7 @@
     }
     var tg=$('.enbox .tgl'); if(tg) tg.classList.toggle('on', !!m.enabled);
     if(cur==='kitmaker'){ var st=kitStatus(), mt=$(LO.metric); if(st && mt) mt.textContent=kmMetric(st); }   // live, not the mockup's line
+    if(cur==='sorter'){ var so=soStatus(), sm=$(LO.metric); if(sm) sm.textContent = so ? soMetric(so) : LIVE.connected ? 'Needs a newer AquariusProxy' : 'The bot is offline'; }
     if(cur==='roller'){ var rs=rlStatus(), rm=$(LO.metric); if(rm) rm.textContent = rs ? rlMetric(rs) : LIVE.connected ? 'Needs a newer AquariusProxy' : 'The bot is offline'; }
     if(cur==='enchanter'){ var es=encStatus(), em=$(LO.metric);
       if(em) em.textContent = es ? encMetric(es) : (LIVE.connected ? 'Live status needs a newer AquariusProxy build (settings below still work)' : em.textContent); }
@@ -235,8 +237,7 @@
     rlSig[key]=sig; el.innerHTML=html; wireKitIcons(el); if(wire) wire(el);
     if(id && (ae=document.getElementById(id))){ ae.focus(); if(ae.value) ae.setSelectionRange(ae.value.length,ae.value.length); }   // what is typed in the add box is kept
   }
-  function rlBoard(){
-    var box=document.getElementById('rollerBoard'); if(!box) return;
+  function rlCss(){
     if(!document.getElementById('rlCss')){ var c=document.createElement('style'); c.id='rlCss'; c.textContent=
       '.rlPart{border:1px solid var(--line,#1d2730);border-radius:12px;padding:.8rem .9rem;margin-bottom:.7rem;background:#ffffff05}.rlPart h4{margin:0 0 .55rem;font-size:.86rem;display:flex;gap:.5rem;align-items:baseline}'+
       '.rlPart h4 span{font-size:.7rem;font-weight:400;color:var(--dim,#7b8a98)}.rlNum{display:grid;grid-template-columns:repeat(auto-fit,minmax(92px,1fr));gap:.5rem}'+
@@ -249,6 +250,10 @@
       '.rlTag{font-size:.68rem;border-radius:99px;padding:.12rem .5rem;border:1px solid var(--line,#1d2730);color:var(--dim,#7b8a98);white-space:nowrap}.rlTag.ok{color:var(--acc,#3ddc97);border-color:var(--acc-dim,#1f7a55)}.rlTag.warn{color:#ffb454;border-color:#5a3b1f}'+
       '.rlWarn{color:#ffb454;font-size:.74rem;margin-top:.5rem}.rlBar{display:flex;flex-wrap:wrap;gap:.4rem;margin-top:.6rem;align-items:center}.rlLog{max-height:260px;overflow:auto}.rlBar input[type=text]{flex:1 1 150px;min-width:0}';
       document.head.appendChild(c); }
+  }
+  function rlBoard(){
+    var box=document.getElementById('rollerBoard'); if(!box) return;
+    rlCss();
     var st=rlStatus(), can=moduleConfig('roller'), use=moduleUse('roller');
     if(!box.firstChild) rlSig={};                                   // the layout was drawn again
     if(!st){
@@ -344,6 +349,78 @@
     /* offers seen */
     var rec=st.recent||[], tone={found:'ok','too expensive':'warn','level too low':'warn'};
     rlPart(box,'rec',JSON.stringify(rec),'<h4>Last offers</h4><div class="rlLog">'+(rec.length?rec.map(function(r){ return '<div class="rlRow"><div class="nm" style="font-weight:400">'+esc(r.text)+'<small>'+new Date(r.time).toLocaleTimeString()+'</small></div><span class="rlTag '+(tone[r.verdict]||'')+'">'+esc({no:'not wanted',start:'before the first roll',locked:'has traded'}[r.verdict]||r.verdict)+'</span></div>'; }).join(''):'<div class="rlDim">Every offer the bot reads shows up here.</div>')+'</div>');
+  }
+
+  /* ===================== Sorter — what every chest is for, what the bot keeps =====================
+     From modules[].status (AquariusProxy Sorter.statusJson), changed with `sorter ...` commands. */
+  var SO_SPECIAL=['everything else','unsorted','private'], soPick='';
+  function soStatus(){ var s=LIVE.modStatus && LIVE.modStatus.sorter; return s && typeof s==='object' ? s : null; }
+  function soCap(t){ return t ? t.charAt(0).toUpperCase()+t.slice(1) : ''; }
+  function soMetric(st){
+    if(st.running || st.text!=='idle') return soCap(st.text);
+    var n=(st.chests||[]).length;
+    return n ? n+' chest'+(n===1?'':'s')+' in range' : LIVE.connected ? 'No chests in range' : 'The bot is offline';
+  }
+  function soCmd(c){ return runCommand('sorter '+c,{label:'Sorter',quiet:true}).then(function(d){
+    var no=d && d.title && /^(Not Done|Unknown Item)/.test(d.title);
+    toast(no ? (d.title==='Not Done' ? 'The bot doesn’t know that item or group' : d.title) : (d&&d.title)||'Done', no?'err':'ok', no?4200:undefined);
+    return fetchConfig(); }).then(function(){ setTimeout(pollState,250); }); }
+  function soBoard(){
+    var box=document.getElementById('sorterBoard'); if(!box) return;
+    rlCss();
+    var st=soStatus(), can=moduleConfig('sorter');
+    if(!box.firstChild) rlSig={};
+    if(!st){
+      rlPart(box,'none',String(LIVE.connected),'<h4>Sorter</h4><div class="rlDim">'+(LIVE.connected ? 'This bot needs a newer AquariusProxy for the Sorter.' : 'The bot is offline.')+'</div>');
+      return;
+    }
+    var gone=box.querySelector('[data-rl="none"]'); if(gone) gone.remove();
+    var cfg=getPath(LIVE.config||{},'client.extra.sorter')||{}, keep=cfg.keep||{};
+    var rank={input:0,items:1,rest:2,none:3,unknown:3}, list=(st.chests||[]).slice().sort(function(a,b){
+      return rank[a.kind]-rank[b.kind] || (a.label||'').localeCompare(b.label||'') || a.pos[0]-b.pos[0] || a.pos[2]-b.pos[2] || a.pos[1]-b.pos[1]; });
+    var signs=list.filter(function(c){ return c.label && c.kind!=='unknown'; }).length;
+    rlPart(box,'chests',JSON.stringify([list,can,st.groups]),'<h4>Chests <span>'+(list.length ? list.length+' in range, '+signs+' with a sign, an item frame or a rule' : 'none in range')+'</span></h4>'+
+      '<div class="rlLog" style="max-height:420px">'+(list.length ? list.map(function(c,i){
+        var name = c.kind==='input' ? 'To be sorted' : c.kind==='rest' ? 'Everything else' : c.kind==='items' ? soCap(c.label) : c.kind==='unknown' ? 'Sign without an item' : 'No sign';
+        var holds = c.inside ? (c.inside.length ? 'holds '+c.inside.join(', ') : 'empty') : '';
+        var note = c.kind==='input' ? 'the bot takes these things out and puts them away' : c.kind==='items'||c.kind==='rest' ? holds : holds || 'the bot looks inside when it has to';
+        return '<div class="rlRow" data-i="'+i+'"><div class="nm">'+esc(name)+'<small><span class="coordv">'+c.pos.join(' ')+'</span>'+(note?' · '+esc(note):'')+'</small></div>'+
+          (c.rule ? '<span class="rlTag ok" title="Set here. It counts more than a sign">rule</span>' : '')+
+          (can ? '<input type="text" list="soWhat" data-f="what" placeholder="What goes in here" value="'+esc(c.rule||'')+'" style="width:150px">'+(c.rule ? '<button class="rlB" data-a="clear" title="Go by the sign again">✕</button>' : '') : '')+'</div>';
+      }).join('') : '<div class="rlDim">Stand the bot in your storage room.</div>')+'</div>'+
+      '<datalist id="soWhat">'+SO_SPECIAL.concat(st.groups||[]).map(function(g){ return '<option value="'+esc(g)+'">'; }).join('')+'</datalist>'+
+      '<div class="rlDim" style="margin-top:.6rem">Write on a sign or in the box: an item (oak logs), several (diamonds, emeralds) or a group (ores, food, mob drops). “Everything else” takes what has no other place, “Unsorted” is emptied by the bot, “Private” is left alone. Private chests aren’t in this list.</div>'+
+      privateRules(),
+      function(el){
+        [].forEach.call(el.querySelectorAll('.rlRow[data-i]'),function(r){ var c=list[+r.dataset.i], at=c.pos.join(' ');
+          var inp=r.querySelector('[data-f]'), x=r.querySelector('[data-a]');
+          if(inp) inp.onchange=function(){ var v=this.value.trim(); this.blur(); rlSig.chests='busy'; if(v || c.rule) soCmd('chest '+at+' '+(v||'clear')).catch(function(){}); };
+          if(x) x.onclick=function(){ rlSig.chests='busy'; soCmd('chest '+at+' clear').catch(function(){}); }; });
+        [].forEach.call(el.querySelectorAll('[data-free]'),function(b){ b.onclick=function(){ rlSig.chests='busy'; soCmd('chest '+this.dataset.free+' clear').catch(function(){}); }; });
+      });
+    /* rules for chests that are not in the list: private ones, or out of range */
+    function privateRules(){
+      var shown={}; list.forEach(function(c){ shown[c.pos.join(' ')]=1; });
+      var rest=Object.keys(cfg.chests||{}).filter(function(k){ return !shown[k]; });
+      return rest.length ? '<div class="rlBar"><span class="rlDim">Rules for other chests:</span>'+rest.map(function(k){ return can ? '<button class="rlB" data-free="'+esc(k)+'" title="Remove">'+esc(k+': '+cfg.chests[k])+' ✕</button>' : '<span class="rlTag">'+esc(k+': '+cfg.chests[k])+'</span>'; }).join('')+'</div>' : '';
+    }
+
+    var ks=Object.keys(keep).sort();
+    rlPart(box,'keep',JSON.stringify([keep,can,cfg.keepGear]),'<h4>The bot keeps <span>'+(cfg.keepGear!==false ? 'its gear, and what you add here, in whole stacks' : 'only what you add here, in whole stacks')+'</span></h4>'+
+      (ks.length ? ks.map(function(k){ return '<div class="rlRow" data-k="'+esc(k)+'">'+kitIcon(k,22)+'<div class="nm">'+esc(kmPretty(k))+(keep[k]===0?'<small>always put away</small>':'')+'</div><label>Keep <input type="number" min="0" max="2304" value="'+keep[k]+'"'+(can?'':' disabled')+'></label>'+(can?'<button class="rlB" data-a="del" title="Remove">🗑</button>':'')+'</div>'; }).join('') : '')+
+      (can ? '<div class="rlBar"><input type="text" id="soAdd" placeholder="Item, e.g. Obsidian"><button class="rlB go" data-a="add">＋ Add</button></div>' : ''),
+      function(el){
+        [].forEach.call(el.querySelectorAll('.rlRow[data-k]'),function(r){ var k=r.dataset.k;
+          var n=r.querySelector('input'), d=r.querySelector('[data-a]');
+          n.onchange=function(){ var v=Math.max(0,Math.min(2304,parseInt(this.value,10)||0)); this.value=v; this.blur(); rlSig.keep='busy'; soCmd('keep '+k+' '+v).catch(function(){}); };
+          if(d) d.onclick=function(){ rlSig.keep='busy'; soCmd('keep '+k+' clear').catch(function(){}); }; });
+        var inp=el.querySelector('#soAdd'); if(!inp) return;
+        if(soPick) inp.value=soPick;
+        inp.oninput=function(){ soPick=this.value; };
+        function add(){ var q=inp.value.trim().toLowerCase().replace(/^minecraft:/,'').replace(/\s+/g,'_'); if(!q){ inp.focus(); return; } soPick=''; inp.value=''; inp.blur(); soCmd('keep '+q+' 64').catch(function(){}); }
+        inp.onkeydown=function(e){ if(e.key==='Enter') add(); };
+        el.querySelector('[data-a="add"]').onclick=add;
+      });
   }
 
   function kmMetric(st){
@@ -2270,6 +2347,7 @@
     wireLivePickers();                                             // make the chip+dropdown pickers live + persistent
     if(cur==='trader'){ buildListEditor(); buildGroupsPanel(); }   // trader: trades editor (right) + groups (left)
     else if(cur==='kitmaker'){ buildKitMaker(); }                 // kit maker: live grid (left) + setup/status (right)
+    else if(cur==='sorter'){ soBoard(); }                         // sorter: chests and what the bot keeps
     else if(cur==='roller'){ rlBoard(); }                         // villager roller: wanted list, villagers, finds, offers
     else if(cur==='enchanter'){ try{ encStation(); encWrapList(); }catch(e){} }  // enchanter: live station + full plan lines
     else if(cur==='pearl' && buildPearlPanel()){}                 // pearl: the bot's real PearlPlus pearls, per player
