@@ -5255,6 +5255,44 @@ def import_pearlplus_plugin_data(directory, log=print):
     return added
 
 
+def _viewer_section(directory):
+    with open(os.path.join(directory, "config.json"), encoding="utf-8") as f:
+        return (json.load(f).get("server") or {}).get("viewer")
+
+
+def import_trader_plugin_data(directory, log):
+    """Carry the VillagerTrader plugin's trades over to AquariusProxy's built-in trader, which uses the same
+    fields. A trade whose name the built-in list already has is left alone. The bot must be stopped."""
+    src = os.path.join(directory, "plugins", "config", "villager-trader.json")
+    cfg_file = os.path.join(directory, "config.json")
+    if not os.path.isfile(src) or not os.path.isfile(cfg_file):
+        return 0
+    with open(src, encoding="utf-8") as f:
+        old = json.load(f)
+    with open(cfg_file, encoding="utf-8") as f:
+        conf = json.load(f)
+    old_trades = old.get("trades") or {}
+    if not isinstance(old_trades, dict) or not old_trades:
+        return 0
+    vt = conf.setdefault("client", {}).setdefault("extra", {}).setdefault("villagerTrader", {})
+    trades = vt.setdefault("trades", {})
+    if not trades:                      # nothing set up yet: take the plugin's own switches too
+        for k in ("enabled", "waitForInteractTimeoutTicks", "logTradeStatusToDiscord"):
+            if k in old:
+                vt[k] = old[k]
+    added = [k for k in old_trades if k not in trades]
+    if not added:
+        return 0
+    for k in added:
+        trades[k] = old_trades[k]
+    tmp = cfg_file + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(conf, f, indent=2)
+    os.replace(tmp, cfg_file)
+    log(f"villager trades: imported {len(added)} from the VillagerTrader plugin into the built-in one")
+    return len(added)
+
+
 def migrate_to_aquarius(cfg_path, name, native=False):
     """Migrate a ZenithProxy bot to AquariusProxy IN PLACE, keeping config.json + the account
     (mc_auth_cache.json). Background job; poll MIGRATE_JOB.
@@ -5307,12 +5345,10 @@ def migrate_to_aquarius(cfg_path, name, native=False):
 
             # 2) stop
             was_running = instance_status(inst) == "running"
-            log("stopping bot…")
-            stop(inst)
-            for _ in range(30):
-                if instance_status(inst) != "running":
-                    break
-                time.sleep(0.5)
+            was_connected = was_running and bot_link(inst) is True
+            if was_running:
+                log("stopping bot…")
+                _stop_and_wait(inst)
             # 3) back up what migration changes (+ config/account for safety)
             ts = time.strftime("%Y%m%d-%H%M%S")
             bak = os.path.join(directory, "premigrate-" + ts)
@@ -5348,6 +5384,17 @@ def migrate_to_aquarius(cfg_path, name, native=False):
                     import_pearlplus_plugin_data(directory, log)
                 except Exception as e:      # never undo a good migration over the pearl list
                     log(f"[warn] pearl import failed: {e} (run `manager.py import-pearls {name}` with the bot stopped)")
+                try:
+                    import_trader_plugin_data(directory, log)
+                except Exception as e:
+                    log(f"[warn] villager trade import failed: {e}")
+                # 7) the live viewer and control plane, on like for a new bot: a bot that had them through
+                #    the ABM bridge plugin would lose them here
+                try:
+                    if not (_viewer_section(directory) or {}).get("enabled"):
+                        seed_viewer_config(directory, load_config(cfg_path), log)
+                except Exception as e:
+                    log(f"[warn] could not enable the viewer ({e}); turn it on from the Live viewer panel")
             except Exception as e:
                 log(f"[error] {e} — putting the backup back")
                 _remove_aquarius_files(directory)
@@ -5360,11 +5407,10 @@ def migrate_to_aquarius(cfg_path, name, native=False):
                 raise ValueError(f"migration failed and was undone: {e}")
         finally:
             shutil.rmtree(tmp, ignore_errors=True)
-        # 8) start
-        log("starting bot…")
-        start(inst)
+        # 8) start again if it was running
+        if not _start_again(inst, was_running, was_connected, log):
+            raise ValueError("AquariusProxy did not start. Roll back brings the bot back as it was.")
         log("✓ migration done — AquariusProxy pinned, account + settings kept.")
-        log("  Watch the console for 'config.json loaded.' then 'AquariusProxy started!', then run `connect` to log in.")
         log("  If anything's off, use Roll back (restores " + os.path.basename(bak) + ").")
 
     MIGRATE_JOB.start(name, target)
@@ -5399,6 +5445,26 @@ def _prebuild_backups(directory):
     return sorted(ds)
 
 
+_BUILD_KEYS = ("auto_update", "auto_update_launcher", "release_channel", "version", "local_version",
+               "repo_owner", "repo_name")      # what _pin_launch_config writes
+
+
+def _keep_launch_settings(directory, bak):
+    """Take launch settings changed since the backup, such as the memory limit, over into it: only what
+    says which build to run goes back."""
+    try:
+        with open(os.path.join(directory, "launch_config.json"), encoding="utf-8") as f:
+            now = json.load(f)
+        with open(os.path.join(bak, "launch_config.json"), encoding="utf-8") as f:
+            old = json.load(f)
+        merged = {k: v for k, v in now.items() if k not in _BUILD_KEYS}
+        merged.update({k: old[k] for k in _BUILD_KEYS if k in old})
+        with open(os.path.join(bak, "launch_config.json"), "w", encoding="utf-8") as f:
+            json.dump(merged, f, indent=2)
+    except (OSError, ValueError, AttributeError):
+        pass                            # unreadable: the backup's own file goes back as it is
+
+
 def _restore_build(directory, bak):
     """Put a switch_build backup back and remove it."""
     if os.path.isdir(os.path.join(bak, "launcher")):
@@ -5415,6 +5481,49 @@ def _stop_and_wait(inst):
             return
         time.sleep(0.5)
     raise ValueError("the bot didn't stop")
+
+
+def _keep_settings(directory, log):
+    """Copy the bot's settings aside before it goes back to an earlier build. Keeps the last five."""
+    name = "prerollback-" + time.strftime("%Y%m%d-%H%M%S")
+    keep = os.path.join(directory, name)
+    os.makedirs(keep, exist_ok=True)
+    for fn in ("config.json", "mc_auth_cache.json", "launch_config.json"):
+        if os.path.isfile(os.path.join(directory, fn)):
+            shutil.copy2(os.path.join(directory, fn), os.path.join(keep, fn))
+    log(f"copied the current settings -> {name}")
+    for old in sorted(d for d in os.listdir(directory) if d.startswith("prerollback-"))[:-5]:
+        shutil.rmtree(os.path.join(directory, old), ignore_errors=True)
+
+
+def _came_up(inst, timeout=150):
+    """Wait for a bot that was just started. False when it stopped again, or its launcher refused the build
+    and sits at its setup question."""
+    deadline = time.time() + timeout
+    while time.time() < deadline:
+        time.sleep(1)
+        text = logs(inst, lines=400).lower()
+        if "proxy started" in text:
+            return True
+        if "run setup?" in text or instance_status(inst) != "running":
+            return False
+    return False
+
+
+def _start_again(inst, was_running, was_connected, log):
+    """After a build swap: back to how the bot was, stopped, running or in game. False when it doesn't start."""
+    if not was_running:
+        log("the bot was stopped, so it stays stopped")
+        return True
+    log("starting bot…")
+    start(inst)
+    if not _came_up(inst):
+        tail = [l.strip() for l in re.sub(r"\x1b\[[0-9;?]*[A-Za-z]", "", logs(inst, lines=60)).splitlines() if l.strip()]
+        log("[error] it did not start. Its last lines:\n  " + "\n  ".join(tail[-8:]))
+        return False
+    if was_connected:
+        reconnect_after_boot(inst)
+    return True
 
 
 def switch_build(cfg_path, name, native):
@@ -5455,6 +5564,7 @@ def switch_build(cfg_path, name, native):
             fetched = os.path.join(tmp, "launcher")
             tag, channel = _fetch_aquarius(fetched, log, native)
             was_running = instance_status(inst) == "running"
+            was_connected = was_running and bot_link(inst) is True
             if was_running:
                 log("stopping bot…")
                 _stop_and_wait(inst)
@@ -5473,19 +5583,21 @@ def switch_build(cfg_path, name, native):
             except Exception as e:
                 log(f"[error] {e} — putting the old build back")
                 _restore_build(directory, bak)
-                if was_running:
-                    start(inst)
+                _start_again(inst, was_running, was_connected, log)
                 raise ValueError(f"nothing was changed: {e}")
             for old in _prebuild_backups(directory)[:-2]:      # a build is up to 220 MB: keep the last two
                 shutil.rmtree(os.path.join(directory, old), ignore_errors=True)
             log(f"now on {tag}; the old build is in {os.path.basename(bak)}")
         finally:
             shutil.rmtree(tmp, ignore_errors=True)
-        if was_running:
-            log("starting bot…")
-            start(inst)
-        log("✓ done — settings and account kept."
-            + (" Send `connect` to log back in." if was_running else " The bot was stopped, so it stays stopped."))
+        if not _start_again(inst, was_running, was_connected, log):
+            log("putting the old build back")
+            if instance_status(inst) == "running":
+                _stop_and_wait(inst)
+            _restore_build(directory, bak)
+            _start_again(inst, was_running, was_connected, log)
+            raise ValueError("the new build did not start on this machine, so the old one is back")
+        log("✓ done — settings and account kept.")
 
     MIGRATE_JOB.start(name, target)
     return {"ok": True, "name": name, "dir": directory}
@@ -5503,14 +5615,15 @@ def undo_switch_build(cfg_path, name):
 
     def target(log):
         was_running = instance_status(inst) == "running"
+        was_connected = was_running and bot_link(inst) is True
         if was_running:
             log("stopping bot…")
             _stop_and_wait(inst)
+        _keep_settings(inst["dir"], log)        # an older version drops settings it doesn't know
+        _keep_launch_settings(inst["dir"], os.path.join(inst["dir"], baks[-1]))
         _restore_build(inst["dir"], os.path.join(inst["dir"], baks[-1]))
         log(f"restored {(proxy_info(inst['dir']) or {}).get('version_full')}")
-        if was_running:
-            log("starting bot…")
-            start(inst)
+        _start_again(inst, was_running, was_connected, log)
         log("✓ rolled back to the earlier build")
 
     MIGRATE_JOB.start(name, target)
@@ -5532,12 +5645,12 @@ def rollback_migration(cfg_path, name):
 
     def target(log):
         log(f"rolling '{name}' back from {os.path.basename(bak)}")
-        log("stopping bot…")
-        stop(inst)
-        for _ in range(30):
-            if instance_status(inst) != "running":
-                break
-            time.sleep(0.5)
+        was_running = instance_status(inst) == "running"
+        was_connected = was_running and bot_link(inst) is True
+        if was_running:
+            log("stopping bot…")
+            _stop_and_wait(inst)
+        _keep_settings(directory, log)          # the backup holds the settings from before the migration
         # drop the AquariusProxy jar (top-level legacy spot + the launcher/ dir we now pin into)
         for fn in _remove_aquarius_files(directory):
             log(f"removed {fn}")
@@ -5547,8 +5660,7 @@ def rollback_migration(cfg_path, name):
         if os.path.exists(lpath):
             os.chmod(lpath, 0o755)
         log(f"restored {', '.join(sorted(os.listdir(bak)))}")
-        log("starting bot…")
-        start(inst)
+        _start_again(inst, was_running, was_connected, log)
         log("✓ rolled back — the original launcher + jar are restored; watch the console.")
 
     MIGRATE_JOB.start(name, target)
@@ -15303,10 +15415,10 @@ body.tf-client #abmNodeBar{display:none}
   <div class="modal" style="width:min(620px,94vw)" onclick="event.stopPropagation()">
     <div class="mhead" id="migHead">⇪ Migrate to AquariusProxy</div>
     <div id="bldText" class="hint" style="display:none;margin:-.3rem 0 .5rem;line-height:1.6"></div>
-    <div id="migText"><div class="hint" style="margin:-.3rem 0 .5rem">Convert <b id="migName">this bot</b> from ZenithProxy to <b>AquariusProxy</b> in place — <b>keeps its config and Minecraft account</b>. The bot is stopped, its files backed up, the launcher swapped, and it's restarted on AquariusProxy.</div>
+    <div id="migText"><div class="hint" style="margin:-.3rem 0 .5rem">Convert <b id="migName">this bot</b> from ZenithProxy to <b>AquariusProxy</b> in place — <b>keeps its config and Minecraft account</b>. The bot is stopped, its files backed up, and the launcher swapped. If it was running, it starts again on AquariusProxy.</div>
     <ul class="hint" style="margin:.2rem 0 .5rem;padding-left:1.1rem;line-height:1.6">
       <li>Stops the bot, then backs up <span style="font-family:var(--mono);font-size:.9em">config.json · mc_auth_cache.json · launch_config.json · launch · the jar</span> to a <span style="font-family:var(--mono);font-size:.9em">premigrate-…</span> folder.</li>
-      <li>Repoints the launcher to AquariusProxy and swaps the <span style="font-family:var(--mono);font-size:.9em">launch</span> binary, then starts it again.</li>
+      <li>Repoints the launcher to AquariusProxy and swaps the <span style="font-family:var(--mono);font-size:.9em">launch</span> binary.</li>
       <li><b>External plugin jars won't load</b> on AquariusProxy (many have baked-in equivalents). Your account &amp; settings carry over.</li>
       <li>If anything looks off afterward, hit <b>Roll back</b> to restore the backup.</li>
     </ul>

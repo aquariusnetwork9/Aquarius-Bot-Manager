@@ -46,6 +46,12 @@ Downloads are on the [Releases page](https://github.com/aquariusnetwork9/Aquariu
 - **⇄ Native** and **⇄ Java** on a bot's card switch an existing bot. The new build is downloaded before the bot stops, its settings and login stay, and **Roll back** brings the old build back.
 - Scanning for existing bots finds native ones too.
 
+**Switching and migrating**
+- A bot that was in game goes back in by itself after a switch, a migration or a roll back. A stopped bot stays stopped.
+- When the new build doesn't start on your machine, the old one comes back by itself.
+- **Roll back** keeps launch settings you changed since the switch, such as the memory limit. The bot's settings at that moment are saved in a `prerollback-…` folder first.
+- Migrating from ZenithProxy brings the VillagerTrader plugin's trades along, like PearlPlus's pearls, and turns the live viewer on.
+
 **Textured 3D view for every Minecraft version**
 - The live 3D view, its pop-out and the [Cam Wall](Cam-Wall) use the textures of the bot's own Minecraft version instead of always 1.21.4.
 - If this machine doesn't have them yet, the view says so and owners and admins can build them with one click. It downloads the game files from Mojang and takes a minute or two.

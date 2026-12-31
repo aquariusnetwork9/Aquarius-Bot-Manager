@@ -49,7 +49,7 @@ AquariusProxy comes in two builds. Both have the same modules and settings.
 | **Java** | Everything, including extra plugin jars. |
 | **Native** | Less memory per bot, and no Java needed. It can't load plugin jars. |
 
-Pick one under **Build** when you deploy a bot. To change it later, click **⇄ Native** or **⇄ Java** next to the version on the bot's card. The new build is downloaded first, then the bot stops, switches, and starts again if it was running. Its settings and login stay. A bot in the 2b2t queue loses its place. If something looks wrong, **Roll back** in the same window brings the old build back.
+Pick one under **Build** when you deploy a bot. To change it later, click **⇄ Native** or **⇄ Java** next to the version on the bot's card. The new build is downloaded first, then the bot stops, switches, and starts again if it was running. A bot that was in game goes back in by itself; one in the 2b2t queue loses its place. Its settings and login stay. If the new build doesn't start on your machine, the old one comes back by itself. If something else looks wrong, **Roll back** in the same window brings the old build back.
 
 A bot's card says **native** next to its version when it runs that build.
 
