@@ -148,12 +148,16 @@ const MODULES = [
 { id:'sorter', name:'Sorter', raw:'Sorter', icon:'🗃️', cat:'control',
   tag:'Puts what the bot carries into the right chests', status:'idle', sdot:'', enabled:false,
   metric:'Reading the bot…', hint:'Stand the bot in the storage room. Signs and item frames on the chests say what goes where.', signature:'sorterBoard',
-  actions:[['go','▶ Put things away'],['danger','■ Stop']],
+  actions:[['go','▶ Put things away'],['','📦 Put away and pack'],['danger','■ Stop']],
   groups:[
     {title:'What goes where', open:true, rows:[
       T('Keep tools, armor, totems, rockets and a stack of food','toggle',true,{p:'keepGear'}),
       T('Chests without a sign get what is already in them','toggle',true,{p:'byContents'}),
       T('Start an empty chest when nothing fits','toggle',true,{p:'fillEmpty'})]},
+    {title:'Pack into shulkers', open:true, rows:[
+      T('Pack every time it puts things away','toggle',false,{p:'packAlways'}),
+      T('Smallest number of stacks for a shulker','num',27,{unit:'stacks',p:'packMin',hint:'27 = only full shulkers'}),
+      T('Leave loose of every item','num',0,{unit:'stacks',p:'packLeave'})]},
     {title:'Area', open:true, rows:[
       T('Chests within','num',16,{unit:'blocks',p:'radius',hint:'max 48'}),
       T('How far below the bot','num',4,{unit:'blocks',p:'bandDown'}),T('How far above the bot','num',6,{unit:'blocks',p:'bandUp'}),

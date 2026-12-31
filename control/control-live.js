@@ -421,6 +421,16 @@
         inp.onkeydown=function(e){ if(e.key==='Enter') add(); };
         el.querySelector('[data-a="add"]').onclick=add;
       });
+
+    if(cfg.packItems) rlPart(box,'pack',JSON.stringify([cfg.packItems,cfg.packMin,can]),'<h4>Packing <span>one kind of item to a shulker</span></h4>'+
+      '<div class="rlDim">📦 packs loose items from the chests and from its inventory, when there are enough for '+(cfg.packMin<27 ? 'at least '+cfg.packMin+' stacks' : 'a full shulker')+'. It needs empty shulkers in a chest or in its inventory. The full ones go to a “Full shulkers” chest, or back where the items came from.</div>'+
+      '<div class="rlBar"><input type="text" id="soPack" list="soWhat" placeholder="Everything that stacks" value="'+esc(cfg.packItems.join(', '))+'"'+(can?'':' disabled')+'>'+(can&&cfg.packItems.length?'<button class="rlB" data-a="all">Pack everything</button>':'')+'</div><div class="rlDim">Only these items or groups, for example: cobblestone, ores</div>',
+      function(el){
+        var inp=el.querySelector('#soPack'), all=el.querySelector('[data-a="all"]');
+        function set(v){ rlSig.pack='busy'; soCmd(v ? 'pack only '+v : 'pack all').catch(function(){}); }
+        inp.onchange=function(){ var v=this.value.trim(); this.blur(); set(v); };
+        if(all) all.onclick=function(){ set(''); };
+      });
   }
 
   function kmMetric(st){
@@ -480,6 +490,7 @@
         if(SAVE_RE.test(label)){ toast('Nothing to save: settings apply on the bot the moment you change them','ok',3500); return; }
         if(cur==='elytra' && /fly/i.test(label)){ elytraFly(); return; }
         if(cur==='roller' && /look/i.test(label)){ rlCmd('scan',true).then(function(d){ toast((d&&d.lines||[d&&d.title]).filter(Boolean).slice(0,12).join('\n')||'No villagers found','ok',9000); }).catch(function(){}); return; }
+        if(cur==='sorter' && /pack/i.test(label)){ runCommand('sorter pack',{label:'Sorter'}).then(function(){ setTimeout(pollState,600); }).catch(function(){}); return; }
         if(cur==='enchanter' && /rescan/i.test(label)){ runCommand('enchanter scan',{label:'Rescan'}).then(function(){ setTimeout(pollState,1500); }); return; }
         if(cur==='pearl' && /load/i.test(label) && ppCfg()){ ppLoadDefault(); return; }   // load a player's default pearl
         if(STOP_RE.test(label)) setEnabled(cur, false);

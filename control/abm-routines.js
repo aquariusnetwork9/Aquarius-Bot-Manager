@@ -45,6 +45,7 @@ const RTN_KINDS=[
     ['rename','Rename items','','rename on','Uses your Renamer rules.'],
     ['regear','Refill its own gear','','regear on','Uses your Auto Regear settings.'],
     ['sort','Put things away','','sorter on','Puts what it carries into the chests around it, as set in Sorter.'],
+    ['pack','Put away and pack','','sorter pack','Puts things away, then packs what is loose in the chests into shulkers.'],
     ['scan','Scan the stash','','stashscanner scan','Uses your Stash Manager settings.']]],
   ['Villagers',[
     ['trade','Trade with villagers','','trader on','Done when nothing is left to trade for now.'],

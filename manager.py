@@ -11418,6 +11418,8 @@ class Handler(BaseHTTPRequestHandler):
                 return bool(can_use("roller") if arg in _ROLLER_USE else can_config("roller"))
             if head in _SORTER_CMDS:
                 arg = ((body.get("command") or "").split() + ["", ""])[1].lower()
+                if (body.get("command") or "").split()[1:] == ["pack"]:      # start it. With more words it's a setting
+                    return bool(can_use("sorter"))
                 return bool(can_use("sorter") if arg in _SORTER_USE else can_config("sorter"))
             m = _TOGGLE_RE.match((body.get("command") or "").strip())
             if not m:
