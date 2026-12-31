@@ -57,6 +57,11 @@ Downloads are on the [Releases page](https://github.com/aquariusnetwork9/Aquariu
 - New **⋯ → Timers** tab: a restart schedule that waits until the bot is offline, commands on a timer (every day, every few hours, once, or when something happens), and the times the bot should be online. Commands on a timer need the next AquariusProxy release.
 - The **Automation** page is gone. Its on-crash jobs for this server become the new switch. Other saved jobs keep running; see and delete them in **Settings → System**.
 
+**Jobs on the card** ([guide](Usage#jobs)) (needs the next AquariusProxy release)
+- A bot's card shows what it's working on (crafting, enchanting, building, mining…) and how its last job ended: finished, or stopped early and why, for example "out of oak_log" or "output chest full".
+- Two new phone alerts, **Job finished** and **Job stopped early**. They're on if you use phone alerts. Switch them in **Settings → Notifications**, or per bot under **My Notifications**.
+- New **Job** filter above the cards, for example to see every bot that stopped early.
+
 **Textured 3D view for every Minecraft version**
 - The live 3D view, its pop-out and the [Cam Wall](Cam-Wall) use the textures of the bot's own Minecraft version instead of always 1.21.4.
 - If this machine doesn't have them yet, the view says so and owners and admins can build them with one click. It downloads the game files from Mojang and takes a minute or two.

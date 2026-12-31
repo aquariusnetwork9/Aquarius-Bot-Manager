@@ -5864,6 +5864,8 @@ DEFAULT_NOTIFICATIONS = {
         "watchdog": {"enabled": True,  "priority": 4, "tags": "arrows_counterclockwise"},
         "offline":  {"enabled": True,  "priority": 4, "tags": "red_circle"},
         "online":   {"enabled": True,  "priority": 2, "tags": "green_circle"},
+        "job_done":    {"enabled": True, "priority": 3, "tags": "white_check_mark"},
+        "job_stopped": {"enabled": True, "priority": 4, "tags": "warning"},
     },
 }
 
@@ -9462,6 +9464,8 @@ NOTIFY_EVENT_CATALOG = {
         ("offline", "Bot crashed / went offline", "Bot status"),
         ("online", "Bot came back online", "Bot status"),
         ("watchdog", "Restarted after a crash, or proxy fixed", "Bot status"),
+        ("job_stopped", "A job stopped early (out of materials, chest full…)", "Jobs"),
+        ("job_done", "A job finished (crafting, building, mining…)", "Jobs"),
     ],
     "proxy": [
         ("visualRange", "Someone got close to the base", "World"),
@@ -10130,6 +10134,97 @@ class Scheduler:
 
 
 SCHEDULER = None
+
+
+class JobWatch:
+    """What every running bot is working on and how its last jobs ended (AquariusProxy /control/jobs), for the card
+    and the alerts. A bot whose proxy doesn't have it yet is only asked again now and then."""
+
+    INTERVAL = 8
+    PORT_CHECK = 60              # the check that the port is this bot's own is the costly part
+    OLD_VERSION_RETRY = 300
+    MISSES = 3                   # unanswered in a row before the last known jobs are dropped
+
+    def __init__(self, cfg_path):
+        self.cfg_path = cfg_path
+        self._bots = {}          # bot name -> {port, jobs, seen, misses, again, own}
+
+    def start(self):
+        threading.Thread(target=self._loop, daemon=True, name="abm-jobs").start()
+
+    def _loop(self):
+        while True:
+            try:
+                self.tick()
+            except Exception as e:
+                print(f"[jobs] {e}")
+            time.sleep(self.INTERVAL)
+
+    def tick(self):
+        cfg = load_config(self.cfg_path)
+        for gone in [n for n in self._bots if n not in cfg["by_name"]]:
+            self._bots.pop(gone, None)
+        instance_rows_parallel(lambda inst: self._look(cfg, inst), cfg["instances"])
+
+    def _look(self, cfg, inst):
+        name = inst["name"]
+        try:
+            port = viewer_port_for(inst)
+            if not port or instance_status(inst) != "running":
+                self._bots.pop(name, None)
+                return
+            now = time.time()
+            b = self._bots.setdefault(name, {"port": port, "jobs": [], "seen": None, "misses": 0, "again": 0, "own": 0})
+            if b["port"] != port:
+                b.update(port=port, again=0, own=0)
+            if now < b["again"]:
+                return
+            if now >= b["own"]:
+                if viewer_port_foreign(inst, port):
+                    self._bots.pop(name, None)
+                    return
+                b["own"] = now + self.PORT_CHECK
+            jobs, ended = self._ask(port)
+        except urllib.error.HTTPError:
+            b.update(jobs=[], again=time.time() + self.OLD_VERSION_RETRY)
+            return
+        except Exception:
+            b = self._bots.get(name)
+            if b:
+                b["misses"] += 1
+                if b["misses"] >= self.MISSES:
+                    b["jobs"] = []
+            return
+        first = b["seen"] is None
+        fresh = [j for j in ended if j.get("endedAt") and j["endedAt"] > (b["seen"] or 0)]
+        b.update(jobs=jobs, misses=0, seen=max([b["seen"] or 0] + [j["endedAt"] for j in fresh]))
+        if not first:                        # what ended before the manager looked is old news
+            for j in sorted(fresh, key=lambda j: j["endedAt"]):
+                self._tell(cfg, name, j)
+
+    @staticmethod
+    def _ask(port):
+        with urllib.request.urlopen(f"http://127.0.0.1:{port}/control/jobs", timeout=3) as rq:
+            d = json.loads(rq.read().decode("utf-8", "replace"))
+        return [[j for j in d.get(k) or [] if isinstance(j, dict) and j.get("job")] for k in ("jobs", "ended")]
+
+    @staticmethod
+    def _tell(cfg, name, j):
+        done = j.get("state") == "finished"
+        if j.get("partOf") or j.get("repeat") or not (done or j.get("state") == "failed"):
+            return
+        notify_event(cfg, "job_done" if done else "job_stopped", f"{'✅' if done else '⚠️'} {name}: {j.get('title')}",
+                     str(j.get("notice") or j.get("title") or ""), bot=name)
+
+    def view(self, name):
+        """The jobs a card can show: not the ones another job runs for itself, and nothing that was switched off."""
+        b = self._bots.get(name) or {}
+        keys = ("job", "state", "title", "reason", "summary", "detail", "startedAt", "endedAt")
+        return [{k: j[k] for k in keys if j.get(k)} for j in b.get("jobs", [])
+                if not j.get("partOf") and j.get("state") != "stopped"][:8]
+
+
+JOBS = None
 
 
 def ensure_node_tunnel(node, wait=8.0):
@@ -11938,6 +12033,7 @@ class Handler(BaseHTTPRequestHandler):
                     "autostart": bool(i.get("autostart")),
                     "crash_restart": crash_restart_view(i),
                     "restart_timer": SCHEDULER.restart_timer_view(i) if SCHEDULER is not None else i.get("restart_timer"),
+                    "jobs": JOBS.view(i["name"]) if JOBS is not None else [],
                     "limits": limits_view(i),
                     "proxy": proxy_info(i["dir"]),
                     "mc_user": mc_username(i),                                     # the Minecraft account it plays as
@@ -13403,6 +13499,9 @@ def serve(cfg_path, host, port):
     global SCHEDULER
     SCHEDULER = Scheduler(cfg_path)
     SCHEDULER.start()
+    global JOBS
+    JOBS = JobWatch(cfg_path)
+    JOBS.start()
     # Discord status board (idles while it's off; settings.discord_bot, page sidebar → Discord)
     discord_board.start(sys.modules[__name__], cfg_path)
     if (cfg["raw"].get("settings", {}).get("discord_bot") or {}).get("enabled"):
@@ -14597,6 +14696,16 @@ body.guest #hostStrip .gauge:nth-child(n+3){display:none}
 .cstate.s-reconnecting{color:#ff9f0a} /* orange */
 .cstate.s-updating::before,.cstate.s-restarting::before,.cstate.s-reconnecting::before{animation:cpulse 1.1s ease-in-out infinite}
 @keyframes cpulse{0%,100%{opacity:1}50%{opacity:.3}}
+/* what the bot works on, and how its last job ended */
+.cjob{display:flex;align-items:center;gap:.4rem;font-size:.74rem;color:var(--dim);margin:.3rem 0 .5rem;min-width:0}
+.cjob .t{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.cjob .t b{color:var(--txt);font-weight:600}
+.cjob small{flex:none;opacity:.75;font-size:.68rem}
+.cjob .x{flex:none;margin-left:auto;cursor:pointer;opacity:.5;padding:0 .2rem}
+.cjob .x:hover{opacity:1}
+.cjob.failed .t{white-space:normal;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;line-height:1.35}
+.cjob.failed .t b,.cjob.failed .i{color:#ff9f0a}
+.cjob.finished .t b,.cjob.finished .i{color:var(--run)}
 /* measured route ping to 2b2t, after the connection state (route_rank) */
 .rping{margin-left:auto;font-weight:600;font-size:.68rem;color:var(--dim);white-space:nowrap}
 .rping.r-good{color:#30d158}.rping.r-ok{color:#ffd60a}.rping.r-bad{color:#ff3b30}
@@ -17032,6 +17141,23 @@ function routeTag(r){
   const tip=`ping to 2b2t ${r.via==='direct'?'on the direct line':'through its proxy'} (median of recent checks`+(r.jitter?`, ±${Math.round(r.jitter)} ms`:'')+')'+(r.state==='flaky'?' — failed a recent check':'');
   return `<span class="rping ${rpClass(r.ms,r.state)}" title="${esc(tip)}">${r.state==='flaky'?'⚠ ':''}${Math.round(r.ms)} ms${r.via==='direct'?' · direct':''}</span>`;
 }
+const JOB_ICON={running:'▶',waiting:'⏸',finished:'✔',failed:'⚠'};
+let JOB_OK={}; try{ JOB_OK=JSON.parse(localStorage.getItem('abmJobsOk')||'{}')||{}; }catch(e){}   // bot name -> ended before this: closed with ×
+function jobAgo(ms){ const m=Math.max(0,Math.floor((Date.now()-ms)/6e4)); return m<1?'now':m<60?m+' min':m<1440?Math.floor(m/60)+' h':Math.floor(m/1440)+' d'; }
+function jobActive(j){ return j.state==='running'||j.state==='waiting'; }
+function jobsShown(i){   // the one it is on, and the last one that ended (a finished one for a day, a stopped one until it is closed)
+  const js=i.jobs||[], on=js.find(jobActive);
+  const end=js.filter(j=>j.endedAt&&j.endedAt>(JOB_OK[i.name]||0)&&(j.state==='failed'||Date.now()-j.endedAt<864e5)).sort((a,b)=>b.endedAt-a.endedAt)[0];
+  return [on,end].filter(Boolean);
+}
+function jobLines(i){
+  return jobsShown(i).map(j=>{
+    const why=[j.reason,j.summary].filter(Boolean).join(' · '), on=jobActive(j);
+    const tip=[j.title,j.reason,j.summary,j.detail].filter(Boolean).join('\n');
+    return `<div class="cjob ${esc(j.state)}" title="${esc(tip)}"><span class="i">${JOB_ICON[j.state]||''}</span><span class="t"><b>${esc(j.title)}</b>${why?': '+esc(why):''}</span><small>${on?'for ':''}${on&&jobAgo(j.startedAt)==='now'?'< 1 min':jobAgo(on?j.startedAt:j.endedAt)}${on||jobAgo(j.endedAt)==='now'?'':' ago'}</small>${on?'':`<span class="x" title="Got it, hide this" onclick="jobClose('${jsq(i.name)}',${+j.endedAt})">✕</span>`}</div>`;
+  }).join('');
+}
+function jobClose(bot,ended){ JOB_OK[bot]=ended; try{ localStorage.setItem('abmJobsOk',JSON.stringify(JOB_OK)); }catch(e){} renderGrid(); }
 function connLabel(c){
   if(!c) return 'Offline';
   if(c.state==='in-queue') return 'In queue'+(c.queue!=null?(' · #'+c.queue):'');
@@ -17118,7 +17244,7 @@ async function saveThresholds(){
   SETTINGS=d.settings; renderHost(); $('monMsg').textContent='✓ saved';
 }
 
-const NOT_EVENT_LABELS={job:'Restart timer ran',watchdog:'Crash restart, proxy fix',offline:'Bot offline',online:'Bot online'};
+const NOT_EVENT_LABELS={job:'Restart timer ran',watchdog:'Crash restart, proxy fix',offline:'Bot offline',online:'Bot online',job_stopped:'Job stopped early',job_done:'Job finished'};
 function renderNotifications(){
   const n=(SETTINGS&&SETTINGS.notifications)||{ntfy:{},apprise_urls:[],batching:{},events:{}};
   $('notNtfyOn').classList.toggle('on', !!(n.ntfy&&n.ntfy.enabled));
@@ -17460,6 +17586,8 @@ const BF_GROUPS=[
    m:(i,v)=>{const r=i.route; if(v==='direct') return !!(r&&r.via==='direct'); if(v==='proxy') return !!(r&&r.via&&r.via!=='direct');
      if(v==='bad') return !!(r&&(r.state==='failing'||r.state==='flaky')); return !(r&&(r.ms!=null||r.state==='failing'));}},
   {k:'auto',t:'Autostart',o:[['on','On'],['off','Off']], m:(i,v)=>(!!i.autostart)===(v==='on')},
+  {k:'job',t:'Job',o:[['on','Working on one'],['failed','Stopped early'],['finished','Finished'],['none','None']],
+   m:(i,v)=>{const js=jobsShown(i); return v==='none'?!js.length:js.some(j=>v==='on'?jobActive(j):j.state===v);}},
   {k:'crash',t:'After a crash',o:[['on','Restarts by itself'],['off','Stays down']], m:(i,v)=>(!!(i.crash_restart&&i.crash_restart.enabled))===(v==='on')},
   {k:'acct',t:'Minecraft account',o:[['yes','Signed in'],['no','None signed in']], m:(i,v)=>(!!i.mc_user)===(v==='yes')},
 ];
@@ -17648,6 +17776,7 @@ function cardHTML(i){
         ${i.proxy?`<div class="ptag ${i.proxy.fork==='AquariusProxy'?'aqua':(i.proxy.fork==='ZenithProxy'?'zenith':'')}" title="${esc(i.proxy.version_full||i.proxy.fork)}"><span class="pdot"></span>${esc(ptagText(i.proxy))}${i.proxy.fork==='ZenithProxy'?`<span class="mig owner-only" title="Migrate to AquariusProxy (keeps config + account)" onclick="openMigrate('${jsq(i.name)}')">⇪ Aquarius</span>`:''}${i.proxy.fork==='AquariusProxy'&&i.proxy.platform?`<span class="mig owner-only" title="Switch build (keeps config + account)" onclick="openBuild('${jsq(i.name)}',${i.proxy.platform==='Java'})">⇄ ${i.proxy.platform==='Java'?'Native':'Java'}</span>`:''}</div>`:''}
         <div class="cstate s-${i.conn?i.conn.state:'offline'}">${connLabel(i.conn)}${routeTag(i.route)}</div>
       </div>
+      ${jobLines(i)}
       ${i.status==='running'&&i.stats?statBars(i.stats,i.limits):''}
       <div class="row">
         <button class="go ico cap-operate" title="Start" ${bz?'disabled':''} onclick="act('${jsq(i.name)}','start')"><i class="ic">${bz==='start'?SPIN:'▶'}</i></button>

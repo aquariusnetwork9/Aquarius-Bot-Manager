@@ -24,6 +24,16 @@ The main buttons:
 
 Press **Ctrl-K** anywhere to search for a bot or page.
 
+## Jobs
+
+A card shows what its bot is working on, for example crafting, enchanting, building or mining, and how the last job ended:
+
+- **✔ finished** (green): the bot did what you asked. The line goes away after a day.
+- **⚠ stopped early** (orange): something needs you. The line says why, for example materials ran out or the output chest is full, and stays until you close it with **×**.
+- **⏸ waiting**: the bot goes on by itself, for example when villagers restock.
+
+Point at the line for details. **Filter → Job** finds every bot that's working, finished or stopped early. To hear about it on your phone, see [[Notifications]]. Needs the next AquariusProxy release.
+
 ## A bot's drawer
 
 Click **⋯** on a card to open its drawer:
