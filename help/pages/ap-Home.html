@@ -1,0 +1,133 @@
+<p>An always-online Minecraft bot for 2b2t (and 6b6t), built on <a href="https://github.com/rfresh2/ZenithProxy" target="_blank" rel="noopener">ZenithProxy</a>. Your account stays logged in around the clock; you can join through it and play, or control it from a web dashboard, Discord, a terminal or in-game chat.</p>
+<p>On top of everything ZenithProxy does, it adds a set of <strong>built-in automation modules</strong>: mining, crafting, building, trading, kit making, enchanting, pearl loading, elytra autopilot and more. There's nothing extra to install. It also handles shift-click in windows stock ZenithProxy doesn't, like anvils, which some modules rely on.</p>
+<blockquote>
+<p><strong>Current version: 6.1.0.</strong> See <a href="#" data-help="ap-Whats-New">What's New</a>.</p>
+</blockquote>
+<h2 id="control-it-from-your-browser">Control it from your browser</h2>
+<p><a href="#" data-help="abm-Home">Aquarius Bot Manager</a> (ABM) is the dashboard made for AquariusProxy, and the easiest way to run it. It installs Java and the bot for you, runs as many bots as you like on one machine, and gives each one a live 3D view, a map, its inventory and a console. Modules get switches and settings on the bot's <a href="#" data-help="abm-Control-Surface">Control Surface</a>, and the builder, the AutoCrafter, the Renamer and the BundleMaker have their own tabs: the table below shows where each one lives. You can still type every command on this wiki, in ABM's console or anywhere else.</p>
+<h2 id="start-here">Start here</h2>
+<ul>
+<li><strong><a href="#" data-help="abm-Home">Aquarius Bot Manager</a></strong>: run and control your bots from a web dashboard.</li>
+<li><strong><a href="#" data-help="ap-Installation">Installation</a></strong>: get it running.</li>
+<li><strong><a href="#" data-help="ap-Command-Reference">Command Reference</a></strong>: every command, explained, and who can run it.</li>
+<li><strong><a href="#" data-help="ap-Whats-New">What's New</a></strong>: what changed recently.</li>
+<li><strong><a href="#" data-help="ap-FAQ">FAQ</a></strong></li>
+</ul>
+<h2 id="built-in-modules">Built-in modules</h2>
+<div class="hlp-tw"><table>
+<thead>
+<tr>
+<th>Module</th>
+<th>Command</th>
+<th>What it does</th>
+<th>In <a href="#" data-help="abm-Home">ABM</a></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><a href="#" data-help="ap-AquariusMiner">AquariusMiner</a></td>
+<td><code>.aqm</code></td>
+<td>AFK quarry that banks what it mines into shulkers</td>
+<td>Control: <strong>Auto Miner</strong></td>
+</tr>
+<tr>
+<td><a href="#" data-help="ap-PearlPlus">PearlPlus</a></td>
+<td><code>.pp</code></td>
+<td>Players whisper the bot to load their stasis pearl and teleport home</td>
+<td>Control: <strong>Pearl Stasis</strong></td>
+</tr>
+<tr>
+<td><a href="#" data-help="ap-PearlDrop">PearlDrop</a></td>
+<td><code>.pd</code></td>
+<td>Throws pearls into stasis chambers to stock them</td>
+<td>Control: <strong>Pearl Drop</strong></td>
+</tr>
+<tr>
+<td><a href="#" data-help="ap-VillagerTrader">VillagerTrader</a></td>
+<td><code>.trader</code></td>
+<td>Automatic villager trading with restock and storage</td>
+<td>Control: <strong>Villager Trading</strong></td>
+</tr>
+<tr>
+<td><a href="#" data-help="ap-VillagerRoller">Villager Roller</a></td>
+<td><code>.roller</code></td>
+<td>Rolls new villagers until they sell the books you want</td>
+<td>Control: <strong>Villager Roller</strong></td>
+</tr>
+<tr>
+<td><a href="#" data-help="ap-Sorter">Sorter</a></td>
+<td><code>.sorter</code></td>
+<td>Puts what the bot carries into the right chests</td>
+<td>Control: <strong>Sorter</strong></td>
+</tr>
+<tr>
+<td><a href="#" data-help="ap-KitMaker">KitMaker</a></td>
+<td><code>.km</code></td>
+<td>Fills kit shulkers by copying an example kit</td>
+<td>Control: <strong>Kit Builder</strong></td>
+</tr>
+<tr>
+<td><a href="#" data-help="ap-Regear">Regear</a></td>
+<td><code>.rg</code></td>
+<td>Grabs a kit shulker from the ender chest and gears up</td>
+<td>Control: <strong>Auto Regear</strong></td>
+</tr>
+<tr>
+<td><a href="#" data-help="ap-Enchanter">Enchanter</a></td>
+<td><code>.enc</code></td>
+<td>Turns plain gear into max-enchanted gear at an anvil</td>
+<td>Control: <strong>Auto Enchanter</strong></td>
+</tr>
+<tr>
+<td><a href="#" data-help="ap-ElytraPilot">ElytraPilot</a></td>
+<td><code>.fly</code></td>
+<td>Elytra autopilot: highway bounce, nether flight, long trips</td>
+<td>Control: <strong>Elytra Autopilot</strong>, click the map to fly</td>
+</tr>
+<tr>
+<td><a href="#" data-help="ap-AutoCrafter">AutoCrafter</a></td>
+<td><code>.autocraft</code></td>
+<td>Crafts anything to a target count: banners, potions, fireworks, trims, shulkers of gear</td>
+<td><strong>🛠 Crafter</strong> tab</td>
+</tr>
+<tr>
+<td><a href="#" data-help="ap-Litematica">Litematica builder</a></td>
+<td><code>.litematica</code></td>
+<td>Builds a structure from a schematic, block for block</td>
+<td><strong>🏗 Builder</strong> tab</td>
+</tr>
+<tr>
+<td><a href="#" data-help="ap-HighwayBuilder">HighwayBuilder</a></td>
+<td><code>.highway</code></td>
+<td>Digs nether highways with an obsidian floor and guardrails</td>
+<td>Control: <strong>Highway Builder</strong></td>
+</tr>
+<tr>
+<td><a href="#" data-help="ap-Built-in-Plugins">Sentry &amp; World Saver</a></td>
+<td><code>sentry</code>, <code>worldsaver</code></td>
+<td>Activity log and alerts; save the world the bot sees</td>
+<td>Console</td>
+</tr>
+<tr>
+<td><a href="#" data-help="ap-Built-in-Plugins#autoamethyst-amethyst-farm">AutoAmethyst</a></td>
+<td><code>autoamethyst</code></td>
+<td>Harvests an amethyst geode and stores the shards</td>
+<td>Console</td>
+</tr>
+<tr>
+<td><a href="#" data-help="ap-AquariusSniffer">AquariusSniffer</a></td>
+<td><code>.aqm sniff</code></td>
+<td>Packet capture for troubleshooting</td>
+<td>Control: <strong>Packet Sniffer</strong></td>
+</tr>
+</tbody>
+</table></div>
+<p><strong>Stash shop:</strong> <a href="#" data-help="ap-OrderSystem">Order System</a>, <a href="#" data-help="ap-StashScanner">StashScanner</a> and <a href="#" data-help="ap-OrderFiller">OrderFiller</a> take orders and deliver kits from a stash.</p>
+<p><strong>Stations:</strong> the Renamer (<code>.rename</code>) names items at an anvil and the BundleMaker (<code>.bundlemaker</code>) crafts, dyes and packs bundles. In ABM they share the <strong>🏷 Rename / Bundles</strong> tab; the commands are in the <a href="#" data-help="ap-Commands-AquariusProxy#rename">Command Reference</a>.</p>
+<p><strong>Sharing a bot:</strong> <a href="#" data-help="ap-Access-Control">Access Control</a> gives people their own permissions, <a href="#" data-help="ap-WhisperControl">WhisperControl</a> lets them whisper the bot commands, the <a href="#" data-help="ap-PearlChannel">Pearl channel</a> lets them pull their own pearl from Discord, and the <a href="#" data-help="ap-ProxyBridge">ProxyBridge</a> mod adds waypoints and pearl pulls from your own game.</p>
+<p><strong>Getting around:</strong> <a href="#" data-help="ap-Movement-and-Transport">Movement &amp; Transport</a> covers walking, travelling from door to door, bubble columns and boats.</p>
+<p><strong>Longer jobs:</strong> a <a href="#" data-help="ap-Commands-Everyday#routine">routine</a> runs jobs one after the other, each waiting for the last, and <a href="#" data-help="ap-Commands-Everyday#tasks">daily tasks</a> start one at a set time. When a job ends, the bot <a href="#" data-help="ap-Commands-Everyday#jobs">reports</a> whether it finished or stopped early, and why.</p>
+<p><strong>Other servers:</strong> <a href="#" data-help="ap-6b6t-Support">6b6t support</a> covers cracked accounts, its login lobby and <code>/tpa</code>.</p>
+<p>All modules are <strong>off</strong> until you turn them on, and everything from ZenithProxy (AntiAFK, AutoEat, KillAura, AutoTotem, VisualRange and the rest) still works as before.</p>
+<h2 id="credits">Credits</h2>
+<p>A fork of <a href="https://github.com/rfresh2/ZenithProxy" target="_blank" rel="noopener">ZenithProxy</a> by rfresh2. VillagerTrader comes from rfresh2's <a href="https://github.com/rfresh2/ZenithProxyVillagerTrader" target="_blank" rel="noopener">ZenithProxyVillagerTrader</a>; PearlPlus from duccss's <a href="https://github.com/duccss/PearlPlus" target="_blank" rel="noopener">PearlPlus</a> and <a href="https://github.com/duccss/PearlPlusWebAPI" target="_blank" rel="noopener">PearlPlusWebAPI</a>. The e-bounce follows Ark223's <a href="https://github.com/Ark223/Hyperglide" target="_blank" rel="noopener">Hyperglide</a> and uses a pitch solver from musheck's <a href="https://github.com/musheck/musheor-addon" target="_blank" rel="noopener">Musheor</a>. Licensed <a href="https://www.gnu.org/licenses/agpl-3.0.en.html" target="_blank" rel="noopener">AGPL-3.0</a>.</p>

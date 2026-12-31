@@ -1,0 +1,27 @@
+<p>A kit shop run by the bot. <a href="#" data-help="ap-StashScanner">StashScanner</a> counts the kits in your stash, customers order, the order waits for payment, and <a href="#" data-help="ap-OrderFiller">OrderFiller</a> carries the kits to a pickup chest and posts a receipt in Discord.</p>
+<p>Command: <code>.order</code></p>
+<h2 id="how-an-order-goes">How an order goes</h2>
+<ol>
+<li>A customer orders, for example <code>.order pvp:5 obby:3</code>. The stock is held for 15 minutes.</li>
+<li>They pay. Your shop bot confirms it, or you run <code>.order paid &lt;order&gt;</code>.</li>
+<li>OrderFiller fetches the kits and puts them in a pickup chest.</li>
+<li>A receipt goes to Discord showing what was delivered, and anything short.</li>
+</ol>
+<p>Customers only ever see the pickup chest: your stash location never leaves the database.</p>
+<h2 id="set-it-up">Set it up</h2>
+<ol>
+<li>Install <strong>Postgres</strong> and <strong>Redis</strong> on the same machine, then run <code>database stash setup</code>. If Postgres needs a password or runs elsewhere, set it with <code>.db password</code>, <code>.db host</code> and so on, then run the setup again.</li>
+<li>Scan your stash and set up the kit list: see <a href="#" data-help="ap-StashScanner">StashScanner</a>.</li>
+<li>Register pickup chests: <code>.order outgoing &lt;x&gt; &lt;y&gt; &lt;z&gt; [label]</code></li>
+<li>Turn on delivery: <code>.of on</code></li>
+<li>Test it: place an order and run <code>.order paid &lt;order&gt;</code>.</li>
+</ol>
+<p>A shop or ticket bot can confirm payments automatically by sending them to the bot through Redis.</p>
+<h2 id="commands">Commands</h2>
+<ul>
+<li><code>.order catalog</code> / <code>.order stock</code>: kit types and what's in stock.</li>
+<li><code>.order &lt;kit:amount&gt; …</code>: place an order.</li>
+<li><code>.order status &lt;order&gt;</code> / <code>.order cancel &lt;order&gt;</code></li>
+<li><code>.order paid &lt;order&gt;</code>: mark as paid (admin).</li>
+<li><code>.order outgoing &lt;x&gt; &lt;y&gt; &lt;z&gt;</code>: add a pickup chest (admin).</li>
+</ul>

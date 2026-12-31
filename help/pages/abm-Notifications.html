@@ -1,0 +1,29 @@
+<p>Get alerts on your phone through <a href="https://ntfy.sh" target="_blank" rel="noopener">ntfy</a>: free, and no account needed.</p>
+<h2 id="set-it-up">Set it up</h2>
+<ol>
+<li>Install the <strong>ntfy</strong> app on your phone.</li>
+<li>In the dashboard, open <strong>⚙ Settings → Notifications</strong>. A private topic name is made for you.</li>
+<li>In the ntfy app, subscribe to that topic, or scan the QR code.</li>
+<li>Turn <strong>Enabled</strong> on, click <strong>Save</strong>, then <strong>Send test</strong>.</li>
+</ol>
+<p>You now get the manager's own alerts: crashed bots that were restarted, scheduled restarts, bots going offline or coming back, and <a href="#" data-help="abm-Usage#jobs">jobs</a> that finished or stopped early.</p>
+<h2 id="alerts-from-the-bots">Alerts from the bots</h2>
+<p>AquariusProxy bots can send their own alerts. Turn them on per bot in <strong>⋯ → Config → Notifications</strong>:</p>
+<ul>
+<li><strong>On by default:</strong> players coming into view, the bot connecting or disconnecting, and failed logins.</li>
+<li><strong>Combat and safety:</strong> attacked, died, low health logout, totem popped, out of totems or food.</li>
+<li><strong>Queue:</strong> fully in game, priority queue gained or lost, near the front of the queue.</li>
+<li><strong>Proxy security:</strong> a blocked player tried to join your proxy.</li>
+<li><strong>Proxy access:</strong> someone connected to or left your proxy.</li>
+<li><strong>Account:</strong> the Microsoft login needs you to approve it.</li>
+<li><strong>Maintenance:</strong> an update is ready, or a plugin failed to load.</li>
+</ul>
+<h2 id="my-notifications">My Notifications</h2>
+<p>The <strong>🔔 My Notifications</strong> page lets each person (you, each user, each share link) tick exactly which bots and alerts <em>they</em> want. Everyone gets their own topic and scans its QR code once. If someone loses access to a bot, its alerts stop for them automatically. Admins can <strong>🔕 Mute</strong> anyone.</p>
+<h2 id="your-own-ntfy-server">Your own ntfy server</h2>
+<p>The free ntfy.sh limits how many alerts you can send. With lots of bots, run your own ntfy server (<a href="https://docs.ntfy.sh/install/" target="_blank" rel="noopener">how to install it</a>) and put its address in the <strong>Server</strong> field. Everything moves over at once.</p>
+<h2 id="telegram-slack-discord-and-others">Telegram, Slack, Discord and others</h2>
+<ul>
+<li><strong>Telegram, Pushover, Slack and more:</strong> click <strong>📦 Install Apprise</strong> in the Notifications tab, then paste the address for your app.</li>
+<li><strong>Discord:</strong> paste a webhook address under <strong>Legacy: Discord webhook</strong>.</li>
+</ul>

@@ -1,0 +1,105 @@
+<p>Read this before anyone but you can reach the dashboard.</p>
+<h2 id="dashboard-access-is-full-control">Dashboard access is full control</h2>
+<p>Anyone with an owner or admin login can type commands into every bot, change their settings, deploy new software, and read and edit the bots' files, which contain passwords. Treat an admin login like the keys to the machine.</p>
+<h2 id="keep-it-private-unless-you-need-it-public">Keep it private unless you need it public</h2>
+<p>The dashboard only answers on the machine itself by default. Ways to reach it:</p>
+<ul>
+<li><strong>SSH tunnel</strong> (recommended): private and encrypted.</li>
+<li><strong>Public HTTPS</strong>: reachable from anywhere. Always use a strong password.</li>
+<li><strong>Never</strong> open it to the internet without HTTPS: your password would travel in plain text.</li>
+</ul>
+<h2 id="logins">Logins</h2>
+<ul>
+<li>The first visit asks you to create the owner login.</li>
+<li>Logins last 7 days. Restarting the manager logs everyone out.</li>
+<li>Five wrong passwords in 5 minutes locks that address out for a while. Behind a Cloudflare tunnel this counts each visitor's own address, so one person guessing can't lock everyone out.</li>
+<li>Passwords are stored as slow, salted hashes, never as the password itself. Older hashes are made stronger the next time that person logs in.</li>
+</ul>
+<p><img src="/help/img/login.webp" alt="Login" width="1200" height="769" loading="lazy" /></p>
+<h2 id="users">Users</h2>
+<p><strong>👤 Users</strong> gives people their own login. Each user gets a role:</p>
+<div class="hlp-tw"><table>
+<thead>
+<tr>
+<th>Role</th>
+<th>Can</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>View</strong></td>
+<td>Watch logs, the viewer and settings (never passwords or tokens)</td>
+</tr>
+<tr>
+<td><strong>Operate</strong></td>
+<td>Also start, stop and restart, use the console and switch modules</td>
+</tr>
+<tr>
+<td><strong>Config</strong></td>
+<td>Also change settings, proxies and limits</td>
+</tr>
+<tr>
+<td><strong>Admin</strong></td>
+<td>Everything, like the owner</td>
+</tr>
+</tbody>
+</table></div>
+<p>You can limit a user to certain bots, and with <strong>Permissions</strong> pick exactly which modules they can use or change, and whether they get the console. Send an <strong>invite link</strong> and they set their own password. Changes apply immediately.</p>
+<h2 id="share-links">Share links</h2>
+<p><strong>👥 Share</strong> makes a link that opens chosen bots at a chosen role, with no account. Set an expiry. <strong>Revoke</strong> or <strong>Revoke all</strong> takes access away instantly. Only share links over HTTPS.</p>
+<h2 id="public-sharing">Public sharing</h2>
+<p>For a link to work for someone else, the dashboard needs a public address. The <strong>Public sharing</strong> card in <strong>👥 Share</strong> sets one up for you:</p>
+<div class="hlp-tw"><table>
+<thead>
+<tr>
+<th>Option</th>
+<th>You need</th>
+<th>Address</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>Cloudflare Quick Tunnel</strong></td>
+<td>Nothing</td>
+<td>Changes on restart</td>
+</tr>
+<tr>
+<td><strong>Tailscale Funnel</strong></td>
+<td>Free Tailscale account</td>
+<td>Stays the same</td>
+</tr>
+<tr>
+<td><strong>ngrok</strong></td>
+<td>Free ngrok account</td>
+<td>Stays the same</td>
+</tr>
+<tr>
+<td><strong>Cloudflare Tunnel</strong></td>
+<td>Your own domain on Cloudflare</td>
+<td>Your domain. See <a href="#" data-help="abm-Custom-Domain">Custom Domain</a></td>
+</tr>
+<tr>
+<td><strong>My own domain</strong></td>
+<td>Your own HTTPS setup</td>
+<td>Your domain</td>
+</tr>
+</tbody>
+</table></div>
+<p>It won't turn on without a password.</p>
+<h2 id="passwords-and-tokens">Passwords and tokens</h2>
+<ul>
+<li><strong>Users and share links never see them.</strong> A bot's Discord token, database passwords, proxy login and API tokens show blank for everyone but the owner and admins. Saving a bot's settings keeps them, and only the owner and admins can change them.</li>
+<li><strong>Encrypted on disk (Windows).</strong> The manager's own passwords and tokens (proxy passwords, the Webshare key, the Discord board token, tunnel tokens, node logins) are encrypted with this machine's key. A copy of the file can't be read on any other machine. On Linux they're saved readable only by the manager's account.</li>
+<li><strong>The bots' own files are not encrypted.</strong> Each bot keeps its Discord token, proxy login and Minecraft login in its own folder.</li>
+<li><strong>Moving to another machine:</strong> download a backup in <strong>Settings → System</strong> and restore it on the new machine. The backup holds the passwords and tokens unencrypted, so keep it safe. Copying the manager's folder by hand doesn't carry them over: run <code>manager.py secrets decrypt</code> first, with the manager stopped.</li>
+<li>If the machine is ever compromised, change your Webshare key and tunnel tokens.</li>
+</ul>
+<h2 id="checklist">Checklist</h2>
+<ul>
+<li>Set a password.</li>
+<li>Keep it private (SSH tunnel) unless you need it public, and use HTTPS when you do.</li>
+<li>Give people the lowest role that does the job.</li>
+<li>Use expiring share links and revoke ones you don't need.</li>
+<li>Leave <strong>System actions</strong> (reboot and OS updates from the dashboard) off unless you use them.</li>
+<li>Keep backups somewhere safe: they contain secrets.</li>
+</ul>

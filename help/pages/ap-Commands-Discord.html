@@ -1,0 +1,205 @@
+<p>Setting up the Discord bot, choosing what it tells you, and linking the server's chat to a channel.</p>
+<p><strong>Owner</strong> marks a command only the bot's owner can run. See <a href="#" data-help="ap-Command-Reference#who-can-run-what">who can run what</a>.</p>
+<h2 id="how-the-channels-fit-together">How the channels fit together</h2>
+<p>The bot can use up to four channels:</p>
+<div class="hlp-tw"><table>
+<thead>
+<tr>
+<th>Channel</th>
+<th>What it's for</th>
+<th>Set with</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>Command channel</strong></td>
+<td>Where you type commands and get alerts</td>
+<td><code>discord channel</code></td>
+</tr>
+<tr>
+<td><strong>Relay channel</strong></td>
+<td>The server's chat, live, and you can type back</td>
+<td><code>chatRelay channel</code></td>
+</tr>
+<tr>
+<td><strong>Members channel</strong></td>
+<td>Read-only updates for people who don't run the bot</td>
+<td><code>members channel</code></td>
+</tr>
+<tr>
+<td><strong>Pearl channel</strong></td>
+<td>Where members pull their own pearls</td>
+<td><code>pearlchannel channel</code></td>
+</tr>
+</tbody>
+</table></div>
+<blockquote>
+<p>⚠️ <strong>Keep the command channel private.</strong> Anyone who can type there can run the everyday commands: connect, disconnect, move items, use modules. A manager role is only needed for commands marked <strong>Owner</strong>.</p>
+</blockquote>
+<p>To build something with the <a href="#" data-help="ap-Litematica">Litematica builder</a>, drop a <code>.litematic</code> or <code>.nbt</code> file into the command channel and the bot saves it, ready to load.</p>
+<h2 id="setting-up-the-bot">Setting up the bot</h2>
+<h3 id="discord">discord</h3>
+<p><strong>Owner, and only from Discord or the terminal.</strong> Connects the proxy to your Discord bot. You need a bot token, the ID of your command channel and the ID of the role that manages the bot; ZenithProxy's <a href="https://wiki.2b2t.vc/Discord-Bot-Guide/" target="_blank" rel="noopener">Discord Bot Guide</a> shows where to get them. <code>token</code> and <code>role</code> can only be changed in the terminal.</p>
+<p>You can have several manager roles. Anyone with one of them counts as the owner.</p>
+<pre><code>discord on/off
+discord channel &lt;channel ID&gt;                  the command channel
+discord token &lt;token&gt;                         terminal only
+discord role &lt;role ID&gt;[,&lt;role ID&gt;...]         manager roles, terminal only
+discord role add &lt;role ID&gt;
+discord role del &lt;role ID&gt;
+discord relayChannel &lt;channelId&gt;              the same setting as chatRelay channel
+</code></pre>
+<p>What the bot changes about its own Discord profile, all on by default:</p>
+<pre><code>discord manageProfileImage on/off    its picture becomes the account's skin
+discord manageNickname on/off        its nickname shows the account's name
+discord manageDescription on/off     its &quot;about me&quot; text
+discord managePresence on/off        its status line: online, in queue, offline
+</code></pre>
+<p>Safety:</p>
+<pre><code>discord showNonWhitelistIP on/off    show the IP of someone who tried to join without being whitelisted
+discord ignoreOtherBots on/off       ignore messages from other bots (default on)
+discord ignoreWebhooks on/off        ignore messages from webhooks (default on)
+</code></pre>
+<h3 id="displaycoords">displayCoords</h3>
+<p><strong>Owner.</strong> Whether the bot's Discord messages include coordinates. It's on by default; turn it off if anyone you don't fully trust can read the channel. Alias: <code>coords</code></p>
+<pre><code>displayCoords on/off
+</code></pre>
+<h3 id="theme">theme</h3>
+<p>The colors of the bot's messages. <code>primary</code> is for normal replies, <code>success</code> for things that worked and friends, <code>error</code> for problems and enemies, <code>inQueue</code> for queuing and reconnecting. Alias: <code>color</code></p>
+<pre><code>theme list                 the colors to pick from
+theme primary &lt;color&gt;
+theme success &lt;color&gt;
+theme error &lt;color&gt;
+theme inQueue &lt;color&gt;
+</code></pre>
+<h2 id="alerts">Alerts</h2>
+<p>The bot always posts these events in the command channel. What you choose is which ones ping you. For alerts on your phone without Discord, see <a href="#" data-help="ap-Notifications">Notifications</a>.</p>
+<h3 id="discordnotifications">discordNotifications</h3>
+<p>Picks which events ping you. All of them are off by default except <code>prio</code>. Pings go to the manager role, or to the role you set here (owner only). Aliases: <code>alerts</code>, <code>notifications</code></p>
+<pre><code>discordNotifications role set &lt;roleId&gt;       who gets pinged
+discordNotifications role reset              back to the manager role
+</code></pre>
+<p>About the bot itself:</p>
+<pre><code>discordNotifications connect mention on/off          logged in to the server
+discordNotifications online mention on/off           through the queue and in the world
+discordNotifications disconnect mention on/off       logged out or kicked
+discordNotifications startQueue mention on/off       started queuing
+discordNotifications death mention on/off            the bot died
+discordNotifications serverRestart mention on/off    the server announced a restart
+discordNotifications loginFailed mention on/off      couldn't log in to Minecraft
+discordNotifications prio mention on/off             priority queue gained or lost
+discordNotifications mcVersionMismatchWarning on/off warn when you join with a different Minecraft version
+</code></pre>
+<p>About its jobs (crafting, building, mining and so on, see <a href="#" data-help="ap-Commands-Everyday#jobs">jobs</a>):</p>
+<pre><code>discordNotifications jobs on/off            post when a job finished or stopped early. On by default
+discordNotifications jobs mention on/off    ping when a job stopped early
+</code></pre>
+<p>About people joining the bot:</p>
+<pre><code>discordNotifications clientConnect mention on/off            someone took control
+discordNotifications clientDisconnect mention on/off
+discordNotifications spectatorConnect mention on/off         someone started watching
+discordNotifications spectatorDisconnect mention on/off
+discordNotifications nonWhitelistedConnect mention on/off    someone was turned away
+</code></pre>
+<h3 id="queuewarning">queueWarning</h3>
+<p>Tells you when the bot is almost through the queue, so you can get to your computer in time. On by default at positions 10, 3, 2 and 1, without a ping.</p>
+<pre><code>queueWarning on/off
+queueWarning list
+queueWarning clear
+queueWarning add &lt;position&gt;
+queueWarning add &lt;position&gt; mention    ping at this position
+queueWarning del &lt;position&gt;
+</code></pre>
+<h3 id="visualrange">visualRange</h3>
+<p>Your doorbell: the bot tells you when a player comes into view. It's on by default and pings you, except for players on your <a href="#" data-help="ap-Commands-Admin#friend">friend list</a>. Each alert has an <strong>Add Friend</strong> button. The bot can also whisper the visitor, or record them as a <a href="#" data-help="ap-Commands-Modules#replay">replay</a>. Alias: <code>vr</code></p>
+<pre><code>visualRange on/off
+visualRange list                        who's in view right now
+visualRange enter on/off                alert when someone appears
+visualRange enter mention on/off
+visualRange leave on/off                alert when they leave
+visualRange logout on/off               alert when they log out in view
+visualRange ignoreFriends on/off        no alerts at all for friends
+</code></pre>
+<p>Whispering visitors (off by default). If the server's whisper command isn't <code>/msg</code>, set it with <code>extraChat whisperCommand</code>.</p>
+<pre><code>visualRange enter whisper on/off
+visualRange enter whisper message &lt;message&gt;
+visualRange enter whisper cooldown &lt;seconds&gt;               default 30
+visualRange enter whisper whilePlayerConnected on/off      also while someone is controlling the bot
+</code></pre>
+<p>Recording visitors:</p>
+<pre><code>visualRange replayRecording on/off
+visualRange replayRecording mode &lt;enemy/all&gt;               enemy = everyone not on your friend list
+visualRange replayRecording cooldown &lt;minutes&gt;             keep recording this long after they leave
+</code></pre>
+<h3 id="stalk">stalk</h3>
+<p>Pings you when certain players log in to or out of the server, wherever they are. It works from the server's player list, so the bot has to be online.</p>
+<pre><code>stalk on/off
+stalk list
+stalk add/del &lt;player&gt;
+</code></pre>
+<h2 id="server-chat-in-discord">Server chat in Discord</h2>
+<h3 id="chatrelay">chatRelay</h3>
+<p><strong>Discord or terminal only.</strong> Streams the server's chat into its own Discord channel. It works both ways: what you type there is said in-game, and replying to someone's message whispers them. It has to be a different channel from the command channel.</p>
+<pre><code>chatRelay on/off
+chatRelay channel &lt;channelId&gt;             owner only
+chatRelay sendMessages on/off             let people talk in-game from Discord
+</code></pre>
+<p>What to show:</p>
+<pre><code>chatRelay publicChat on/off
+chatRelay whispers on/off
+chatRelay deathMessages on/off
+chatRelay serverMessages on/off
+chatRelay connectionMessages on/off       players joining and leaving (busy, so off by default)
+chatRelay ignoreQueue on/off              stay quiet while the bot is queuing
+</code></pre>
+<p>When to ping:</p>
+<pre><code>chatRelay whisperMentions on/off          the bot was whispered
+chatRelay nameMentions on/off             the bot's name came up in chat
+chatRelay mentionsWhileConnected on/off   also while you're in-game on the bot
+</code></pre>
+<p>Hiding spam: messages that match a pattern are left out. Patterns are Java-style regex, and <a href="https://regex101.com/" target="_blank" rel="noopener">regex101</a> is a good place to try one.</p>
+<pre><code>chatRelay ignoreRegex add &lt;regex&gt;
+chatRelay ignoreRegex del &lt;index&gt;
+chatRelay ignoreRegex list
+chatRelay ignoreRegex clear
+</code></pre>
+<h3 id="chatschema">chatSchema</h3>
+<p><strong>Owner.</strong> Teaches the bot how another server writes its chat, so it can tell who said what. 2b2t works out of the box. If whispers or names aren't recognised on another server, this is why. Try the <code>essentials</code> preset first: many servers use it.</p>
+<p>To write your own, copy a line of chat and put these in place of the changing parts: <code>$s</code> sender, <code>$r</code> receiver, <code>$m</code> message, <code>$w</code> anything else (a rank, for example). 2b2t's look like this: <code>&lt;$s&gt; $m</code> for public chat, <code>$s whispers: $m</code> for a whisper you get and <code>to $r: $m</code> for one you send. Give the server address without a port.</p>
+<pre><code>chatSchema set &lt;publicChat/whisperInbound/whisperOutbound&gt; &lt;serverAddress&gt; &lt;schema&gt;
+chatSchema preset &lt;serverAddress&gt; &lt;2b2t/essentials&gt;
+chatSchema del &lt;serverAddress&gt;
+chatSchema list
+</code></pre>
+<h2 id="updates-for-other-people">Updates for other people</h2>
+<h3 id="members">members</h3>
+<p><strong>Owner, and only from Discord or the terminal.</strong> A second, read-only channel for people who should know how the bot is doing but not control it. It repeats a few updates with the sensitive parts taken out, and never accepts commands. Off by default.</p>
+<p>Tell it who the channel is for (<code>audience</code>, one of the <a href="#" data-help="ap-Access-Control">Access Control</a> roles: guest, user, operator or admin), then the lowest role each kind of update and detail is meant for. Coordinates are for operators and the proxy's IP is for admins unless you change it. Set who can see the channel in Discord's own permissions.</p>
+<pre><code>members on/off
+members channel &lt;channelId&gt;
+members audience &lt;role&gt;
+members notice &lt;online|offline|queue|prio|pearlpull|visualrange&gt; &lt;role|off&gt;
+members coords &lt;role&gt;                 lowest role that may see coordinates
+members proxyip &lt;role&gt;                lowest role that may see the bot's IP
+members visualrangecoords on/off      include coordinates in &quot;player in view&quot; updates
+members panel                         set it all up with buttons
+</code></pre>
+<h3 id="pearlchannel">pearlchannel</h3>
+<p><strong>Owner, and only from Discord or the terminal.</strong> A channel where members link their Minecraft account and pull their own pearl with slash commands. Off by default. Full guide: <a href="#" data-help="ap-PearlChannel">Pearl channel</a>.</p>
+<pre><code>pearlchannel on/off
+pearlchannel channel &lt;channelId&gt;
+pearlchannel role add/del &lt;roleId&gt;    who may use it
+pearlchannel maxAccounts &lt;1-25&gt;       linked accounts per person (default 10)
+pearlchannel cooldown &lt;seconds&gt;       wait between pulls (default 30)
+pearlchannel links                    who has linked what
+pearlchannel unlink &lt;minecraftName&gt;
+pearlchannel unlinkUser &lt;discordUserId&gt;
+pearlchannel panel                    set it all up with buttons
+</code></pre>
+<h2 id="panels">Panels</h2>
+<p>Some modules can post a panel of buttons and menus in the command channel, so you don't have to type their settings. Only managers can press the buttons.</p>
+<pre><code>aquariusminer panel      elytrapilot panel     enchanter panel
+kitmaker panel           litematica panel      pearldrop panel
+regear panel             trader panel          whispercontrol panel
+members panel            perms panel          pearlchannel panel
+</code></pre>

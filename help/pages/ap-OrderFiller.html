@@ -1,0 +1,12 @@
+<p>Delivers paid orders for the <a href="#" data-help="ap-OrderSystem">Order System</a>: it fetches the right kit shulkers from the stash, puts them in the order's pickup chest, and sends a receipt to Discord. One order at a time; it never breaks or places blocks.</p>
+<p>Command: <code>.of</code>. Needs the stash database and a recent <a href="#" data-help="ap-StashScanner">StashScanner</a> scan.</p>
+<blockquote>
+<p>🖥 <strong>Easier from your browser:</strong> in <a href="#" data-help="abm-Home">Aquarius Bot Manager</a>, open the bot's <a href="#" data-help="abm-Control-Surface">Control Surface</a> and pick <strong>Order Filler</strong> to turn it on and change its settings with switches and fields.</p>
+</blockquote>
+<h2 id="set-it-up">Set it up</h2>
+<ol>
+<li>Register pickup chests: <code>.order outgoing &lt;x&gt; &lt;y&gt; &lt;z&gt; [label]</code></li>
+<li>Optional: <code>.of maxpertrip &lt;n&gt;</code> (shulkers per trip, about the number of free inventory slots), <code>.of manifestchannel &lt;channel id&gt;</code> (where receipts go).</li>
+<li><code>.of on</code>. It waits until a paid order comes in.</li>
+</ol>
+<p>If a kit is missing (stock changed since the last scan), the order still completes and the receipt shows what was short. <code>.of partial off</code> makes orders all-or-nothing. <code>.of pause</code> / <code>.of resume</code> hold and continue; <code>.of test &lt;order&gt;</code> runs a paid order by hand.</p>

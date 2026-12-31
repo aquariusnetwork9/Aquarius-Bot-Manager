@@ -1,0 +1,58 @@
+<p>Lets trusted players whisper the bot simple orders in-game. Off by default; turn it on with <code>.wc on</code>.</p>
+<blockquote>
+<p>🖥 <strong>Easier from your browser:</strong> in <a href="#" data-help="abm-Home">Aquarius Bot Manager</a>, open the bot's <a href="#" data-help="abm-Control-Surface">Control Surface</a> and pick <strong>Whisper Control</strong> to turn it on and change its settings with switches and fields.</p>
+</blockquote>
+<h2 id="orders">Orders</h2>
+<p>Whisper these to the bot (for example <code>/w &lt;bot&gt; protect</code>):</p>
+<div class="hlp-tw"><table>
+<thead>
+<tr>
+<th>Order</th>
+<th>What it does</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>protect</code></td>
+<td>Stays near you and kills hostile mobs around you. Swaps its elytra for a chestplate when fighting.</td>
+</tr>
+<tr>
+<td><code>come</code></td>
+<td>Comes to you: walks if close, flies if far. <code>come &lt;x&gt; &lt;z&gt;</code> goes to coordinates.</td>
+</tr>
+<tr>
+<td><code>goto &lt;x&gt; &lt;y&gt; &lt;z&gt;</code></td>
+<td>Goes to exact coordinates.</td>
+</tr>
+<tr>
+<td><code>patrol</code></td>
+<td>Patrols the area you set with <code>.wc patrol &lt;x&gt; &lt;y&gt; &lt;z&gt; &lt;range&gt;</code>.</td>
+</tr>
+<tr>
+<td><code>mine</code></td>
+<td>Mines the box you set with <code>.wc mine &lt;x1&gt; &lt;z1&gt; &lt;x2&gt; &lt;z2&gt; &lt;minY&gt; &lt;maxY&gt;</code>.</td>
+</tr>
+<tr>
+<td><code>stop</code></td>
+<td>Stops whatever it's doing.</td>
+</tr>
+<tr>
+<td><code>help</code></td>
+<td>Lists the orders.</td>
+</tr>
+</tbody>
+</table></div>
+<h2 id="who-can-use-it">Who can use it</h2>
+<ul>
+<li>With <a href="#" data-help="ap-Access-Control">Access Control</a> off: only the account owner.</li>
+<li>With it on: players with the <code>module.whispercontrol</code> permission plus the module behind each order (KillAura for protect, the pathfinder for come and goto, and so on).</li>
+</ul>
+<h2 id="keep-coordinates-out-of-chat">Keep coordinates out of chat</h2>
+<p>A whispered <code>goto</code> sends your coordinates through chat. With the <a href="#" data-help="ap-ProxyBridge">ProxyBridge</a> mod, use <code>/pb goto &lt;x&gt; &lt;y&gt; &lt;z&gt;</code> instead: it goes straight to the bot and never touches chat. The mod also catches a typed <code>/w &lt;bot&gt; goto …</code> and reroutes it.</p>
+<p>The bot can only see you when you're nearby. To use <code>come</code> or <code>protect</code> from far away, turn on <code>/pb reportpos on</code> in the mod.</p>
+<h2 id="tips">Tips</h2>
+<ul>
+<li>If KillAura is set to attack players, whitelist the person being protected.</li>
+<li><code>.wc followradius &lt;blocks&gt;</code> sets how far it ranges while protecting (default 32).</li>
+<li><code>.wc panel</code> posts a setup panel in Discord.</li>
+</ul>

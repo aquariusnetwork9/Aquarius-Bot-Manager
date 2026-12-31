@@ -62,7 +62,7 @@
   function drop(b){ var a=known.get(b); if(!a) return; known.delete(b); a.forEach(function(r){ if(HL) HL.delete(r); else if(r.removeAttribute) r.removeAttribute('data-cmask'); }); }
   function blockOf(n){ var p=n.nodeType===1?n:n.parentElement; while(p&&INLINE.test(p.tagName)&&p.parentElement) p=p.parentElement; return p; }
   function scanBlock(b){
-    drop(b); if(!b||SKIP.test(b.tagName)||b.closest('.coordv')||b.tagName==='SELECT'||b.tagName==='OPTION') return;
+    drop(b); if(!b||SKIP.test(b.tagName)||b.closest('.coordv,.hlp-a')||b.tagName==='SELECT'||b.tagName==='OPTION') return;
     var txt='', map=[];
     (function walk(e){ for(var c=e.firstChild;c;c=c.nextSibling){
       if(c.nodeType===3){ var d=c.data; if(!d) continue;

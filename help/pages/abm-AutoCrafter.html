@@ -1,0 +1,127 @@
+<p>The <strong>Crafter</strong> tab runs a bot's AutoCrafter from your browser. You tell it what to make and how many, and the bot crafts until it has that many. It pulls ingredients from nearby chests and puts the finished items where you choose. Banners, shields and firework rockets have their own designers, so you can draw what you want instead of typing it.</p>
+<p><img src="/help/img/crafter.webp" alt="Crafter tab" width="1042" height="921" loading="lazy" /></p>
+<h2 id="opening-it">Opening it</h2>
+<p>Click <strong>👁</strong> on a bot's card, then the <strong>🛠 Crafter</strong> tab.</p>
+<p>The bot needs an AquariusProxy version that has the AutoCrafter module. If it doesn't, the tab says so. If the bot is stopped or its viewer is off, start it and turn the viewer on from the <strong>Map</strong> tab first.</p>
+<h2 id="the-status-bar">The status bar</h2>
+<p>The switch at the top turns the AutoCrafter on and off. Next to it, the bot says what it's doing right now, for example <em>crafting banner aquarius (11/16)</em>. <strong>⟳ Status</strong> asks again.</p>
+<h2 id="targets">Targets</h2>
+<p>Each row is something the bot keeps in stock. Change the number to change how many it makes, or click <strong>✕</strong> to remove it. <strong>Clear all</strong> removes every target.</p>
+<p>To add one, pick a kind from the dropdown and fill in the form:</p>
+<div class="hlp-tw"><table>
+<thead>
+<tr>
+<th>Kind</th>
+<th>What it makes</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>Item</strong></td>
+<td>Anything with a crafting recipe. Start typing and pick from the list. <strong>Plan (dry run)</strong> shows the steps and what it would use; <strong>Recipes</strong> lists the ways to make it.</td>
+</tr>
+<tr>
+<td><strong>Banner</strong> / <strong>Shield</strong></td>
+<td>A banner or shield from one of your saved designs.</td>
+</tr>
+<tr>
+<td><strong>Firework rockets</strong></td>
+<td>Rockets from one of your saved firework designs.</td>
+</tr>
+<tr>
+<td><strong>Dyed leather</strong></td>
+<td>Leather armor in any mix of up to 8 dyes. The form shows the colour you'll get.</td>
+</tr>
+<tr>
+<td><strong>Decorated pot</strong></td>
+<td>A pot with a sherd or brick on each side.</td>
+</tr>
+<tr>
+<td><strong>Copies of carried map / book</strong></td>
+<td>Copies of a map or written book the bot is carrying.</td>
+</tr>
+<tr>
+<td><strong>Tipped arrows</strong></td>
+<td>Arrows from a lingering potion the bot is carrying.</td>
+</tr>
+<tr>
+<td><strong>Potion</strong></td>
+<td>Any potion, as a drinkable, splash or lingering bottle. The form shows the brewing steps. Uses a brewing stand.</td>
+</tr>
+<tr>
+<td><strong>Armor trim</strong></td>
+<td>Trims a piece of armor with the pattern and material you pick. Uses a smithing table.</td>
+</tr>
+<tr>
+<td><strong>Copy armor trim templates</strong></td>
+<td>Copies of any trim templates you pick, and the netherite upgrade, in one go. See below.</td>
+</tr>
+<tr>
+<td><strong>Zoom out / Lock carried map</strong></td>
+<td>Done once, then the target removes itself.</td>
+</tr>
+<tr>
+<td><strong>Repair damaged copies</strong></td>
+<td>Combines damaged copies of an item into one, or every damaged item at once. Done once. Enchanted items are left alone.</td>
+</tr>
+<tr>
+<td><strong>Recolour shulker boxes</strong></td>
+<td>Dyes shulker boxes from the nearby chests one colour, all of them or a set number. Done once. See below.</td>
+</tr>
+</tbody>
+</table></div>
+<p><img src="/help/img/crafter-2.webp" alt="Adding a potion target and a plan" width="1042" height="921" loading="lazy" /></p>
+<h2 id="recolouring-shulker-boxes">Recolouring shulker boxes</h2>
+<p>Pick <strong>Recolour shulker boxes (once)</strong>, click a colour, then choose <strong>All of them</strong> or <strong>How many</strong> and click <strong>＋ Add</strong>.</p>
+<p><img src="/help/img/crafter-recolor.webp" alt="Recolouring shulker boxes" width="1102" height="1026" loading="lazy" /></p>
+<ul>
+<li>The bot takes shulker boxes of other colours out of the nearby chests, dyes them and puts them back where they came from. If <strong>Finished items go to</strong> is set to a chest or shulker boxes, they go to the output chest instead.</li>
+<li>What's inside each box and its name stay the same.</li>
+<li>It uses one dye per box. If it runs short, it crafts the dye from what the chests hold, such as flowers.</li>
+<li>The bot's own shulker boxes are never touched.</li>
+<li>The row shows the colour and <strong>all</strong> or the count. It removes itself when the job is done.</li>
+</ul>
+<h2 id="copying-armor-trim-templates">Copying armor trim templates</h2>
+<p>Pick <strong>Copy armor trim templates</strong>, click the templates you want (or <strong>All</strong>), set <strong>of each</strong> and click <strong>＋ Add</strong>. Each picked template becomes its own row.</p>
+<ul>
+<li>A copy takes 7 diamonds, one template of that trim and its block, such as cobblestone for Sentry or netherrack for Rib. Hover a template to see its block.</li>
+<li>The bot needs at least one of each template, in its inventory or a source chest. Templates already in the output chest aren't used.</li>
+<li>It stops when the output holds that many of each. The original templates end up in the output with the copies.</li>
+<li>Trims it has no template for are skipped and named in the status. So are trims the source chests already hold enough of.</li>
+<li>Needs an AquariusProxy build that supports it; otherwise the form says so.</li>
+</ul>
+<h2 id="speed">Speed</h2>
+<p>The bot crafts as fast as 2b2t allows, with nothing to set. 2b2t kicks a player who makes 80 inventory clicks inside 4 seconds, so the bot keeps 10% under that. A full grid of 64s crafts a whole stack at once. On 2b2t it turned 576 iron ingots into blocks in 9 seconds instead of 41.</p>
+<h2 id="output-and-settings">Output and settings</h2>
+<ul>
+<li><strong>Finished items go to</strong>: the bot's <strong>inventory</strong>, an output <strong>chest</strong>, or <strong>shulker</strong> boxes that are then put in the chest.</li>
+<li><strong>Output chest</strong>: <strong>Nearest chest</strong> picks the chest or barrel nearest the bot, within 5 blocks. You can also type its coordinates.</li>
+<li><strong>Pull ingredients from nearby chests</strong> and the <strong>search radius</strong> in blocks.</li>
+<li><strong>Inventory slots kept free</strong>, so the bot always has room to pick things up.</li>
+<li><strong>Craft missing intermediates</strong>: makes the in-between parts too, like planks and sticks from logs.</li>
+<li><strong>Place a carried crafting table</strong> when there isn't one nearby.</li>
+<li><strong>Use stonecutter + smithing table</strong>: lets it use a stonecutter for stairs and walls, and a smithing table for netherite upgrades.</li>
+<li><strong>Plain rocket flight</strong>: the flight time for plain rockets.</li>
+<li><strong>Recheck every</strong>: how often it checks the counts again. 0 stops once every target is met.</li>
+<li><strong>Never use an ingredient below</strong>: keeps a minimum of an item, so the bot won't craft away your last diamonds.</li>
+</ul>
+<h2 id="banner-designer">Banner designer</h2>
+<p>Click <strong>＋ Design a banner</strong>, or <strong>Edit</strong> on a saved design.</p>
+<p><img src="/help/img/banner-designer.webp" alt="Banner designer" width="902" height="922" loading="lazy" /></p>
+<ul>
+<li>Pick a <strong>base colour</strong>, then <strong>＋ Add layer</strong> up to 6 layers. Click a layer to change its colour and pattern, and use the arrows to reorder it.</li>
+<li>The preview shows the banner and the matching shield as they'll look in game.</li>
+<li><strong>Materials</strong> lists everything the first banner needs. Patterns marked ◆ also need a banner pattern item. The bot keeps it and makes it if it can.</li>
+<li><strong>Import</strong> takes a design or a <code>/give</code> command. <strong>From bot</strong> copies the banner the bot is holding.</li>
+<li><strong>Copy</strong> and <strong>Copy /give</strong> put the design on your clipboard.</li>
+<li>Give it a <strong>name</strong>, tick the bots to save it to, and click <strong>Save design</strong>. One design can go to several bots at once.</li>
+</ul>
+<p><strong>Copy carried banner</strong> on the Crafter tab saves the banner the bot is holding without opening the designer. <strong>Banner</strong> or <strong>Shield</strong> under a saved design fills in the add form for it.</p>
+<h2 id="firework-designer">Firework designer</h2>
+<p>Click <strong>＋ Design a rocket</strong>, or <strong>Edit</strong> on a saved one.</p>
+<p><img src="/help/img/firework-designer.webp" alt="Firework designer" width="622" height="641" loading="lazy" /></p>
+<p>Pick the <strong>flight duration</strong>, then add stars. Each star has a shape, colours, an optional fade colour, and trail or twinkle. A rocket has 9 crafting slots, and the counter shows how many you've used. Save it to one or more bots. <strong>Craft</strong> next to a saved design fills in the add form: type how many and click <strong>＋ Add</strong>.</p>
+<h2 id="bot-reply">Bot reply</h2>
+<p>The box at the bottom shows the bot's answer to the last thing you did, such as a plan or an error like a missing ingredient.</p>
+<h2 id="who-can-use-it">Who can use it</h2>
+<p>The owner and admins always can. Other users need the <strong>AutoCrafter</strong> permission on that bot to change anything. Set it on the <strong>Users</strong> page.</p>

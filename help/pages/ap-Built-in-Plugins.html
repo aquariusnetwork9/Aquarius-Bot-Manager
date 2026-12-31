@@ -1,0 +1,33 @@
+<p>All three come built into AquariusProxy and are <strong>off</strong> until you turn them on. If you used the separate plugin jars before, delete them from the <code>plugins</code> folder; your settings carry over.</p>
+<h2 id="aquariussentry-activity-log-and-alerts">AquariusSentry: activity log and alerts</h2>
+<p>Records what players do near the bot (blocks broken and placed, chests opened, fights, and changes made while the bot was away) and can alert you on Discord.</p>
+<ol>
+<li><code>sentry on</code></li>
+<li>Optional: mark areas to watch with <code>sentry zone add &lt;name&gt; &lt;radius&gt;</code> (around the bot) or <code>sentry zone add &lt;name&gt; &lt;x1&gt; &lt;z1&gt; &lt;x2&gt; &lt;z2&gt;</code>.</li>
+<li>Optional alerts: <code>sentry alerts on</code>, then <code>sentry alerts channel &lt;channel id&gt;</code>, then <code>sentry alerts test</code>.</li>
+</ol>
+<p>See what happened with <code>sentry recent</code> or <code>sentry player &lt;name&gt;</code>. Full guide: <a href="https://github.com/aquariusnetwork9/AquariusSentry/wiki" target="_blank" rel="noopener">AquariusSentry wiki</a>.</p>
+<h2 id="world-saver-keep-a-copy-of-the-world">World Saver: keep a copy of the world</h2>
+<p>Saves every chunk the bot loads, and the chests it opens, as a normal singleplayer world in the <code>world-saver</code> folder next to the proxy. Copy that folder into your Minecraft <code>saves</code> folder to explore it.</p>
+<ul>
+<li><code>worldsaver on</code> / <code>off</code></li>
+<li><code>worldsaver save</code> saves right now.</li>
+<li><code>worldsaver containers on</code> also saves chest contents.</li>
+</ul>
+<p>Full guide: <a href="https://github.com/aquariusnetwork9/World-Saver/wiki" target="_blank" rel="noopener">World Saver wiki</a>.</p>
+<h2 id="autoamethyst-amethyst-farm">AutoAmethyst: amethyst farm</h2>
+<p>Harvests the fully grown clusters in a geode, collects the shards and packs them into shulkers. It never breaks budding amethyst, or anything outside the area you mark.</p>
+<ol>
+<li>Clear out the geode so the bot can walk around in it. Give the bot <strong>Fortune III pickaxes without Silk Touch</strong>. Unbreaking helps, Mending doesn't: clusters give no XP.</li>
+<li>Stand in one inside corner and run <code>autoamethyst box corner1</code>, then in the opposite corner <code>autoamethyst box corner2</code>.</li>
+<li>Stand where the bot should wait between harvests and run <code>autoamethyst home</code>.</li>
+<li>Outside the geode, stand where the working shulker should go: <code>autoamethyst deposit here</code>. Next to a storage chest: <code>autoamethyst deposit chest here</code>. Next to a chest of empty shulkers: <code>autoamethyst deposit supply here</code>. It can be the same chest.</li>
+<li><code>autoamethyst deposit on</code>, then <code>autoamethyst on</code>.</li>
+</ol>
+<p><code>autoamethyst status</code> shows what it's doing and the shards per hour. If something is wrong it pauses and says why. Fix it, then run <code>autoamethyst resume</code>.</p>
+<ul>
+<li>A cluster gives about 9 shards with Fortune III. Each side of a budding block grows a new one roughly every 2 hours and 17 minutes, and only while the bot is close enough for the geode to be active.</li>
+<li>For whole clusters instead of shards, give it a Silk Touch pickaxe and run <code>autoamethyst harvest silk</code>.</li>
+<li>Every spot is set from where the bot stands, and the bot never prints those coordinates.</li>
+</ul>
+<p>All commands: <a href="#" data-help="ap-Commands-AquariusProxy#autoamethyst">Command Reference</a>.</p>

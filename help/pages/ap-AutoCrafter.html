@@ -1,0 +1,119 @@
+<p>Crafts items until there are as many as you asked for. It knows every 1.21.4 crafting table recipe, crafts the in-between parts itself (logs → planks → sticks, diamond blocks → diamonds), takes ingredients from nearby chests, and sizes every batch so nothing overflows. Finished items stay in the inventory, go into a chest, or get packed into shulker boxes.</p>
+<p>Command: <code>.autocraft</code> (also <code>.craft</code>)</p>
+<blockquote>
+<p>🖥 <strong>Easier from your browser:</strong> in <a href="#" data-help="abm-Home">Aquarius Bot Manager</a>, the bot's <strong>🛠 Crafter</strong> tab does everything on this page with buttons, and has designers for banners, shields and firework rockets. See <a href="#" data-help="abm-AutoCrafter">Crafter tab</a>.</p>
+</blockquote>
+<h2 id="quick-start-27-diamond-chestplates-in-a-shulker">Quick start: 27 diamond chestplates in a shulker</h2>
+<ol>
+<li>Stand the bot at a station with a crafting table, chests of materials, a chest of <strong>empty shulkers</strong> and an empty <strong>output chest</strong>. Everything should be within 8 blocks and 3 blocks up or down.</li>
+<li><code>.autocraft output shulker</code></li>
+<li><code>.autocraft outputpos here</code> (uses the chest nearest the bot) or <code>.autocraft outputpos &lt;x&gt; &lt;y&gt; &lt;z&gt;</code>. Don't pick the empty-shulker chest.</li>
+<li><code>.autocraft add diamond_chestplate 27</code></li>
+<li><code>.autocraft plan diamond_chestplate 27</code> to check nothing is missing.</li>
+<li><code>.autocraft on</code></li>
+</ol>
+<p>The bot pulls the blocks, crafts at the table, places an empty shulker, fills it, breaks it and puts it in the output chest. It stops when every target is met. Add as many targets as you like; each one gets its own shulker when it fills one.</p>
+<h2 id="how-counts-work">How counts work</h2>
+<p>A target is a total, not a batch. <code>.autocraft add torch 256</code> means &quot;make sure there are 256 torches&quot;. What's already made counts, so running it again never makes extras. With <code>inventory</code> output that's what the bot carries. With <code>chest</code> and <code>shulker</code> output it's what's in the output chest, loose or inside shulkers, and the bot's own gear is neither counted nor put away.</p>
+<ul>
+<li><code>.autocraft list</code>, <code>.autocraft del &lt;item&gt;</code>, <code>.autocraft clear</code></li>
+<li><code>.autocraft keep &lt;item&gt; &lt;count&gt;</code>: never use an ingredient below this amount (good for keeping your own stack of diamonds).</li>
+<li><code>.autocraft recheck &lt;seconds&gt;</code>: keep watching and top targets back up when they drop. <code>0</code> stops when done.</li>
+<li><code>.autocraft status</code>: what it's doing, or why it's waiting.</li>
+</ul>
+<h2 id="where-ingredients-come-from">Where ingredients come from</h2>
+<p>The bot uses chests, placed shulkers, and shulkers packed inside chests. It takes loose items first. From a packed shulker it takes just what's missing and puts the shulker back in its chest. Leftovers go back to the chest they came from.</p>
+<p>It crafts as fast as 2b2t allows without getting kicked: 576 iron ingots become blocks in about 10 seconds.</p>
+<h2 id="output">Output</h2>
+<div class="hlp-tw"><table>
+<thead>
+<tr>
+<th>Mode</th>
+<th>What happens</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>inventory</code></td>
+<td>Finished items stay on the bot.</td>
+</tr>
+<tr>
+<td><code>chest</code></td>
+<td>Each batch goes into the output chest.</td>
+</tr>
+<tr>
+<td><code>shulker</code></td>
+<td>Batches are packed into empty shulkers (taken from any nearby chest) and the full shulkers go into the output chest.</td>
+</tr>
+</tbody>
+</table></div>
+<p>The bot works out how much fits before it crafts, so it never fills its inventory or the output chest past full.</p>
+<h2 id="banners-and-shields">Banners and shields</h2>
+<p>Save a design once, then craft as many as you want:</p>
+<ol>
+<li><code>.banner save flag white|red:stripe_bottom,blue:cross</code>, or <code>.banner copy flag</code> to copy the banner or shield the bot is holding. A <code>/give</code> command with banner patterns works too, and heraldic names (<code>chief</code>, <code>saltire</code>, <code>bordure</code>...) are understood.</li>
+<li><code>.autocraft add banner flag 16</code> or <code>.autocraft add shield flag 4</code></li>
+</ol>
+<p>It dyes wool, crafts the base banner, applies each layer at a loom, and copies finished banners to save dye. <code>.banner patterns</code> lists every pattern and what it needs (some need a banner pattern item).</p>
+<h2 id="potions">Potions</h2>
+<p><code>.autocraft add potion &lt;effect&gt; [splash|lingering] &lt;count&gt;</code>, for example <code>.autocraft add potion strong_harming splash 6</code>. <code>.autocraft potions</code> lists every brewable effect and its ingredients.</p>
+<p>The bot fills water bottles at a nearby water source, crafts or places a brewing stand, picks a recipe chain it actually has the ingredients for, and fuels the stand with blaze powder only when it's empty. It brews 3 at a time and picks the stand back up when done. Add gunpowder for splash and dragon's breath for lingering.</p>
+<h2 id="other-special-items">Other special items</h2>
+<div class="hlp-tw"><table>
+<thead>
+<tr>
+<th>Command</th>
+<th>Makes</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>.autocraft add firework &lt;design&gt; &lt;count&gt;</code></td>
+<td>Firework rockets from a design saved with <code>.firework save</code> (plain rockets: <code>.autocraft add firework_rocket &lt;count&gt;</code>, duration set by <code>.autocraft flight 1-3</code>)</td>
+</tr>
+<tr>
+<td><code>.autocraft add map &lt;count&gt;</code> / <code>add book &lt;count&gt;</code></td>
+<td>Copies of the filled map or written book the bot carries</td>
+</tr>
+<tr>
+<td><code>.autocraft add tipped &lt;count&gt;</code></td>
+<td>Tipped arrows from the lingering potion it carries</td>
+</tr>
+<tr>
+<td><code>.autocraft add dyed &lt;leather_item&gt; &lt;dye+dye&gt; &lt;count&gt;</code></td>
+<td>Dyed leather armor</td>
+</tr>
+<tr>
+<td><code>.autocraft add pot &lt;back&gt; &lt;left&gt; &lt;right&gt; &lt;front&gt; &lt;count&gt;</code></td>
+<td>Decorated pots (brick or sherd names)</td>
+</tr>
+<tr>
+<td><code>.autocraft add trim &lt;armor&gt; &lt;pattern&gt; &lt;material&gt; &lt;count&gt;</code></td>
+<td>Armor trims at a smithing table</td>
+</tr>
+<tr>
+<td><code>.autocraft add &lt;template&gt; &lt;count&gt;</code></td>
+<td>Copies of an armor trim template or the netherite upgrade, for example <code>add sentry_armor_trim_smithing_template 4</code>. Needs one to copy, plus 7 diamonds and the matching block for each new one</td>
+</tr>
+<tr>
+<td><code>.autocraft add mapzoom</code> / <code>add maplock</code></td>
+<td>Zooms out or locks the carried map once (cartography table)</td>
+</tr>
+<tr>
+<td><code>.autocraft add repair &lt;item|all&gt;</code></td>
+<td>Combines damaged copies of plain gear into fewer, fresher items, once</td>
+</tr>
+</tbody>
+</table></div>
+<p>With <code>.autocraft stations on</code> (default) it also uses the stonecutter and smithing table for normal targets, like stone slabs or netherite gear.</p>
+<p><strong>Repair</strong> only ever uses plain items. Anything enchanted, trimmed, renamed, dyed or unbreakable is left alone, because combining in a crafting grid wipes all of that.</p>
+<h2 id="settings">Settings</h2>
+<ul>
+<li><code>.autocraft radius &lt;n&gt;</code>: how far it looks for chests and stations (default 8).</li>
+<li><code>.autocraft reserve &lt;slots&gt;</code>: inventory slots kept free (default 1).</li>
+<li><code>.autocraft sources on/off</code>: take ingredients from nearby chests.</li>
+<li><code>.autocraft recursive on/off</code>: craft missing in-between parts.</li>
+<li><code>.autocraft table on/off</code>: place a carried crafting table if none is nearby.</li>
+<li><code>.autocraft pace &lt;click&gt; &lt;settle&gt; &lt;action&gt;</code>: slow it down on a laggy server.</li>
+<li><code>.autocraft recipes &lt;item&gt;</code>: show every recipe for an item.</li>
+</ul>

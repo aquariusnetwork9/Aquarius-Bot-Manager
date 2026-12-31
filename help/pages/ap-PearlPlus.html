@@ -1,0 +1,28 @@
+<p>Players whisper the bot <code>load</code> and it opens their stasis chamber, teleporting them home. Based on <a href="https://github.com/duccss/PearlPlus" target="_blank" rel="noopener">PearlPlus</a> by duccss. To stock chambers with pearls, see <a href="#" data-help="ap-PearlDrop">PearlDrop</a>.</p>
+<p>Command: <code>.pp</code></p>
+<blockquote>
+<p>🖥 <strong>Easier from your browser:</strong> in <a href="#" data-help="abm-Home">Aquarius Bot Manager</a>, open the bot's <a href="#" data-help="abm-Control-Surface">Control Surface</a> and pick <strong>Pearl Stasis</strong> to turn it on and change its settings with switches and fields. You edit pearl spots there too; the <strong>📍</strong> button fills in the coordinates of the block the bot is looking at.</p>
+</blockquote>
+<h2 id="set-it-up">Set it up</h2>
+<ol>
+<li>Build your stasis chambers.</li>
+<li>Register each player's pearl: <code>.pp add &lt;player&gt; &lt;name&gt; &lt;x&gt; &lt;y&gt; &lt;z&gt;</code> (the block the bot clicks to trigger the chamber).</li>
+<li>Optional: <code>.pp defaultpearlid &lt;name&gt;</code> so a plain <code>load</code> works.</li>
+<li>Optional: only allow certain players with <code>.pp whitelist on</code> and <code>.pp whitelist add &lt;player&gt;</code>.</li>
+<li>Optional: refill pearls from a chest with <code>.pp set-restock-container &lt;x&gt; &lt;y&gt; &lt;z&gt;</code>.</li>
+<li>Turn it on: <code>.pp on</code></li>
+</ol>
+<p>Players then whisper the bot <code>load</code> or <code>load &lt;name&gt;</code>. Change the word with <code>.pp loadcommand &lt;word&gt;</code>.</p>
+<p>Other useful options: <code>.pp list</code>, <code>.pp del &lt;player&gt; &lt;name&gt;</code>, <code>.pp autodetect on</code> (registers new pearls by itself), <code>.pp returnpos on</code> (goes back to where it stood).</p>
+<p>If you have an old PearlPlus jar in the <code>plugins</code> folder, delete it.</p>
+<h2 id="web-api">Web API</h2>
+<p>Lets the <a href="https://github.com/aquariusnetwork9/PearlPlusMod-NG" target="_blank" rel="noopener">PearlPlus client mod</a> load pearls without whispering. Off by default.</p>
+<ol>
+<li>Pick a port: <code>ppApi port &lt;port&gt;</code></li>
+<li>Give each player a token: <code>ppApi user add &lt;player&gt;</code>. It's shown once; <code>ppApi user reset &lt;player&gt;</code> makes a new one. A token only loads that player's own pearls.</li>
+<li><code>ppApi on</code>, and open the port in your firewall if players connect from outside.</li>
+</ol>
+<p>Or let players get their own token through the mod with <code>ppApi selfService on</code>.</p>
+<p>All options: <a href="#" data-help="ap-Commands-AquariusProxy#pearlplus">Command Reference</a>.</p>
+<h2 id="from-discord">From Discord</h2>
+<p>Members can pull their own pearl with a slash command. See <a href="#" data-help="ap-PearlChannel">Pearl channel</a>.</p>

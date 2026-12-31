@@ -1,0 +1,36 @@
+<p>Your bots can record what they see on 2b2t into your own private database: public chat, who joins and leaves, deaths, play sessions, queue times and length, player count and server restarts. Only the owner and admins see the page, <strong>🗄 Database</strong> in the sidebar.</p>
+<p><img src="/help/img/database.webp" alt="Database" width="1200" height="840" loading="lazy" /></p>
+<p>It needs the next AquariusProxy release on the bots that record.</p>
+<h2 id="switch-it-on">Switch it on</h2>
+<ol>
+<li>Open <strong>🗄 Database</strong>. Pick a username and a password, or click <strong>Make one</strong>. Write the password down if you want to open the database with other programs.</li>
+<li>Click <strong>Switch on</strong>. On an older install the button says <strong>Create database</strong>, and ABM first downloads PostgreSQL (about 50 MB).</li>
+<li>Tick two or three bots under <strong>Bots that record</strong> and click <strong>Apply</strong>. Running bots don't restart.</li>
+<li>See the results on the <a href="#" data-help="abm-2b2t-Stats">2b2t Stats</a> page.</li>
+</ol>
+<p>New installs already have an empty database prepared. It's switched off and uses no memory until you switch it on. It takes about 150 MB on disk, and running about 50 MB of memory. To install without it on Linux, set <code>ABM_DATABASE=no</code> for the installer.</p>
+<h2 id="good-to-know">Good to know</h2>
+<ul>
+<li>The bots record while they're in game on 2b2t, not in the queue.</li>
+<li>Everything is saved once, however many bots record. One bot writes at a time, and another takes over when it leaves or crashes.</li>
+<li>The database only answers on the machine itself. Nobody else can reach it.</li>
+<li>The bots' login can add entries and read them. It can't change or delete what was recorded, except the list of who is online now.</li>
+<li>ABM keeps it running and starts it with the manager. <strong>Switch off</strong> stops it and keeps everything. The same bots go on when you switch it on again.</li>
+<li><strong>Change login</strong> gives the new login to the bots at once.</li>
+<li><strong>Delete…</strong> removes everything that was recorded, for good.</li>
+</ul>
+<h2 id="open-it-with-other-programs">Open it with other programs</h2>
+<p>Any PostgreSQL program works, for example DBeaver or <code>psql</code>, on the same machine. Use the address, username and database name the page shows.</p>
+<h2 id="back-it-up">Back it up</h2>
+<p>The backup in <strong>Settings → System</strong> doesn't contain it. Click <strong>Switch off</strong>, copy the folder <code>database</code> next to <code>instances.json</code>, and switch it on again. On Linux with the manager running as root it's <code>/var/lib/aquarius-bot-manager/database</code>.</p>
+<h2 id="use-a-database-you-already-have">Use a database you already have</h2>
+<p>If your bots already record to one, the page finds it. <strong>Use this database</strong> connects the page to it and changes nothing.</p>
+<p>For another server, open <strong>I already have a database</strong> and enter its address and login. ABM checks them and can create the tables. The bots always use the database named <code>postgres</code>.</p>
+<p>Choose how the bots take turns:</p>
+<ul>
+<li><strong>the database itself</strong>: needs nothing else. All recording bots need the next AquariusProxy release.</li>
+<li><strong>a Redis server</strong>: also works with older AquariusProxy versions and ZenithProxy.</li>
+</ul>
+<p>All bots on one database must use the same choice, or everything is saved twice. ABM checks this when you connect.</p>
+<h2 id="machines-it-runs-on">Machines it runs on</h2>
+<p>Windows, and Linux from Ubuntu 22.04 or Debian 12. On older Linux you can still connect to a database that runs elsewhere. Each of your <a href="#" data-help="abm-Multi-VPS-Controller">servers</a> has its own Database page.</p>

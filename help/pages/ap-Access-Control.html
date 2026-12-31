@@ -1,0 +1,52 @@
+<p>Lets several people share one bot, each with only the permissions you give them. <strong>Off by default</strong>; with it off, only the owner and whitelisted players get in, as in ZenithProxy.</p>
+<p>Command: <code>perms</code> (admins only; in Discord, the manager role)</p>
+<h2 id="roles">Roles</h2>
+<div class="hlp-tw"><table>
+<thead>
+<tr>
+<th>Role</th>
+<th>Can</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>admin</strong></td>
+<td>Everything, including managing permissions</td>
+</tr>
+<tr>
+<td><strong>operator</strong></td>
+<td>Use every module</td>
+</tr>
+<tr>
+<td><strong>user</strong></td>
+<td>Join and control the bot, with the groups you give them</td>
+</tr>
+<tr>
+<td><strong>guest</strong></td>
+<td>Only pull their own pearl</td>
+</tr>
+</tbody>
+</table></div>
+<p>Anyone not on the list gets nothing. Give a user extra abilities with groups: <strong>movement</strong>, <strong>travel</strong> (elytra), <strong>combat</strong>, <strong>crafting</strong> (trading, mining, kits, enchanting) and <strong>automation</strong>. A few sensitive modules stay admin-only.</p>
+<h2 id="set-it-up">Set it up</h2>
+<p>Add yourself and your admins first so you don't lock yourself out (the account owner is always admin).</p>
+<ol>
+<li><code>perms user add &lt;name&gt; user</code>: add someone with a role.</li>
+<li><code>perms user grant &lt;name&gt; group.travel</code>: give them a group. (<code>perms user deny &lt;name&gt; &lt;permission&gt;</code> takes something away.)</li>
+<li><code>perms enable on</code>: turn it on.</li>
+</ol>
+<p>Already have a whitelist? <code>perms migrate</code> shows what would change and <code>perms migrate apply</code> turns it into roles.</p>
+<h2 id="tokens-and-the-api">Tokens and the API</h2>
+<p>Members can control the bot from outside the game (for example with the <a href="#" data-help="ap-ProxyBridge">ProxyBridge</a> mod) using a personal token:</p>
+<ol>
+<li><code>perms token issue &lt;name&gt;</code> (shown once; give it to them).</li>
+<li><code>perms api on</code></li>
+</ol>
+<p>The API only listens on the machine itself by default. If members connect from elsewhere, put it behind a firewall or VPN; don't open it to the whole internet.</p>
+<h2 id="other-ways-to-manage-it">Other ways to manage it</h2>
+<ul>
+<li><code>perms panel</code> posts a control panel in Discord.</li>
+<li>The ProxyBridge mod's <code>/pb admin</code> opens a screen in-game.</li>
+</ul>
+<p>Sharing the bot through a browser instead? <a href="#" data-help="abm-Home">Aquarius Bot Manager</a> has its own logins and share links, each with their own permissions. See <a href="#" data-help="abm-Security">Security</a>.</p>
+<p>All commands: <a href="#" data-help="ap-Commands-Admin#perms">Command Reference</a>.</p>

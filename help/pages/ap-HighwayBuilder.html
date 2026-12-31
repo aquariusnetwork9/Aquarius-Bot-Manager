@@ -1,0 +1,73 @@
+<p>Digs nether highways. It tunnels through netherrack, lays an obsidian floor with guardrails, seals any lava it uncovers, and keeps itself stocked with obsidian by mining ender chests. Works in all 8 directions, diagonals included.</p>
+<p>Command: <code>.highway</code> (also <code>.hwy</code>)</p>
+<blockquote>
+<p>🖥 <strong>Easier from your browser:</strong> in <a href="#" data-help="abm-Home">Aquarius Bot Manager</a>, open the bot's <a href="#" data-help="abm-Control-Surface">Control Surface</a> and pick <strong>Highway Builder</strong> to turn it on and change its settings with switches and fields.</p>
+</blockquote>
+<h2 id="start">Start</h2>
+<ol>
+<li>Stand the bot on the highway line, facing the way you want to build.</li>
+<li>Give it pickaxes, obsidian (or shulkers of obsidian), food, and ender chests if you want it to farm obsidian.</li>
+<li><code>.highway start &lt;n/s/e/w/ne/nw/se/sw&gt;</code></li>
+</ol>
+<p>It starts one block ahead of the bot and keeps going until you stop it, it runs out of supplies, or it reaches <code>.highway distance</code>.</p>
+<ul>
+<li><code>.highway pause</code> / <code>.highway resume</code></li>
+<li><code>.highway stop</code></li>
+<li><code>.highway status</code></li>
+</ul>
+<h2 id="what-it-builds">What it builds</h2>
+<div class="hlp-tw"><table>
+<thead>
+<tr>
+<th>Setting</th>
+<th>Default</th>
+<th></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>.highway width &lt;blocks&gt;</code></td>
+<td>5</td>
+<td>Floor width</td>
+</tr>
+<tr>
+<td><code>.highway height &lt;blocks&gt;</code></td>
+<td>3</td>
+<td>Air above the road</td>
+</tr>
+<tr>
+<td><code>.highway rails on/off</code></td>
+<td>on</td>
+<td>Obsidian guardrails one block up on both sides</td>
+</tr>
+<tr>
+<td><code>.highway railclear on/off</code></td>
+<td>off</td>
+<td>Also dig out the space above the rails</td>
+</tr>
+<tr>
+<td><code>.highway floor on/off</code></td>
+<td>on</td>
+<td>Lay the floor (off = dig only)</td>
+</tr>
+<tr>
+<td><code>.highway block &lt;item&gt;</code></td>
+<td>obsidian</td>
+<td>Building block</td>
+</tr>
+<tr>
+<td><code>.highway distance &lt;blocks&gt;</code></td>
+<td>0</td>
+<td>0 = until stopped or the world border</td>
+</tr>
+</tbody>
+</table></div>
+<h2 id="lava">Lava</h2>
+<p>With <code>.highway lava on</code> (default), every lava source the dig exposes is sealed before it can flow onto the road, including sources up to <code>.highway lavarange</code> blocks past the walls (default 2). Flowing lava is sealed once it settles. Obsidian is placed straight into lava when that's the quickest fix.</p>
+<h2 id="obsidian-supply">Obsidian supply</h2>
+<ul>
+<li><code>.highway echest on</code> (default): when obsidian runs low it places ender chests and mines them for obsidian, inside a small netherrack box so the drops can't fall away.</li>
+<li>It unpacks shulkers of obsidian it carries and pulls more shulkers from its ender chest.</li>
+<li><code>.highway restock chests on</code> / <code>restock shulkers on</code> / <code>restock radius &lt;blocks&gt;</code>: restock from chests or shulkers placed near the road.</li>
+</ul>
+<p>If it falls off the road it climbs back, re-checks the last section, and carries on.</p>

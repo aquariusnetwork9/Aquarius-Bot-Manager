@@ -1,0 +1,74 @@
+<h2 id="the-easy-way-aquarius-bot-manager">The easy way: Aquarius Bot Manager</h2>
+<p><a href="#" data-help="abm-Home">Aquarius Bot Manager</a> (ABM) is the dashboard made for AquariusProxy. It runs one bot or dozens on a Windows PC or a Linux VPS, and you control them all from your browser.</p>
+<ol>
+<li><strong>Install ABM.</strong> On Windows, download it and double-click <strong>Start Aquarius Bot Manager.bat</strong>. On Linux, run the one-line installer. Step by step: <a href="#" data-help="abm-Installation">ABM installation</a>.</li>
+<li><strong>Open the dashboard</strong> in your browser and create your login.</li>
+<li><strong>Click ➕ Add Bot</strong>, name the bot and pick <strong>AquariusProxy</strong>. ABM downloads Java and the bot for you.</li>
+<li><strong>Start the bot.</strong> If it doesn't connect by itself, click <strong>C</strong> on its card. The first time, its console shows a Microsoft link and code: open the link, enter the code and sign in.</li>
+</ol>
+<p>From then on, everything is in the dashboard: switches and settings for the modules on the <a href="#" data-help="abm-Control-Surface">Control Surface</a>, tabs for the builder, the AutoCrafter, the Renamer and the BundleMaker, a live 3D view and map, and a console for any command on this wiki.</p>
+<h2 id="run-it-yourself">Run it yourself</h2>
+<p>You need <strong>Java 21 or newer</strong> and at least <strong>1 GB of RAM</strong> (2 GB recommended). It runs on Windows, Linux and macOS.</p>
+<p><strong>With the launcher (updates itself):</strong> download the launcher for your system from the <a href="https://github.com/aquariusnetwork9/AquariusProxy/releases/latest" target="_blank" rel="noopener">latest launcher release</a>, unzip it into its own folder and run <code>launch</code>. It downloads Java and AquariusProxy and asks a few setup questions.</p>
+<p><strong>Just the jar:</strong></p>
+<ol>
+<li>Download <strong>AquariusProxy.jar</strong> from the <a href="https://github.com/aquariusnetwork9/AquariusProxy/releases" target="_blank" rel="noopener">Releases</a> page and put it in its own folder.</li>
+<li>Start it: <code>java -jar AquariusProxy.jar</code></li>
+</ol>
+<h3 id="native-build">Native build</h3>
+<p>AquariusProxy also comes as a normal Windows or Linux program that doesn't need Java and uses less memory. Everything that's built in works the same. On Linux it needs Ubuntu 22.04 or another system from 2022 or later.</p>
+<blockquote>
+<p>The native build <strong>can't load plugin jars</strong>. If you use extra plugins, stay on the Java build.</p>
+</blockquote>
+<ul>
+<li><strong>With Aquarius Bot Manager:</strong> pick <strong>Native</strong> when you deploy the bot. An existing bot can be switched over and back, and keeps its settings and login.</li>
+<li><strong>With the launcher:</strong> choose <code>windows</code> or <code>linux</code> in the setup questions, or run <code>channel set windows 1.21.4</code> (on Linux <code>channel set linux 1.21.4</code>) and restart. <code>channel set java 1.21.4</code> goes back.</li>
+</ul>
+<h3 id="first-start">First start</h3>
+<p>Type <code>connect</code>. The first time, it shows a Microsoft link and code: open the link, enter the code and sign in.</p>
+<p>To play through the bot, join <code>localhost:25565</code> with Minecraft 1.21.4 (other versions work too).</p>
+<p>On a VPS, run it inside <code>tmux</code> or <code>screen</code> so it keeps going when you close SSH. For several bots, give each its own folder.</p>
+<h2 id="sending-commands">Sending commands</h2>
+<p>The same commands work everywhere; only the prefix changes:</p>
+<div class="hlp-tw"><table>
+<thead>
+<tr>
+<th>Where</th>
+<th>Prefix</th>
+<th>Example</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Terminal</td>
+<td>none</td>
+<td><code>aqm on</code></td>
+</tr>
+<tr>
+<td>Aquarius Bot Manager console</td>
+<td>none</td>
+<td><code>aqm on</code></td>
+</tr>
+<tr>
+<td>Discord</td>
+<td><code>.</code></td>
+<td><code>.aqm on</code></td>
+</tr>
+<tr>
+<td>In-game chat</td>
+<td><code>/</code> or <code>!</code></td>
+<td><code>/aqm on</code></td>
+</tr>
+</tbody>
+</table></div>
+<p>This wiki uses the <code>.</code> prefix.</p>
+<h2 id="first-commands">First commands</h2>
+<ul>
+<li><code>connect</code> / <code>disconnect</code>: log the bot in or out.</li>
+<li><code>status</code>: what it's doing right now.</li>
+<li><code>help</code>: every command. <code>help &lt;command&gt;</code> explains one.</li>
+</ul>
+<h2 id="updating">Updating</h2>
+<p>Download the new jar from Releases and replace the old one, then restart. Your settings are kept.</p>
+<p>With the launcher, updates install by themselves.</p>
+<p>Cracked 6b6t account? See <a href="#" data-help="ap-6b6t-Support">6b6t support</a>.</p>

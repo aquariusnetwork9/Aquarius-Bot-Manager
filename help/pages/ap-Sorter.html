@@ -1,0 +1,86 @@
+<p>Puts what the bot carries into the chests around it, each thing where it belongs. It never drops anything. Only <a href="#" data-help="ap-Sorter#pack-into-shulkers">packing</a> places and breaks something: the shulker it fills.</p>
+<p>Command: <code>.sorter</code></p>
+<blockquote>
+<p>🖥 <strong>Easier from your browser:</strong> in <a href="#" data-help="abm-Home">Aquarius Bot Manager</a>, open the bot's <a href="#" data-help="abm-Control-Surface#sorter">Control Surface</a> and pick <strong>Sorter</strong>. It lists every chest in range, and you can type in what each one is for.</p>
+</blockquote>
+<h2 id="set-it-up">Set it up</h2>
+<ol>
+<li>Put a sign or an item frame on your chests.</li>
+<li>Stand the bot in the room. <code>.sorter room</code> shows what it makes of the signs.</li>
+<li><code>.sorter on</code>. It stops by itself and tells you what it did.</li>
+</ol>
+<h2 id="what-to-write-on-a-chest">What to write on a chest</h2>
+<div class="hlp-tw"><table>
+<thead>
+<tr>
+<th>Sign</th>
+<th>What goes in</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>Oak Logs</code>, <code>Cobble</code>, <code>Pearls</code></td>
+<td>that item</td>
+</tr>
+<tr>
+<td><code>Diamonds, Emeralds</code></td>
+<td>several items, with commas, <code>+</code>, <code>&amp;</code> or <code>/</code> between them</td>
+</tr>
+<tr>
+<td><code>Spruce</code></td>
+<td>everything with that word in its name</td>
+</tr>
+<tr>
+<td><code>Ores</code>, <code>Food</code>, <code>Mob Drops</code></td>
+<td>a group. <code>.sorter groups</code> lists them all</td>
+</tr>
+<tr>
+<td><code>Everything else</code>, <code>Misc</code>, <code>Overflow</code></td>
+<td>what has no other place</td>
+</tr>
+<tr>
+<td><code>Unsorted</code>, <code>Drop-off</code>, <code>Sort me</code></td>
+<td>nothing: the bot empties this chest and puts the things away</td>
+</tr>
+<tr>
+<td><code>Private</code>, <code>Don't touch</code>, <code>Keep out</code></td>
+<td>nothing: the bot stays out</td>
+</tr>
+</tbody>
+</table></div>
+<p>An item frame with an item in it works like a sign with that item's name. The sign can hang on either half of a double chest. Barrels and trapped chests work too.</p>
+<p>Can't place signs? <code>.sorter chest here ores</code> gives the nearest chest a rule. It counts more than a sign.</p>
+<h2 id="how-it-chooses">How it chooses</h2>
+<ol>
+<li>The chest whose sign fits best. <code>Diamonds</code> beats <code>Ores</code>.</li>
+<li>A chest without a sign that already holds the item.</li>
+<li><code>Everything else</code>.</li>
+<li>An empty chest without a sign.</li>
+</ol>
+<p>When a chest is full, the bot takes the next one that fits. When there's no place at all, it keeps the items and says so, for example <code>no chest for 40 dirt</code>.</p>
+<p>Shulker boxes go to <code>Shulkers</code>, <code>Full shulkers</code> or <code>Empty shulkers</code>. Without such a chest, a shulker with only one kind of item goes where that item goes.</p>
+<h2 id="pack-into-shulkers">Pack into shulkers</h2>
+<p><code>.sorter pack</code> puts things away and then packs loose items into shulkers, one kind of item to a shulker. It takes them from the chests and from the bot's inventory. It needs empty shulkers in a chest or in the bot's inventory.</p>
+<ul>
+<li>It only makes full shulkers, so 27 stacks of the same item. <code>.sorter pack min 10</code> is content with 10 stacks.</li>
+<li>A shulker that is partly full of the same item is finished first. Shulkers with a name or with different items are left alone.</li>
+<li><code>.sorter pack leave 2</code> leaves 2 stacks of every item loose.</li>
+<li><code>.sorter pack only cobblestone, ores</code> packs nothing else. <code>.sorter pack all</code> goes back to everything that stacks. Things that don't stack, such as potions, are only packed when you list them.</li>
+<li><code>.sorter pack always on</code> packs with every <code>.sorter on</code>.</li>
+<li>Full shulkers go to a <code>Full shulkers</code> or <code>Shulkers</code> chest, or back to where the items came from.</li>
+<li><code>Private</code> chests are left alone, what is in <code>Unsorted</code> ones gets packed too.</li>
+</ul>
+<p>It works without any chests too, for example out mining: with 27 stacks of cobblestone and an empty shulker on it, the bot packs them and keeps the shulker.</p>
+<p>The shulker stands on the floor while the bot fills it. If the bot gets disconnected or you stop it, it picks the shulker up at the next start.</p>
+<h2 id="what-it-keeps">What it keeps</h2>
+<p>Tools, weapons, armor, elytras, totems, rockets, ender chests and one stack of food. <code>.sorter gear off</code> puts those away too.</p>
+<p><code>.sorter keep obsidian 64</code> keeps a stack of something else. <code>.sorter keep iron_pickaxe 0</code> puts iron pickaxes away even though they are gear.</p>
+<h2 id="after-mining-or-crafting">After mining or crafting</h2>
+<p><code>.sorter collect 8</code> makes the bot pick up what lies within 8 blocks before it sorts.</p>
+<p>To sort as part of a longer job, make it a step in a <a href="#" data-help="ap-Commands-Everyday#routine">routine</a>:</p>
+<pre><code>.routine add trip aquariusminer on
+.routine add trip travel to storage
+.routine add trip sorter pack
+.routine start trip
+</code></pre>
+<p>All options: <a href="#" data-help="ap-Commands-AquariusProxy#sorter">Command Reference</a>.</p>

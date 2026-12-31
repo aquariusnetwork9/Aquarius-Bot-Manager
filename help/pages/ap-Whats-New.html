@@ -1,0 +1,111 @@
+<h2 id="next-release">Next release</h2>
+<ul>
+<li><strong>New: <a href="#" data-help="ap-Movement-and-Transport#travel-door-to-door">Travel</a>.</strong> <code>travel to &lt;place&gt;</code> gets the bot from inside one building to inside another without breaking a block. It walks if there's a way. Otherwise it walks outside, flies, lands softly near the target and walks in. It opens doors, gates, hatches and iron doors on the way.</li>
+<li><strong>New: <a href="#" data-help="ap-VillagerRoller">Villager Roller</a>.</strong> Rolls new villagers until they sell the books you want, buys each find once so it stays, and moves on to the next villager.</li>
+<li><strong>New: <a href="#" data-help="ap-PearlChannel">Pearl channel</a>.</strong> A Discord channel where members link their Minecraft account and pull their own pearl with <code>/pearl</code>.</li>
+<li><strong>New: AutoAmethyst built in.</strong> Harvests an amethyst geode around the clock and stores the shards in shulkers. No separate download. See <a href="#" data-help="ap-Built-in-Plugins#autoamethyst-amethyst-farm">Built-in extras</a>.</li>
+<li><strong>Smarter walking.</strong> The pathfinder finds ways it used to give up on, searches faster, and says so within moments when a place can't be reached instead of wandering around. Long walks follow terrain the bot has already seen. Two options are new: swimming under water, and taking a bit of fall damage for a shorter way. See <a href="#" data-help="ap-Movement-and-Transport#difficult-terrain">Movement &amp; Transport</a>.</li>
+<li><strong>Safe walk.</strong> <code>pathfinder walk</code> never breaks or places a block, so it's the one to use inside a base.</li>
+<li><strong>Crafting and kit making as fast as 2b2t allows.</strong> The bot stays 10% under the click limit that gets players kicked. 576 iron ingots become blocks in about 10 seconds instead of 41, and two full kits take 16 seconds instead of 90. There's nothing to set.</li>
+<li><strong><a href="#" data-help="ap-AutoCrafter">AutoCrafter</a></strong> copies armor trim templates and the netherite upgrade, takes ingredients out of placed shulkers and shulkers packed in chests, puts leftovers back where they came from, and leaves the bot's own items alone.</li>
+<li><strong><a href="#" data-help="ap-Enchanter">Enchanter</a></strong> takes books and XP bottles out of shulkers too, moves to the next anvil when one breaks, and can skip enchantments you have no book for. Without an empty chest, finished gear goes back into the gear chest.</li>
+<li><strong><a href="#" data-help="ap-VillagerTrader">VillagerTrader</a></strong> reads signs on your chests to sort books, buys only at the normal price, and tells you why when it has nothing to trade. This replaces <code>tradeEveryNRestocks</code> and <code>trader price reset</code>, which are gone.</li>
+<li><strong><a href="#" data-help="ap-Commands-Everyday#tasks">Daily tasks</a>.</strong> <code>tasks add daily &lt;id&gt; &lt;time&gt; &lt;command&gt;</code> runs a command every day at a set time. Repeating tasks now start after their start delay instead of one round later, and no longer run again each time the bot restarts.</li>
+<li><strong>New: <a href="#" data-help="ap-Commands-Everyday#routine">routines</a>.</strong> Put jobs in a row, such as crafting, a trip, kits and trading. Each one starts when the last is done, and the routine goes on after a disconnect or a restart.</li>
+<li><strong>New: <a href="#" data-help="ap-Sorter">Sorter</a>.</strong> Puts what the bot carries into the chests around it, by the signs and item frames on them. It also empties drop-off chests, picks up items from the floor, and <code>sorter pack</code> packs loose items into shulkers.</li>
+<li><strong><a href="#" data-help="ap-Commands-Everyday#jobs">Job reports</a>.</strong> When crafting, enchanting, building, mining or another job ends, the bot tells you: finished, or stopped early and why, for example &quot;out of oak_log&quot; or &quot;output chest full&quot;. You get it in Discord and on your phone, and <code>jobs</code> shows what the bot is working on and how its last jobs ended.</li>
+<li><strong><a href="#" data-help="ap-Commands-Admin#database">Database</a> without Redis.</strong> <code>database lock postgres</code> lets several bots share one database without a Redis server. Aquarius Bot Manager can now set up the whole database for you. <code>database off</code> is quick now and stops everything.</li>
+<li><strong>Native build for Windows and Linux.</strong> Runs without Java and with less memory. It can't load plugin jars. See <a href="#" data-help="ap-Installation#native-build">Installation</a>.</li>
+<li><strong>ElytraPilot:</strong> <code>fly stop</code> ends a flight and cancels the trip. An overworld flight that starts under a roof walks outside first, and landings are softer.</li>
+<li><strong>KillAura</strong> hits baby zombified piglins, husks, drowned and zombie villagers instead of swinging over their heads.</li>
+<li><strong>Litematica builder:</strong> restocking from a shulker no longer gets stuck at the edge of the build.</li>
+<li><strong>Settings can't get lost anymore</strong> when the bot is killed or the power fails while it saves. Its settings file could end up empty before.</li>
+<li><strong>AutoCrafter and Bundle Maker</strong> work while AntiAFK is walking the bot. The AutoCrafter also waits out a server freeze of a few seconds instead of stopping with &quot;no crafting result&quot;.</li>
+<li><strong>Chests and tables open while AntiAFK is on.</strong> AntiAFK sneaks when it walks, and a sneaking click didn't open them if the bot held something. The bot also looks at a chest before it clicks now, which Grim checks.</li>
+<li><strong>Ladders:</strong> the bot no longer gets stuck at the foot of a ladder.</li>
+<li><strong>Pathfinder settings stay yours.</strong> The miner, highway builder, Litematica builder and <code>follow</code> change a few pathfinder settings while they run. After a restart in the middle, those values used to stay for good. If a bot of yours still has them, compare <code>pathfinder settings</code> with what you want: a <strong>max fall height</strong> of 20 is the miner's.</li>
+<li><strong>Waypoints:</strong> <code>waypoints add &lt;name&gt;</code> saves the spot the bot stands on.</li>
+<li><strong>Security.</strong> In Discord, owner commands always need the manager role, also with <a href="#" data-help="ap-Access-Control">Access Control</a> on. Scheduled tasks can't run them. Dashboards never receive the bot's passwords and tokens.</li>
+<li><strong>Less memory</strong> on machines with many processor cores: about 40 MB per bot.</li>
+</ul>
+<h2 id="610-current">6.1.0 (current)</h2>
+<p>Aquarius Bot Manager 4.2 has buttons for the new features: convert, split, series and the big-build settings in the <strong>🏗 Builder</strong> tab, the <strong>🏷 Rename / Bundles</strong> tab, and shulker recolouring in the <strong>🛠 Crafter</strong> tab. See <a href="#" data-help="abm-Changelog">ABM's changelog</a>.</p>
+<ul>
+<li><strong>Litematica builder for big builds.</strong> Reads WorldEdit <code>.schem</code> and <code>.schematic</code> files and converts between formats. Splits a huge schematic into parts that several bots build together, sharing one storage. Places plain blocks several at a time, about three times faster. Flies with an elytra and rockets instead of climbing on scaffold. New storage options: take just what's needed from a shulker, hand back half-used shulkers, craft what runs out, and ender chest overflow. <code>.litematica check</code> lists what's short before you start. See <a href="#" data-help="ap-Litematica#big-builds-with-several-bots">Litematica builder</a>, including what to expect from big builds.</li>
+<li><strong>New: Renamer</strong> (<code>.rename</code>). Names items at an anvil: one item type, every shulker box or everything in the input chest, with input and output chests, a stop-after count and XP bottles for the levels.</li>
+<li><strong>New: BundleMaker</strong> (<code>.bundlemaker</code>). Crafts bundles from string and leather, dyes them and packs them into holders, and can run on its own from supply chests to an output chest.</li>
+<li><strong>KitMaker bundles.</strong> A kit can now hold bundles with exact contents: <code>.kitmaker bundle &lt;slot&gt; add &lt;item&gt; &lt;count&gt;</code>.</li>
+<li><strong>AutoCrafter recolours shulker boxes.</strong> <code>.autocraft add recolor &lt;color&gt; [count|all]</code> dyes shulker boxes of other colours, keeping their contents and names, and crafts the dye from flowers when it runs out.</li>
+</ul>
+<h2 id="600">6.0.0</h2>
+<ul>
+<li><strong>E-bounce confirmed on 2b2t, and it now looks ahead.</strong> 35-39 blocks/second with no setbacks on the real highways. It changes lanes around blocks in the road, stops and walks through walls and 2-high doorways, follows the road when it steps down, and bounces over slabs and short holes. See <a href="#" data-help="ap-ElytraPilot#how-it-gets-past-things">ElytraPilot</a>.</li>
+<li><strong>New: <a href="#" data-help="ap-AutoCrafter">AutoCrafter</a>.</strong> Crafts any 1.21.4 crafting recipe up to a target count, with exact batch sizing and output to a chest or packed shulkers. It also makes banners and shields from saved designs, brews every potion (splash and lingering too), makes firework rockets, map and book copies, dyed leather, decorated pots and armor trims, uses the stonecutter and smithing table, and combines damaged gear. First 2b2t run: three shulkers of diamond armor in about 90 seconds.</li>
+<li><strong>Litematica builder rework.</strong> Supported block order, real neighbour clicks, restock from shulkers and storage chests, wrong blocks broken instead of built around, and signs, item frames and water. See <a href="#" data-help="ap-Litematica">Litematica builder</a>.</li>
+<li><strong>HighwayBuilder rework.</strong> Adjustable floor width, guardrails, all 8 directions, lava sealing past the walls, and ender chest farming for obsidian. See <a href="#" data-help="ap-HighwayBuilder">HighwayBuilder</a>.</li>
+<li><strong>Enchanter uses about 40% fewer XP bottles</strong> and throws them faster. It tops up to the anvil's real cost instead of a guess. See <a href="#" data-help="ap-Enchanter">Enchanter</a>.</li>
+<li><strong>Several Discord manager roles.</strong> <code>discord role &lt;id&gt;,&lt;id&gt;</code> or <code>discord role add &lt;id&gt;</code> / <code>discord role del &lt;id&gt;</code>: anyone with any of them can run manager commands, and manager pings mention all of them.</li>
+<li><strong>Aquarius Bot Manager viewer</strong> shows the bot's inventory, sign text and map images.</li>
+</ul>
+<h2 id="5141">5.14.1</h2>
+<ul>
+<li><strong>Anvil shift-click fixed.</strong> Shift-clicking in an anvil now does exactly what the server expects, so the <a href="#" data-help="ap-Enchanter">Enchanter</a> runs cleanly instead of the server correcting its anvil window after every combine.</li>
+</ul>
+<h2 id="5140">5.14.0</h2>
+<ul>
+<li><strong>Based on ZenithProxy 3.8.3.</strong></li>
+<li><strong>E-bounce reworked for 2b2t's anti-cheat.</strong> Highway bouncing was broken by Grim's newer elytra checks. The new style holds about 36 blocks/second with no setbacks on a Grim test server. It hasn't been run on 2b2t yet, so watch the first trips. <code>.fly bouncestyle legacy</code> brings back the old style. See <a href="#" data-help="ap-ElytraPilot">ElytraPilot</a>.</li>
+<li><strong>PearlPlus 2.2.1</strong>: more reliable trapdoor clicks, a custom load word, restock from a chest. See <a href="#" data-help="ap-PearlPlus">PearlPlus</a>.</li>
+<li><strong>PearlPlus web API built in</strong>, so the PearlPlus client mod can load pearls without whispering. See <a href="#" data-help="ap-PearlPlus#web-api">PearlPlus</a>.</li>
+<li><strong>AquariusSentry and World Saver built in.</strong> No separate downloads. See <a href="#" data-help="ap-Built-in-Plugins">Sentry &amp; World Saver</a>.</li>
+<li><strong>3D view support</strong> for Aquarius Bot Manager's live viewer.</li>
+<li><strong><a href="#" data-help="ap-6b6t-Support">6b6t support</a></strong>: cracked accounts, the login lobby, <code>/tpa</code> auto-accept and hover flight. Not yet tested on 6b6t.</li>
+</ul>
+<h2 id="earlier">Earlier</h2>
+<div class="hlp-tw"><table>
+<thead>
+<tr>
+<th>Version</th>
+<th>Highlights</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>5.13</td>
+<td>ElytraPilot handles highway layouts and blockages; Regear takes from several shulkers and repairs with XP; PearlDrop confirms each throw</td>
+</tr>
+<tr>
+<td>5.12</td>
+<td>KitMaker kit library; phone <a href="#" data-help="ap-Notifications">notifications</a>; ElytraPilot highway auto-detect</td>
+</tr>
+<tr>
+<td>5.10 – 5.11</td>
+<td>VillagerTrader smart targeting and shared supply between trades</td>
+</tr>
+<tr>
+<td>5.8</td>
+<td>ElytraPilot can stop on the way or at the end to log out or set spawn</td>
+</tr>
+<tr>
+<td>5.6 – 5.7</td>
+<td>Live map and control for Aquarius Bot Manager; HighwayBuilder; schematic building</td>
+</tr>
+<tr>
+<td>5.5</td>
+<td>Highway fall recovery; one place for all kit profiles (<code>kit</code>)</td>
+</tr>
+<tr>
+<td>5.2 – 5.4</td>
+<td><a href="#" data-help="ap-WhisperControl">WhisperControl</a> (<code>protect</code>, <code>come</code>, <code>goto</code>, <code>patrol</code>, <code>mine</code>); AutoBow; ElytraPilot fixes</td>
+</tr>
+<tr>
+<td>5.0 – 5.1</td>
+<td><a href="#" data-help="ap-Access-Control">Access Control</a> and the <a href="#" data-help="ap-ProxyBridge">ProxyBridge</a> mod</td>
+</tr>
+<tr>
+<td>4.1</td>
+<td>Boat autopilot, bubble columns, KitMaker fixes</td>
+</tr>
+</tbody>
+</table></div>
+<p>Untested builds go to the dev channel: <code>channel set java 1.21.4 dev</code>.</p>

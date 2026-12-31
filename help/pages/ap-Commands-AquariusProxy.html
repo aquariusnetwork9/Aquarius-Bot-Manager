@@ -1,0 +1,915 @@
+<p>The modules AquariusProxy adds on top of ZenithProxy: mining, crafting, building, trading, kits, pearls and elytra flight. Each one here gets a short summary and its full command list. The linked page shows how to set it up, so start there if it's new to you.</p>
+<p>Good to know:</p>
+<ul>
+<li>Short names work everywhere: <code>aqm on</code> is the same as <code>aquariusminer on</code>. The lists below use the short name when there is one.</li>
+<li><code>status</code>, where a module has it, tells you what it's doing or what it's waiting for. Try that first when something seems stuck.</li>
+<li><strong>Owner</strong> marks a command only the bot's owner can run. See <a href="#" data-help="ap-Command-Reference#who-can-run-what">who can run what</a>.</li>
+<li><code>panel</code> posts buttons and menus for the module in Discord.</li>
+</ul>
+<blockquote>
+<p>🖥 <strong>Rather click than type?</strong> <a href="#" data-help="abm-Home">Aquarius Bot Manager</a> has switches and settings for most of these on the bot's <a href="#" data-help="abm-Control-Surface">Control Surface</a>.</p>
+</blockquote>
+<h2 id="mining-and-building">Mining and building</h2>
+<h3 id="aquariusminer">aquariusminer</h3>
+<p>An AFK quarry. It digs out an area from the top down, keeps the items you listed, throws the rest away, and packs what it keeps into shulkers in its ender chest. It can also tunnel for ore instead. Full guide: <a href="#" data-help="ap-AquariusMiner">AquariusMiner</a>. Alias: <code>aqm</code></p>
+<p>Most people need the area, the depth and the keep list. The defaults for everything else are fine to start with.</p>
+<pre><code>aqm on/off
+aqm scan                              the ores and blocks it found in the area when it started
+aqm panel
+</code></pre>
+<p>Where to dig:</p>
+<pre><code>aqm minY &lt;y&gt;                          lowest layer (default -59)
+aqm maxY &lt;y&gt;                          highest layer (default -50)
+aqm here &lt;length&gt; &lt;width&gt;             from where the bot stands: length forward, width to its right
+aqm area corners &lt;x1&gt; &lt;z1&gt; &lt;x2&gt; &lt;z2&gt;
+aqm area chunks &lt;width&gt; &lt;length&gt;      a size in chunks
+aqm area anchor &lt;center/corner&gt;       whether the bot starts in the middle of those chunks or at a corner
+aqm area loaded                       the chunks loaded when it starts, then stop
+aqm area unlimited                    keep going outward (default)
+</code></pre>
+<p>What to keep:</p>
+<pre><code>aqm keep add/remove &lt;item&gt;            anything not on this list is thrown away
+aqm keep list
+aqm keep clear
+aqm keep reset                        back to the default list
+aqm badfood on/off                    throw away food not worth eating
+</code></pre>
+<p>Mining ore instead of clearing an area:</p>
+<pre><code>aqm mode area/ore                     clear everything, or tunnel to ore
+aqm ore add/remove &lt;block&gt;            which ores to look for
+aqm ore list
+aqm ore clear
+aqm ore reset
+aqm tool fortune/silk                 break ore for its drops, or collect the ore block itself
+aqm autokeep on/off                   build the keep list from the ores and the tool
+</code></pre>
+<p>How it digs:</p>
+<pre><code>aqm reach &lt;blocks&gt;                    smaller keeps it close to the drops. A player's reach is about 4.5
+aqm legit on/off                      only break blocks it can see
+aqm sprint on/off                     move between spots faster. Turn the miner off and on to apply
+aqm cave on/off                       drop down into caves to reach blocks (default on)
+aqm clearbox &lt;size&gt;                   size of the box it clears at a time. Smaller picks up more drops
+aqm layer &lt;blocks&gt;                    how deep each pass is. 1 takes one level off the whole area at a time
+aqm collect on/off                    walk over drops to pick them up
+aqm collect seconds &lt;n&gt;               the longest it spends on that per box
+aqm verify on/off                     go back over blocks the server put back
+aqm verify retries &lt;n&gt;
+</code></pre>
+<p>Supplies and storage:</p>
+<pre><code>aqm restock on/off                    take new tools from its shulkers
+aqm shovel on/off                     restock shovels too
+aqm food on/off                       restock food
+aqm food count &lt;n&gt;                    how much food to take
+aqm food min &lt;n&gt;                      restock when it has less than this
+aqm fullstacks on/off                 only store full stacks
+aqm freeslots &lt;n&gt;                     with fullstacks off, store when this few slots are free
+aqm echestminy &lt;y&gt;                    never place the ender chest below this height
+aqm dryrun on/off                     open the ender chest, log its shulkers and stop. For checking your setup
+</code></pre>
+<p>Storing in chests you pick, instead of the ender chest:</p>
+<pre><code>aqm deposit on/off
+aqm deposit chest add &lt;x&gt; &lt;y&gt; &lt;z&gt;     a chest for full shulkers
+aqm deposit chest clear
+aqm deposit supply add &lt;x&gt; &lt;y&gt; &lt;z&gt;    a chest of empty shulkers
+aqm deposit supply clear
+aqm deposit refill on/off             fetch empty shulkers from the supply chest
+aqm deposit empties &lt;n&gt;               how many empties to carry
+aqm deposit maxdist &lt;blocks&gt;          how far it will walk to a chest
+</code></pre>
+<p>Safety:</p>
+<pre><code>aqm pauseplayer on/off                pause while another player is near
+aqm autodc on/off                     log out when it's done
+</code></pre>
+<h4 id="aqm-sniff">aqm sniff</h4>
+<p>Records the traffic between the bot and the server, for tracking down a problem. It fills the log quickly, so leave it off otherwise. Full guide: <a href="#" data-help="ap-AquariusSniffer">AquariusSniffer</a>.</p>
+<pre><code>aqm sniff 1s / 3s / 5s / 10s          record for that long, print it and stop
+aqm sniff on/off
+aqm sniff dump                        print what was recorded
+aqm sniff clear
+aqm sniff live on/off                 print packets as they happen
+aqm sniff body on/off                 every detail, not just packet names
+aqm sniff dir in/out/both             from the server, to the server, or both
+aqm sniff filter &lt;text&gt;/off           only packets with this in their name
+aqm sniff template &lt;name&gt;/list/off    only one kind of traffic, such as movement or chat
+</code></pre>
+<h3 id="autoamethyst">autoamethyst</h3>
+<p>Harvests the fully grown clusters in an amethyst geode, collects the shards and packs them into shulkers. It never breaks budding amethyst. Full guide: <a href="#" data-help="ap-Built-in-Plugins#autoamethyst-amethyst-farm">Built-in extras</a>. Alias: <code>amethyst</code></p>
+<pre><code>autoamethyst on/off
+autoamethyst status                   what it's doing, and shards per hour
+autoamethyst resume                   carry on after a pause
+autoamethyst why                      why it isn't harvesting right now
+autoamethyst box corner1              one inside corner of the geode, from where the bot stands
+autoamethyst box corner2              the opposite corner
+autoamethyst box show                 the size of the box
+autoamethyst home                     where it waits between harvests
+autoamethyst home clear
+</code></pre>
+<p>Storing the shards:</p>
+<pre><code>autoamethyst deposit on/off
+autoamethyst deposit here             where the working shulker goes
+autoamethyst deposit chest here       the storage chest next to the bot, for full shulkers
+autoamethyst deposit supply here      the chest next to the bot with empty shulkers
+autoamethyst deposit haul on/off      carry full shulkers to the storage chest
+autoamethyst deposit now              store what it has, without waiting for a full inventory
+autoamethyst deposit trigger &lt;slots&gt;  store when this many inventory slots or fewer are free
+autoamethyst deposit status
+autoamethyst collect on/off           pick up the drops
+</code></pre>
+<p>What it harvests:</p>
+<pre><code>autoamethyst harvest shards|silk      shards, or whole clusters with a Silk Touch pickaxe
+autoamethyst ripeat &lt;clusters&gt;        wait until this many are ripe
+autoamethyst buds protect|allow       protect (default) = never break clusters that are still growing
+autoamethyst stage cluster|large|medium|small on/off    with silk: which sizes to take
+</code></pre>
+<p>Fine-tuning:</p>
+<pre><code>autoamethyst scanevery &lt;ticks&gt;        how often it looks for ripe clusters
+autoamethyst skipfor &lt;ticks&gt;          leave a cluster it couldn't reach alone for this long
+autoamethyst walk radius &lt;blocks&gt;     walk straight to drops this close
+autoamethyst walk height &lt;blocks&gt;
+autoamethyst sprint on/off
+autoamethyst reach &lt;blocks&gt;           0 = as far as the server allows
+autoamethyst delay &lt;ticks&gt;            pause after each cluster
+autoamethyst los on/off               only break clusters it can see
+autoamethyst tool on/off              pick the pickaxe by itself
+autoamethyst swapat &lt;percent&gt;         change pickaxe at this much durability left
+autoamethyst realcoords on/off        write real coordinates to its harvest log
+autoamethyst debug on/off
+</code></pre>
+<h3 id="highway">highway</h3>
+<p>Digs a nether highway: tunnels, lays an obsidian floor with guardrails, and seals lava on the way. Stand the bot on the line and give it a direction. Full guide: <a href="#" data-help="ap-HighwayBuilder">HighwayBuilder</a>. Aliases: <code>hwy</code>, <code>highwaybuilder</code></p>
+<pre><code>highway start [direction]             n, s, e, w, ne, nw, se or sw. Without one, uses the last direction set
+highway pause
+highway resume
+highway stop
+highway status
+highway on/off
+</code></pre>
+<p>What it builds:</p>
+<pre><code>highway dir &lt;n/s/e/w/ne/nw/se/sw&gt;
+highway distance &lt;blocks&gt;             0 = until you stop it or it reaches the world border
+highway width &lt;blocks&gt;                floor width (default 5)
+highway height &lt;blocks&gt;               air above the road (default 3)
+highway floor &lt;on/off&gt;                off = dig only
+highway block &lt;item&gt;                  what to build with (default obsidian)
+highway rails &lt;on/off&gt;                obsidian guardrails on both sides (default on)
+highway railclear &lt;on/off&gt;            also dig out the space above the rails
+</code></pre>
+<p>Lava and supplies:</p>
+<pre><code>highway lava &lt;on/off&gt;                 seal lava it uncovers (default on)
+highway lavarange &lt;0-4&gt;               also fill lava this far past the walls (default 2)
+highway echest &lt;on/off&gt;               mine ender chests for obsidian when it runs low
+highway restock chests &lt;on/off&gt;
+highway restock shulkers &lt;on/off&gt;
+highway restock radius &lt;blocks&gt;       how far to look for them
+</code></pre>
+<h3 id="litematica">litematica</h3>
+<p>Builds a schematic block for block. Load a file, set where its corner goes, check the materials and start. Full guide: <a href="#" data-help="ap-Litematica">Litematica builder</a>. Aliases: <code>lite</code>, <code>schematic</code></p>
+<pre><code>litematica list                       the schematics it can load
+litematica load &lt;file&gt;
+litematica origin &lt;x&gt; &lt;y&gt; &lt;z&gt;         where the schematic's lowest corner goes
+litematica origin here
+litematica start
+litematica pause                      carry on with start
+litematica stop
+litematica status                     progress and missing materials
+litematica panel
+litematica on/off
+</code></pre>
+<p>When a material runs out:</p>
+<pre><code>litematica missing &lt;pause/continue&gt;   stop and tell you, or skip those blocks and keep going
+litematica skip &lt;n&gt;                   while paused: skip the next n missing blocks
+litematica skip all
+litematica check                      what's left to build, compared with what's in storage
+</code></pre>
+<p>Materials:</p>
+<pre><code>litematica restock chests &lt;on/off&gt;
+litematica restock shulkers &lt;on/off&gt;
+litematica restock radius &lt;blocks&gt;    how far to look for them (default 16)
+litematica storage &lt;x1&gt; &lt;y1&gt; &lt;z1&gt; &lt;x2&gt; &lt;y2&gt; &lt;z2&gt;   only use chests in this area
+litematica storage clear
+litematica empties &lt;x&gt; &lt;y&gt; &lt;z&gt;        where empty shulkers go
+litematica empties clear
+litematica carry &lt;n&gt;                  shulkers per trip. 0 = as many as fit
+litematica kit &lt;on/off&gt;               when it needs only a little from a shulker, take that and leave the shulker
+litematica handback &lt;on/off&gt;          put back carried shulkers it no longer needs much of
+litematica craft &lt;on/off&gt;             craft what runs out: planks from logs, stairs, doors and so on
+litematica echest &lt;on/off&gt;            keep extra shulkers in its ender chest. Needs silk touch
+litematica echest shulkers &lt;n&gt;
+</code></pre>
+<p>Speed and reach:</p>
+<pre><code>litematica fast &lt;on/off&gt;              place plain blocks several at a time
+litematica fast burst &lt;n&gt;             how many at once after a pause (default 4)
+litematica settle &lt;ticks&gt;             wait after each block before checking it (default 8). Lower on a good connection
+litematica reach &lt;blocks&gt;             how far it places (default 4.5)
+litematica scaffold &lt;item&gt;            the block it climbs on. Removed at the end
+litematica elytra &lt;on/off&gt;            fly to far or high spots instead of climbing
+litematica elytra distance &lt;n&gt;        fly when the spot is this far away (default 24)
+litematica elytra rise &lt;n&gt;            fly when the spot is this far up (default 5)
+litematica elytra swapback &lt;on/off&gt;   put the chestplate back on after landing
+</code></pre>
+<p>Schematic files, and <a href="#" data-help="ap-Litematica#big-builds-with-several-bots">big builds with several bots</a>:</p>
+<pre><code>litematica convert &lt;file&gt; --to=&lt;litematic|nbt|schem&gt;    save a copy in another format
+litematica split &lt;file&gt; [--blocks=N] [--size=N] [--terrain] [--exclude=a,b] [--area=x0,z0,x1,z1] [--out=folder]
+                                      cut a huge schematic into parts, in a folder called &lt;name&gt;-parts
+litematica tools                      how far along a split or convert is
+litematica series &lt;folder&gt;            build the parts one by one. Several bots can share a folder
+litematica series status
+litematica series materials           everything the whole build needs
+litematica series reset               mark every part as free again
+litematica series off
+litematica fleet name &lt;name&gt;          this bot's name when bots share a build
+litematica folder &lt;path|default&gt;      where schematics are kept. Give every bot in a team the same one
+</code></pre>
+<p>Measuring what a server accepts. Stand the bot in open air with a few stacks of a block:</p>
+<pre><code>litematica probe reach &lt;item&gt;             how far away it can place
+litematica probe rate &lt;ticks&gt; &lt;item&gt; [jump]    how fast, one block every so many ticks
+litematica probe multi &lt;perTick&gt; &lt;item&gt;   how many blocks in one tick
+litematica probe rot &lt;degrees&gt; &lt;item&gt;     whether it has to look at the block
+litematica probe face &lt;item&gt;              whether it can click a side facing away
+litematica probe status
+litematica probe stop
+</code></pre>
+<h2 id="crafting-and-stations">Crafting and stations</h2>
+<h3 id="autocraft">autocraft</h3>
+<p>Crafts items until there are as many as you asked for, making the parts in between and taking materials from nearby chests. A target is a total: <code>autocraft add torch 256</code> means &quot;have 256 torches&quot;, so running it twice doesn't make 512. Full guide: <a href="#" data-help="ap-AutoCrafter">AutoCrafter</a>. Aliases: <code>craft</code>, <code>autocrafter</code></p>
+<pre><code>autocraft on/off
+autocraft add &lt;item&gt; &lt;count&gt;
+autocraft del &lt;item&gt;
+autocraft list
+autocraft clear
+autocraft status
+autocraft plan &lt;item&gt; &lt;count&gt;         what it would craft, and what's missing, from the inventory
+autocraft recipes &lt;item&gt;
+</code></pre>
+<p>Special items:</p>
+<pre><code>autocraft add banner &lt;design&gt; &lt;count&gt;       a design saved with the banner command
+autocraft add shield &lt;design&gt; &lt;count&gt;
+autocraft add firework &lt;design&gt; &lt;count&gt;     a design saved with the firework command
+autocraft add potion &lt;effect&gt; [splash|lingering] &lt;count&gt;
+autocraft potions                           every brewable effect and its ingredients
+autocraft add map &lt;count&gt;                   copies of the filled map it carries
+autocraft add book &lt;count&gt;                  copies of the written book it carries
+autocraft add tipped &lt;count&gt;                tipped arrows from the lingering potion it carries
+autocraft add dyed &lt;leather_item&gt; &lt;dye+dye+...&gt; &lt;count&gt;
+autocraft add pot &lt;back&gt; &lt;left&gt; &lt;right&gt; &lt;front&gt; &lt;count&gt;    a decorated pot, from brick or sherd names
+autocraft add trim &lt;armor&gt; &lt;pattern&gt; &lt;material&gt; &lt;count&gt;
+autocraft del banner &lt;design&gt;
+autocraft del shield &lt;design&gt;
+autocraft del &lt;exact key from list&gt;         for the other special items
+</code></pre>
+<p>One-time jobs:</p>
+<pre><code>autocraft add &lt;template&gt; &lt;count&gt;            copies of a trim template or the netherite upgrade
+autocraft add mapzoom                       zoom out the carried map
+autocraft add maplock                       lock the carried map
+autocraft add repair &lt;item|all&gt;             combine damaged plain items into fresher ones
+autocraft add recolor &lt;color&gt; [count|all]   dye shulker boxes. Their contents and names stay
+</code></pre>
+<p>Where things go and come from:</p>
+<pre><code>autocraft output &lt;inventory|chest|shulker&gt;  keep them, put them in a chest, or pack them in shulkers
+autocraft outputpos &lt;x&gt; &lt;y&gt; &lt;z&gt;             the output chest
+autocraft outputpos here                    the chest nearest the bot
+autocraft sources on/off                    take materials from nearby chests
+autocraft radius &lt;n&gt;                        how far to look (default 8)
+autocraft keep &lt;item&gt; &lt;count&gt;               never use an ingredient below this. 0 removes the rule
+autocraft reserve &lt;slots&gt;                   inventory slots kept free
+</code></pre>
+<p>How it crafts:</p>
+<pre><code>autocraft recursive on/off                  make missing parts, such as planks and sticks
+autocraft stations on/off                   use the stonecutter and smithing table too
+autocraft table on/off                      place a carried crafting table if there isn't one nearby
+autocraft flight &lt;1-3&gt;                      flight duration of plain rockets
+autocraft recheck &lt;seconds&gt;                 keep watching and top up. 0 = stop when done
+autocraft pace &lt;click&gt; &lt;settle&gt; &lt;action&gt;    delays in ticks. Raise them on a laggy server
+</code></pre>
+<h3 id="banner">banner</h3>
+<p>Saved banner designs, for <code>autocraft add banner</code> and <code>autocraft add shield</code>. A design is the base colour, then up to 6 layers: <code>white|red:stripe_bottom,blue:cross</code>. A <code>/give</code> command with banner patterns works too, so you can paste one from a banner website. Alias: <code>banners</code></p>
+<pre><code>banner save &lt;name&gt; &lt;design or /give string&gt;
+banner copy &lt;name&gt;        save the banner or shield the bot is holding or carrying
+banner list
+banner show &lt;name&gt;
+banner del &lt;name&gt;
+banner patterns           every pattern and what it needs
+</code></pre>
+<h3 id="firework">firework</h3>
+<p>Saved firework rockets, for <code>autocraft add firework</code>. A design is the flight duration, then one or more stars: <code>2|large_ball:red+blue:fade=white:trail;small_ball:green</code>. Shapes are <code>small_ball</code>, <code>large_ball</code>, <code>star</code>, <code>creeper</code> and <code>burst</code>. Add <code>:trail</code> or <code>:twinkle</code> for the effects. Alias: <code>fireworks</code></p>
+<pre><code>firework save &lt;name&gt; &lt;design&gt;
+firework list
+firework show &lt;name&gt;
+firework del &lt;name&gt;
+</code></pre>
+<h3 id="enchanter">enchanter</h3>
+<p>Turns plain gear into fully enchanted gear at an anvil, from chests of single-enchant books and XP bottles. Run <code>enc scan</code> first: it tells you what the station is missing. Full guide: <a href="#" data-help="ap-Enchanter">Enchanter</a>. Alias: <code>enc</code></p>
+<pre><code>enc on/off
+enc scan                              look over the station again. With the module off it only reports
+enc status
+enc templates                         what each item gets, and about how many bottles it costs
+enc panel
+</code></pre>
+<p>What it makes:</p>
+<pre><code>enc variant &lt;group&gt; &lt;choice&gt;          when only one can go on: sword_damage smite, tool_yield silk_touch
+enc curse &lt;family&gt; &lt;vanishing|binding&gt; on/off    never added unless you ask
+enc max &lt;n&gt;                           stop after this many. 0 = until the input is empty
+enc skipmissing on/off                leave out enchantments it has no book for, instead of stopping (default off)
+</code></pre>
+<p>Station, XP and pace:</p>
+<pre><code>enc radius &lt;n&gt;                        how far to look for chests and anvils (up to 32)
+enc band &lt;down&gt; &lt;up&gt;                  how far below and above the bot's feet to look (default 3 3)
+enc xp on/off                         throw XP bottles to pay for the anvil
+enc xpbuffer &lt;levels&gt;                 spare levels to have before each step
+enc xpreserve &lt;n&gt;                     bottles to carry
+enc pace &lt;action&gt; &lt;settle&gt; &lt;fill&gt; &lt;anvil&gt;    delays in ticks. Raise them on a laggy server
+enc pauseplayer on/off                pause while another player is near
+enc autodc on/off                     log out when it's done
+</code></pre>
+<h3 id="rename">rename</h3>
+<p>Names items at an anvil. Give it a name for each kind of item, stand it near an anvil and a chest of XP bottles, and it renames everything it finds. A whole stack costs one level, and stacks are never split. In Aquarius Bot Manager: the <a href="#" data-help="abm-Rename-and-Bundles">🏷 Rename / Bundles</a> tab. Aliases: <code>renamer</code>, <code>namer</code></p>
+<pre><code>rename on/off
+rename add &lt;item|shulkers|all&gt; &lt;name&gt;    one item, shulkers of any colour, or everything in the input chest
+rename del &lt;item|all&gt;
+rename list
+rename clear
+rename status
+rename input here                     only take from the chest nearest the bot
+rename input &lt;x&gt; &lt;y&gt; &lt;z&gt;
+rename input clear                    take from any nearby chest again
+rename output here                    where named items go
+rename output &lt;x&gt; &lt;y&gt; &lt;z&gt;
+rename output clear                   use the first empty chest it finds
+rename max &lt;items&gt;                    stop after this many. 0 = everything
+rename radius &lt;n&gt;                     how far to look for chests (default 8)
+rename xp on/off                      throw XP bottles from a nearby chest to pay for it
+rename xpreserve &lt;bottles&gt;            bottles to carry (default 32)
+rename reserve &lt;slots&gt;                inventory slots kept free
+rename pace &lt;action&gt; &lt;settle&gt; &lt;fill&gt;  delays in ticks
+</code></pre>
+<h3 id="sorter">sorter</h3>
+<p>Puts what the bot carries into the chests around it, each thing where it belongs. Alias: <code>sort</code>. Guide: <a href="#" data-help="ap-Sorter">Sorter</a></p>
+<pre><code>sorter on/off
+sorter pack                            put things away, then pack what is loose into shulkers
+sorter pack always on/off              pack every time (default off)
+sorter pack only &lt;items or groups&gt;     with commas between them
+sorter pack all                        everything that stacks (default)
+sorter pack min &lt;stacks&gt;               27 = only full shulkers (default)
+sorter pack leave &lt;stacks&gt;             leave so many of each item loose (default 0)
+sorter room                            what every chest around the bot is for
+sorter groups                          the groups a sign can name
+sorter chest here &lt;what&gt;               like a sign, for the chest nearest the bot
+sorter chest &lt;x&gt; &lt;y&gt; &lt;z&gt; &lt;what&gt;
+sorter chest here clear
+sorter chest &lt;x&gt; &lt;y&gt; &lt;z&gt; clear
+sorter keep &lt;item&gt; &lt;count&gt;             in whole stacks. 0 = put it away even if it is gear
+sorter keep &lt;item&gt; clear
+sorter gear on/off                     keep tools, armor, food and so on (default on)
+sorter contents on/off                 chests without a sign get what is already in them (default on)
+sorter empty on/off                    start an empty chest when nothing fits (default on)
+sorter collect &lt;radius&gt;                pick up items from the floor first
+sorter collect off
+sorter radius &lt;blocks&gt;                 default 16, at most 48
+sorter band &lt;down&gt; &lt;up&gt;                how far below and above the bot (default 4 and 6)
+</code></pre>
+<h3 id="bundlemaker">bundlemaker</h3>
+<p>Crafts bundles from string and leather, dyes them if you like, and packs the empty ones inside other bundles, 16 to a holder. With <code>automate</code> on it works from supply chests, round after round, until they run out. In Aquarius Bot Manager: the <a href="#" data-help="abm-Rename-and-Bundles">🏷 Rename / Bundles</a> tab. Alias: <code>bundles</code></p>
+<pre><code>bundlemaker on/off
+bundlemaker status
+bundlemaker craft on/off              craft bundles
+bundlemaker pack on/off               pack empty bundles into holders
+bundlemaker perholder &lt;1-16&gt;
+bundlemaker dye &lt;color|off&gt;           dye each new bundle. Uses one dye each
+bundlemaker dyed on/off               also pack bundles that are already coloured
+bundlemaker automate on/off           take from supply chests and fill the output chest
+bundlemaker leather here              the chest of leather nearest the bot
+bundlemaker leather &lt;x&gt; &lt;y&gt; &lt;z&gt;
+bundlemaker string here
+bundlemaker string &lt;x&gt; &lt;y&gt; &lt;z&gt;
+bundlemaker dyechest here
+bundlemaker dyechest &lt;x&gt; &lt;y&gt; &lt;z&gt;
+bundlemaker output here
+bundlemaker output &lt;x&gt; &lt;y&gt; &lt;z&gt;
+bundlemaker trip &lt;stacks&gt;             stacks of string and of leather per round (default 4)
+bundlemaker pace &lt;click&gt; &lt;settle&gt;     delays in ticks
+</code></pre>
+<h2 id="kits-and-gear">Kits and gear</h2>
+<h3 id="kitmaker">kitmaker</h3>
+<p>Makes kit shulkers in bulk by copying one example, slot for slot. Full guide: <a href="#" data-help="ap-KitMaker">KitMaker</a>. Alias: <code>km</code></p>
+<pre><code>km on/off
+km template auto                      copy the placed shulker nearest the bot
+km template &lt;x&gt; &lt;y&gt; &lt;z&gt;               copy a placed shulker, or a shulker inside a chest
+km status                             what it found around it
+km maxkits &lt;n&gt;                        stop after this many. 0 = until something runs out
+km partial on/off                     build kits even when some slots can't be filled
+km panel
+</code></pre>
+<p>Matching and searching:</p>
+<pre><code>km match loose/smart/exact            how closely items have to match the example (default smart)
+km enchantlevels on/off               smart match: ignore enchantment levels
+km scanradius &lt;n&gt;                     how far to look for chests (default 20)
+km floorband &lt;down&gt; &lt;up&gt;              how far below and above the bot's feet to look
+km pauseplayer on/off                 pause while another player is near
+km autodc on/off                      log out when it's done
+</code></pre>
+<p>Kits with bundles:</p>
+<pre><code>km fillmode shulker/bundle            make shulker kits or bundle kits
+km bundle &lt;slot&gt; add &lt;item&gt; &lt;count&gt;   put items in the bundle at that slot of the kit
+km bundle &lt;slot&gt; clear
+km bundle &lt;slot&gt; list
+</code></pre>
+<h3 id="regear">regear</h3>
+<p>Gears the bot up in one go: takes your kit shulker from its ender chest, empties it, puts the gear on and puts the shulker back. Handy right after a death. Full guide: <a href="#" data-help="ap-Regear">Regear</a>. Alias: <code>rg</code></p>
+<pre><code>rg on/off
+rg name &lt;text&gt;                        the kit shulker's name
+rg color &lt;name&gt;/off                   find it by colour instead
+rg contents on/off                    find it by what's inside instead: elytra, fireworks, kit items
+rg armor on/off                       put the armor on
+rg totem on/off                       put a totem in the offhand
+rg return on/off                      put the empty shulker back in the ender chest
+rg once on/off                        turn itself off when done
+rg pauseplayer on/off                 pause while another player is near
+rg scanradius &lt;n&gt;                     without an ender chest to place, look this far for one
+rg panel
+</code></pre>
+<p>For gearing up at spawn, where the ender chest may be out of reach. <strong><code>relocate</code> kills the bot on purpose</strong> to respawn somewhere better, so only use it when it has nothing to lose:</p>
+<pre><code>rg relocate on/off                    respawn until there's open sky and an ender chest in reach
+rg relocateattempts &lt;n&gt;               give up after this many
+rg skyclearance &lt;n&gt;                   air blocks overhead that count as open sky
+rg ghost on/off                       open containers it can't see, through walls
+rg ghostreach &lt;n&gt;                     how far that works. 2b2t accepts about 6
+</code></pre>
+<h3 id="kit">kit</h3>
+<p>Named kits you can reuse. A kit says which shulker to grab, what to put on, and how much the bot should have before it leaves. Point a module at one with <code>rg profile &lt;name&gt;</code> (gearing up), <code>fly flightkit &lt;name&gt;</code> (nether flights) or <code>fly ebouncekit &lt;name&gt;</code> (elytras on the highway).</p>
+<pre><code>kit list                              all kits, and which module uses which
+kit add &lt;name&gt;
+kit del &lt;name&gt;
+kit &lt;name&gt;                            show one
+</code></pre>
+<p>Which shulker:</p>
+<pre><code>kit &lt;name&gt; match &lt;name|color|contents|elytracount&gt;    how to recognise it
+kit &lt;name&gt; shulker &lt;text&gt;             its name
+kit &lt;name&gt; color &lt;text&gt;
+kit &lt;name&gt; elytracount &lt;n&gt;            the first shulker with at least this many elytras
+kit &lt;name&gt; return on/off              put the empty shulker back in the ender chest
+</code></pre>
+<p>What to take and wear:</p>
+<pre><code>kit &lt;name&gt; equiparmor on/off
+kit &lt;name&gt; equipelytra on/off         wear an elytra instead of a chestplate
+kit &lt;name&gt; totem on/off               totem in the offhand
+kit &lt;name&gt; elytraonly on/off          only take elytras
+kit &lt;name&gt; elytratarget &lt;n&gt;           how many
+</code></pre>
+<p>The least it needs before a flight:</p>
+<pre><code>kit &lt;name&gt; elytras &lt;n&gt;
+kit &lt;name&gt; fireworks &lt;n&gt;
+kit &lt;name&gt; totems &lt;n&gt;
+kit &lt;name&gt; egaps &lt;n&gt;                  enchanted golden apples
+kit &lt;name&gt; echests &lt;n&gt;                ender chests
+</code></pre>
+<h2 id="pearls-and-trading">Pearls and trading</h2>
+<h3 id="pearlplus">pearlplus</h3>
+<p><strong>Owner.</strong> Players whisper the bot <code>load</code> and it opens their stasis chamber, pulling them home. New pearls thrown near the bot are registered to their thrower by default, or you can add them yourself. This is the fuller version of <a href="#" data-help="ap-Commands-Modules#pearlloader">pearlLoader</a>. Full guide: <a href="#" data-help="ap-PearlPlus">PearlPlus</a>. Alias: <code>pp</code></p>
+<pre><code>pp &lt;on/off&gt;
+pp add &lt;playerName&gt; &lt;pearlId&gt; &lt;x&gt; &lt;y&gt; &lt;z&gt;    the block the bot clicks
+pp del &lt;playerName&gt; &lt;pearlId&gt;
+pp list
+pp list clear                         forget every pearl
+pp load &lt;playerName&gt; &lt;pearlId&gt;        load one yourself
+</code></pre>
+<p>What players can whisper:</p>
+<pre><code>pp loadcommand &lt;word&gt;                 the word to whisper (default load)
+pp defaultpearlid &lt;word|none&gt;         the pearl a plain &quot;load&quot; uses
+pp autodefault &lt;on/off&gt;               if that one is empty, use one that has a pearl
+pp strict &lt;on/off&gt;                    ignore whispers with extra words. Turn off if players add random text to get past the spam filter
+pp whitelist &lt;on/off&gt;                 only let certain players load
+pp whitelist add/remove &lt;player&gt;
+pp whitelist list
+pp whitelist clear
+</code></pre>
+<p>How it works:</p>
+<pre><code>pp returnpos &lt;on/off&gt;                 go back to where it stood
+pp droppearlafterload &lt;on/off&gt;        drop the player a new pearl for their chamber
+pp set-restock-container &lt;x&gt; &lt;y&gt; &lt;z&gt;  a chest of pearls to refill from
+pp set-restock-container clear
+pp autodetect &lt;on/off&gt;                register new pearls by itself
+pp autodetect temp &lt;on/off&gt;           forget a detected pearl once it's gone
+pp distancecheck &lt;on/off&gt;             if the thrower isn't known, assume it's the closest player
+pp debug &lt;true/false&gt;
+</code></pre>
+<h3 id="ppapi">ppApi</h3>
+<p><strong>Owner.</strong> Lets players load their pearls from the <a href="https://github.com/aquariusnetwork9/PearlPlusMod-NG" target="_blank" rel="noopener">PearlPlus client mod</a> instead of whispering. Give each player their own token: it only loads their own pearls. A new token is shown once, in the reply, so run this somewhere private. Setup: <a href="#" data-help="ap-PearlPlus#web-api">PearlPlus web API</a>.</p>
+<pre><code>ppApi on/off
+ppApi port &lt;port&gt;
+ppApi bindHost &lt;host&gt;                 which address it listens on. 127.0.0.1 = this machine only
+ppApi user add &lt;playerName&gt;           make a token
+ppApi user reset &lt;playerName&gt;         replace it. The old one stops working
+ppApi user remove &lt;playerName&gt;
+ppApi user list
+ppApi selfService on/off              let players get their own token through the mod
+ppApi selfService cooldown &lt;minutes&gt;
+ppApi rateLimiter on/off
+ppApi rateLimiter requestsPerMinute &lt;requestCount&gt;
+</code></pre>
+<p>The master token can load <strong>anyone's</strong> pearls. Keep it to yourself, or turn it off once players have their own:</p>
+<pre><code>ppApi masterToken on/off
+ppApi auth &lt;token&gt;
+ppApi auth regenerate
+</code></pre>
+<h3 id="pearlpull">pearlpull</h3>
+<p>Loads <strong>your own</strong> pearl, without naming yourself. It's the one command a guest gets with <a href="#" data-help="ap-Access-Control">Access Control</a>. To load someone else's, the owner uses <code>pp load</code>.</p>
+<pre><code>pearlpull                             your default pearl
+pearlpull &lt;pearlId&gt;
+</code></pre>
+<h3 id="pearldrop">pearldrop</h3>
+<p>Throws ender pearls into stasis chambers to stock them. Scan first: it numbers the chambers, and you pick from the list. Full guide: <a href="#" data-help="ap-PearlDrop">PearlDrop</a>. Alias: <code>pd</code></p>
+<pre><code>pd scan [radius]                      find chambers and number them
+pd list                               show the last scan again
+pd all                                fill every empty one
+pd pick &lt;indices&gt;                     fill some of them: pd pick 1 3 4
+pd drop &lt;x&gt; &lt;y&gt; &lt;z&gt; [n]               fill the empty one nearest these coordinates
+pd stop
+pd count &lt;n&gt;                          pearls per chamber (default 1)
+pd closetrapdoor &lt;on/off&gt;             shut an open trapdoor first
+pd on/off
+pd panel
+</code></pre>
+<p>Fine-tuning, for unusual chambers:</p>
+<pre><code>pd depth &lt;n&gt;                          how deep the water has to be to count as a chamber (default 5)
+pd radius &lt;n&gt;                         how far to scan (default 48)
+pd yrange &lt;n&gt;                         how far up and down to scan (default 24)
+pd tolerance &lt;n&gt;                      how close &quot;drop&quot; coordinates have to be (default 2)
+pd spacing &lt;ticks&gt;                    wait between pearls into one chamber
+pd eyeheight &lt;d&gt;                      eye height used for aiming (default 1.27, sneaking)
+pd priority &lt;n&gt;                       who wins when another module wants to move the bot
+</code></pre>
+<h3 id="trader">trader</h3>
+<p>Trades with villagers nonstop: fetches what you pay with, trades, and stores what it bought. It only uses villagers it can see from where it stands, so keep the hall compact. Full guide: <a href="#" data-help="ap-VillagerTrader">VillagerTrader</a>.</p>
+<pre><code>trader on/off
+trader add &lt;id&gt; &lt;profession&gt; &lt;inputItem1&gt; &lt;outputItem&gt; &lt;inputItem1ChestPos&gt; &lt;outputChestPos&gt;
+trader add &lt;id&gt; &lt;profession&gt; &lt;inputItem1&gt; &lt;inputItem2&gt; &lt;outputItem&gt; &lt;inputItem1ChestPos&gt; &lt;inputItem2ChestPos&gt; &lt;outputChestPos&gt;
+trader del &lt;id&gt;
+trader clear
+trader list
+trader panel
+</code></pre>
+<p><code>&lt;id&gt;</code> is any name you like. Input items are what you pay with, and each <code>ChestPos</code> is three numbers, <code>x y z</code>.</p>
+<p>Settings for one trade:</p>
+<pre><code>trader set help                          every setting a trade has
+trader set &lt;id&gt; on/off
+trader set &lt;id&gt; group &lt;groupId|none&gt;     share a group's chests and limits
+trader set &lt;id&gt; cycleCooldown &lt;seconds&gt;  0-1200. Wait after a round so villagers can restock
+trader set &lt;id&gt; priceControl on/off      buy only at the normal price, and only as many as keep it there (default on)
+</code></pre>
+<p><code>trader set help</code> also covers enchantment filters, how much to pay at most, restock amounts and where leftovers go. For example, <code>trader set &lt;id&gt; outputEnchants add mending 1</code> only buys Mending books.</p>
+<p>Groups, for several trades that share chests:</p>
+<pre><code>trader group add &lt;id&gt;
+trader group del &lt;id&gt;
+trader group list
+trader group &lt;id&gt; &lt;field&gt; &lt;value&gt;        chests, restock amounts, carry limits, minEmeralds, cycleCooldown, on/off
+</code></pre>
+<p>Sort books into chests by the signs on them:</p>
+<pre><code>trader signs                             list the enchantment signs around the bot. Changes nothing
+trader signs apply [row]                 use each sign's chest for that book, and add missing trades
+</code></pre>
+<p>Villagers and prices:</p>
+<pre><code>trader targeting on/off                  only visit villagers known to have a trade you want
+trader villagers                         how many it knows, and how many it skips
+trader rescan                            forget what it learned and look again. Use after changing villagers
+trader cycleCooldown &lt;seconds&gt;           0-1200. Wait after each full round
+trader price status [id]                 what each villager asks now, its normal price, and how many you can buy before it rises
+trader waitForInteractTimeout &lt;ticks&gt;    how long to wait for a trade window
+trader logTradeStatusToDiscord on/off
+</code></pre>
+<h3 id="villagerroller">villagerRoller</h3>
+<p>Rolls new villagers until they sell what's on your list: it breaks and replaces their workstation, buys a find once so it stays, and goes on to the next one. Villagers that have traded are left alone. Full guide: <a href="#" data-help="ap-VillagerRoller">Villager Roller</a>. Alias: <code>roller</code></p>
+<pre><code>roller on/off
+roller scan                           which villagers it would roll. Touches nothing
+roller status
+roller list                           your list, and what it found
+roller offers                         everything you can ask for
+</code></pre>
+<p>What you want:</p>
+<pre><code>roller want &lt;enchantment or item&gt;     highest level, any price, one villager
+roller want &lt;enchantment or item&gt; &lt;level&gt; &lt;maxPrice&gt; &lt;villagers&gt;    level 0 = highest
+roller want &lt;enchantment or item&gt; level/price/villagers &lt;n&gt;         change one of them
+roller want &lt;enchantment or item&gt; on/off
+roller want del &lt;enchantment or item&gt;
+roller want clear
+</code></pre>
+<p>Which villagers:</p>
+<pre><code>roller workstation &lt;block&gt;            lectern for books, fletching_table for sticks, ...
+roller radius &lt;blocks&gt;                how far around the bot (default 6)
+roller station add &lt;x&gt; &lt;y&gt; &lt;z&gt;        roll only these workstations
+roller station del &lt;x&gt; &lt;y&gt; &lt;z&gt;
+roller station clear                  back to all of them
+roller force &lt;x&gt; &lt;y&gt; &lt;z&gt;              roll this one even if it sells a good book
+roller keepGood on/off                leave villagers with a max-level book alone (default on)
+roller found del &lt;villager uuid&gt;      forget a find, so it can be rolled again
+roller found clear
+</code></pre>
+<p>How it works:</p>
+<pre><code>roller lock on/off                    buy a find once so the villager keeps it (default on)
+roller maxRolls &lt;n&gt;                   per villager. 0 = no limit
+roller retry &lt;ticks&gt; &lt;tries&gt;          click again when the server doesn't answer (default 15 20)
+roller jobTimeout &lt;seconds&gt;           how long to wait for a villager to change jobs (default 15)
+roller pausePlayer on/off             pause while another player is near
+roller notify on/off                  a Discord message for every find
+roller autoDc on/off                  log out when it's done
+</code></pre>
+<h2 id="elytra-flight">Elytra flight</h2>
+<h3 id="elytrapilot">elytrapilot</h3>
+<p>Flies the bot by elytra: to coordinates, along a 2b2t highway without fireworks, or on long trips through the nether. For a journey, use <code>fly trip</code>. It picks the way there for you. Full guide: <a href="#" data-help="ap-ElytraPilot">ElytraPilot</a>. Alias: <code>fly</code></p>
+<pre><code>fly trip &lt;x&gt; &lt;z&gt; [y]                  go to overworld coordinates, through the nether if it's far
+fly trip nether &lt;x&gt; &lt;z&gt;               go to nether coordinates
+fly trip off                          cancel
+fly to &lt;x&gt; &lt;z&gt;                        a simple flight in this dimension, then land
+fly heading &lt;degrees&gt;                 fly one way until stopped: 0 south, 90 west, 180 north, -90 east
+fly highway &lt;dir&gt;                     bounce along a 2b2t nether highway: N, S, E, W, NE, SE, NW or SW
+fly on/off
+fly stop                              end the flight and cancel the trip
+fly restart                           start over. Use after changing settings mid-flight
+fly panel
+</code></pre>
+<p>Spare elytras and stops:</p>
+<pre><code>fly swap &lt;on/off&gt;                     put on a fresh elytra when the worn one runs low
+fly swapdur &lt;n&gt;                       durability left when it swaps. A new elytra has 432
+fly sparedur &lt;n&gt;                      an elytra needs this much left to count as a spare
+fly resupply &lt;on/off&gt;                 on a highway: restock elytras from a shulker in its ender chest
+fly resupplyspares &lt;n&gt;                restock when it has fewer spares than this (default 2)
+fly lastelytra                        show what it does when the last elytra wears out
+fly lastelytra dur &lt;n&gt;                land when the last one has this much left. 0 = never
+fly lastelytra logout &lt;on/off&gt;        log out after that landing
+</code></pre>
+<p>A <strong>pitstop</strong> is a stop on the way. The <strong>goal</strong> is the end of the trip. At either one the bot can log out or set its spawn (a bed in the overworld, a charged respawn anchor in the nether).</p>
+<pre><code>fly pitstop                           show the stops
+fly pitstop at &lt;x&gt; &lt;z&gt;
+fly pitstop nether &lt;on/off&gt;           those are nether coordinates
+fly pitstop radius &lt;blocks&gt;           how close counts as there
+fly pitstop logout &lt;on/off&gt;
+fly pitstop setspawn &lt;on/off&gt;
+fly pitstop timer &lt;minutes&gt;           log back in after this long
+fly pitstop timer off                 stay logged out
+fly pitstop relogonfail &lt;on/off&gt;      off = stay logged out if setting spawn failed
+fly pitstop off
+fly goal logout &lt;on/off&gt;
+fly goal setspawn &lt;on/off&gt;
+fly goal timer &lt;minutes&gt;
+fly goal timer off
+fly goal relogonfail &lt;on/off&gt;
+</code></pre>
+<p>Everything below is fine-tuning. The defaults are the ones we fly with on 2b2t, so change one thing at a time.</p>
+<details>
+<summary><b>Trips and saved routes</b></summary>
+<pre><code>fly trip radius &lt;blocks&gt;              targets this close are flown straight there, not through the nether
+fly trip highways &lt;on/off&gt;            use highways in the nether, instead of flying straight to the target
+fly trip acquire &lt;blocks&gt;             this close to a highway, walk onto it instead of flying
+fly trip startonconnect &lt;on/off&gt;      start or carry on with the trip when the bot joins
+fly estimatefw &lt;on/off&gt;               work out how many fireworks the trip needs before leaving
+fly fwmargin &lt;m&gt;                      multiply that by this, to be safe
+fly altperrocket &lt;n&gt;                  height gained per rocket, used for the estimate
+fly flightkit &lt;name&gt;/off              the kit to gear up from before a nether flight
+</code></pre>
+<p>A saved route is a list of legs. <code>ride</code> bounces along a road, <code>fly</code> flies through open nether:</p>
+<pre><code>fly trip route new &lt;name&gt; ow &lt;x&gt; &lt;y&gt; &lt;z&gt;      a route that ends in the overworld
+fly trip route new &lt;name&gt; nether              a route that ends in the nether
+fly trip route leg &lt;name&gt; &lt;ride|fly&gt; coord &lt;nx&gt; &lt;nz&gt; [roadY]     add a leg to nether coordinates
+fly trip route leg &lt;name&gt; &lt;ride|fly&gt; head &lt;dir&gt; &lt;dist&gt; [roadY]   add a leg by direction and distance
+fly trip route run &lt;name&gt;
+fly trip route show &lt;name&gt;
+fly trip route dellast &lt;name&gt;                 remove the last leg
+fly trip route del &lt;name&gt;
+fly trip route list
+</code></pre>
+</details>
+<details>
+<summary><b>Highway bounce</b></summary>
+<pre><code>fly ebounce &lt;on/off&gt;                  bounce along a flat road, without fireworks
+fly road &lt;y&gt;                          the height of the road
+fly maxspeed &lt;bps&gt;                    speed limit in blocks per second. 2b2t allows 40, so stay near 38
+fly bouncestyle &lt;jumptoggle|legacy&gt;   jumptoggle is the one that works on 2b2t
+fly bouncepitchmode &lt;fixed|optimal&gt;   optimal picks the fastest angle every tick (default)
+fly bouncefixedpitch &lt;deg&gt;            the angle for fixed (default 72.4)
+fly bounceedgedeploy &lt;on/off&gt;         reopen the elytra the moment the server closes it
+fly redeploy &lt;ticks&gt;                  shortest time between reopening the elytra
+fly bouncestall &lt;ticks&gt;               how long it can be stuck before it walks past
+fly pass &lt;on/off&gt;                     walk past things in the way, then carry on bouncing
+fly passahead &lt;blocks&gt;                how far past
+fly bouncehop &lt;on/off&gt;                with pass off: glide over things in the way instead
+fly hoppitch &lt;deg&gt;                    climb angle when gliding over something on the road
+fly netherfrontier &lt;slow&gt; &lt;hold&gt;      slow down, then stop, when this few blocks ahead have loaded
+fly ebouncekit &lt;name&gt;/off             the kit to restock elytras from
+fly resupplycount &lt;n&gt;                 how many elytras to restock to
+fly bouncedebug &lt;on/off&gt;              log every tick, for tuning
+</code></pre>
+<p>These are left over from older versions. <code>bouncepitch</code> only counts with <code>bouncestyle legacy</code>, and the rest no longer do anything:</p>
+<pre><code>fly bouncepitch &lt;deg&gt;
+fly bouncejump &lt;on/off&gt;
+fly bouncejumpspeed &lt;bps&gt;
+fly bouncekick &lt;firework|sprint&gt;
+fly bouncekickpitch &lt;deg&gt;
+fly bounceinject &lt;bpt&gt;
+fly bouncerunspeed &lt;bps&gt;
+fly bouncerunramp &lt;bps&gt;
+</code></pre>
+</details>
+<details>
+<summary><b>Griefed highways</b></summary>
+<p>What it does when the road ahead is broken or blocked. It tries these from the top down.</p>
+<pre><code>fly grief                             show the settings
+fly grief gaps &lt;on/off&gt;               the road is gone but the way is open: fly across on fireworks
+fly grief walls &lt;on/off&gt;              blocked near spawn: go around on the ring roads
+fly grief ringmax &lt;blocks&gt;            only do that when a ring road is this close
+fly grief detour &lt;on/off&gt;             blocked far out: fly past below the road and climb back
+fly grief detourahead &lt;n&gt;             length of the first detour. Each try doubles it
+fly grief detourattempts &lt;n&gt;          tries before giving up on the nether
+fly grief overworld &lt;on/off&gt;          last resort: take a portal, fly past in the overworld and come back
+fly grief logout &lt;on/off&gt;             log out if nothing worked
+</code></pre>
+</details>
+<details>
+<summary><b>Climbing, gliding and landing</b></summary>
+<pre><code>fly ceiling &lt;y&gt;                       top of the climb
+fly floor &lt;y&gt;                         climb again after sinking to here
+fly climbpitch &lt;deg&gt;                  angle while climbing (default 42, the most height per rocket)
+fly glidepitch &lt;deg&gt;                  angle while gliding (default 2, the most distance)
+fly glideratio &lt;r&gt;                    blocks forward for each block down
+fly climbmargin &lt;n&gt;                   stop using rockets this far below the ceiling
+fly climbfire &lt;ticks&gt;                 time between rockets on a climb (default 120, 6 seconds)
+fly boostspeed &lt;v&gt;                    use a rocket below this speed, in blocks per tick
+fly interval &lt;ticks&gt;                  longest time between rockets
+fly takeoff &lt;on/off&gt;                  jump to take off. Off = it's already in the air or on a ledge
+fly maxflight &lt;ticks&gt;                 give up after this long. 36000 = 30 minutes
+</code></pre>
+<p>Overworld and End cruising:</p>
+<pre><code>fly cruisescale &lt;on/off&gt;              climb once, as high as the distance needs, then glide the rest
+fly cruiseceil &lt;y&gt;                    never climb above this
+fly cruiseglide &lt;r&gt;                   glide ratio used to plan the climb
+fly cruisespeed &lt;min&gt; &lt;max&gt; &lt;hard&gt;    speed to hold, and the limit it never passes
+fly cruisetrim &lt;deg&gt;                  how much it may tilt to hold that speed
+fly cruisebrake &lt;deg&gt;                 nose-up angle to slow down past the limit
+fly cruiseband &lt;n&gt;                    an old setting that no longer does anything
+</code></pre>
+<p>Landing:</p>
+<pre><code>fly groundy &lt;y&gt;                       about how high the ground is at the target
+fly descend &lt;blocks&gt;                  start coming down this far from the target
+fly arrive &lt;blocks&gt;                   how close counts as there
+fly landsearch &lt;blocks&gt;               how far around the target to look for a clear spot
+fly landcut &lt;n&gt;                       stop gliding and drop this close to the ground
+fly divefloor &lt;y&gt;                     above the target: dive down to this height, then land gently
+fly divepitch &lt;deg&gt;                   angle of that dive
+fly baritoneland &lt;on/off&gt;             walk the last part if the target is covered or underground
+fly clearance &lt;blocks&gt;                height it needs before swapping elytras in the air
+</code></pre>
+</details>
+<details>
+<summary><b>Avoiding terrain, and the nether</b></summary>
+<pre><code>fly lookahead &lt;blocks&gt;                how far ahead to look for terrain
+fly pathclearance &lt;n&gt;                 height to keep above it
+fly reroute &lt;on/off&gt;                  go around terrain to reach a safe landing
+fly rerouteangle &lt;deg&gt;                how far off course that may go (up to about 70)
+fly solver &lt;on/off&gt;                   test each angle ahead of time and only fly ones that don't crash
+fly simticks &lt;n&gt;                      how far ahead it tests, in ticks
+fly pitchrange &lt;deg&gt;                  how many degrees up and down it tests
+fly boostbelow &lt;bps&gt;                  with the solver: use a rocket below this speed
+fly setbackhold &lt;ticks&gt;               no rockets for this long after the server moves the bot back
+fly relaunchpitch &lt;deg&gt;               takeoff angle with a ceiling above. Shallow, to slide out from under it
+fly relaunchpitchup &lt;deg&gt;             takeoff angle with open space above. Steep, to get out of lava
+</code></pre>
+<p>Nether only:</p>
+<pre><code>fly netherceiling &lt;y&gt;                 never fly above this
+fly nethercruise &lt;y&gt;                  height it likes to fly at
+fly native &lt;on/off&gt;                   plan the whole route from the world seed, even through unloaded chunks
+fly seed &lt;long&gt;                       that seed (default 2b2t's nether)
+</code></pre>
+</details>
+<details>
+<summary><b>Hover flight (6b6t)</b></summary>
+<p>Flies without fireworks at any speed, even standing still. Built for 6b6t. See <a href="#" data-help="ap-6b6t-Support">6b6t support</a>.</p>
+<pre><code>fly hover &lt;on/off&gt;
+</code></pre>
+</details>
+<h2 id="sharing-the-bot">Sharing the bot</h2>
+<h3 id="whispercontrol">whispercontrol</h3>
+<p>Lets trusted players whisper the bot simple orders: <code>protect</code>, <code>come</code>, <code>goto &lt;x&gt; &lt;y&gt; &lt;z&gt;</code>, <code>patrol</code>, <code>mine</code>, <code>stop</code> and <code>help</code>. With Access Control off, only the account owner's whispers count. Full guide: <a href="#" data-help="ap-WhisperControl">WhisperControl</a>. Alias: <code>wc</code></p>
+<pre><code>wc on/off
+wc patrol &lt;x&gt; &lt;y&gt; &lt;z&gt; &lt;range&gt;         the area &quot;patrol&quot; uses
+wc mine &lt;x1&gt; &lt;z1&gt; &lt;x2&gt; &lt;z2&gt; &lt;minY&gt; &lt;maxY&gt;    the box &quot;mine&quot; uses
+wc comethreshold &lt;blocks&gt;             &quot;come&quot; and &quot;goto&quot; walk within this distance and fly beyond it (default 200)
+wc panel
+</code></pre>
+<p>How it protects someone:</p>
+<pre><code>wc followradius &lt;blocks&gt;              how far around them it looks for mobs, and how far it strays (default 32)
+wc engageradius &lt;blocks&gt;              how close it gets to a mob to hit it (default 2)
+wc wander &lt;on/off&gt;                    walk around them when there's nothing to fight
+wc wanderradius &lt;blocks&gt;              how far (default 12)
+wc killaura &lt;on/off&gt;                  turn on KillAura while protecting
+wc bow &lt;on/off&gt;                       turn on AutoBow too
+wc chestplateswap &lt;on/off&gt;            swap its elytra for a chestplate in a fight
+</code></pre>
+<p>Mostly for the <a href="#" data-help="ap-ProxyBridge">ProxyBridge</a> mod, which uses these to keep orders out of chat:</p>
+<pre><code>wc goto &lt;x&gt; &lt;y&gt; &lt;z&gt;
+wc whisper &lt;verb&gt; [args]              give any of the orders above
+</code></pre>
+<h3 id="bridge">bridge</h3>
+<p>The bot's side of the <a href="#" data-help="ap-ProxyBridge">ProxyBridge</a> mod: sends waypoints to your game, and runs commands the mod asks for, if you've allowed them. Aliases: <code>proxybridge</code>, <code>wpbridge</code></p>
+<pre><code>bridge on/off
+bridge status                         connected mods, waypoints and settings
+bridge pearldrop &lt;on/off&gt;             show empty stasis chambers as waypoints (default on)
+bridge spectators &lt;on/off&gt;            send them to spectators too
+bridge allow list                     the commands the mod may run
+bridge allow add &lt;command&gt;
+bridge allow remove &lt;command&gt;
+bridge test                           put a test waypoint at the bot
+bridge test clear
+bridge interval &lt;ticks&gt;               shortest time between waypoint updates
+bridge strip &lt;on/off&gt;                 hide the mod's channel from the server (default on)
+</code></pre>
+<p>These are typed in your own game, with the mod installed:</p>
+<pre><code>/pb pull                              load your pearl
+/pb goto &lt;x&gt; &lt;y&gt; &lt;z&gt;
+/pb status
+/pb bots add &lt;name&gt; &lt;address&gt; &lt;token&gt;
+/pb bots default &lt;name&gt;
+/pb bots ign &lt;name&gt; &lt;in-game name&gt;    send whispers to that player through the mod instead
+/pb bots list
+/pb admin                             manage permissions
+/pb reportpos on/off                  let the bot know where you are
+</code></pre>
+<h2 id="records">Records</h2>
+<h3 id="sentry">sentry</h3>
+<p>Keeps a log of what players do near the bot: blocks broken and placed, chests opened, fights. It can also alert you on Discord. A <strong>zone</strong> is a place you care about, such as your base. Alerts only come from zones by default, and the bot also reports what changed there while it was away. Full guide: <a href="#" data-help="ap-Built-in-Plugins">Sentry &amp; World Saver</a>. Alias: <code>aquariussentry</code></p>
+<pre><code>sentry on/off
+sentry status
+sentry recent [count]                 what happened lately
+sentry player &lt;name&gt; [count]          what one player did
+sentry zone add &lt;name&gt; &lt;radius&gt;       a zone around the bot
+sentry zone add &lt;name&gt; &lt;x1&gt; &lt;z1&gt; &lt;x2&gt; &lt;z2&gt;
+sentry zone del &lt;name&gt;
+sentry zone list
+</code></pre>
+<p>Alerts:</p>
+<pre><code>sentry alerts on/off
+sentry alerts test
+sentry alerts channel &lt;channel id&gt;    post them in their own channel
+sentry alerts channel off
+sentry alerts webhook &lt;url&gt;           or through a webhook
+sentry alerts webhook off
+sentry alerts zonesOnly on/off        off = alert for everything the bot sees
+sentry alerts category &lt;category&gt; on/off
+sentry alerts minConfidence &lt;confirmed/high/medium/low/unknown&gt;    how sure it has to be about who did it
+</code></pre>
+<p>What it writes down:</p>
+<pre><code>sentry categories                     the kinds of events there are
+sentry log &lt;category&gt; on/off
+sentry ignore add/del &lt;player&gt;        don't record this player
+sentry ignore list
+sentry reach &lt;blocks&gt;                 how close a player has to be to get the blame (default 6)
+sentry self on/off                    record the bot's own actions too
+sentry unattributed on/off            record changes outside zones when it can't tell who made them
+sentry joinLeave on/off               record joins and leaves on the whole server
+sentry deathMessages &lt;off/nearby/all&gt;
+sentry maps on/off                    save map art it sees
+</code></pre>
+<h3 id="worldsaver">worldsaver</h3>
+<p>Saves the world around the bot as a normal singleplayer world you can open yourself. Chests are only saved with their contents if the bot opened them. Full guide: <a href="#" data-help="ap-Built-in-Plugins#world-saver-keep-a-copy-of-the-world">Sentry &amp; World Saver</a>. Alias: <code>wsave</code></p>
+<pre><code>worldsaver on/off
+worldsaver status
+worldsaver save                       save right now
+worldsaver name &lt;name&gt;                the world folder's name
+worldsaver name auto                  let it pick
+worldsaver interval &lt;seconds&gt;         how often it saves (default 30)
+worldsaver containers on/off          save chest contents (default on)
+worldsaver skipEmpty on/off           leave out empty chunks
+worldsaver safeRules on/off           set game rules that keep the copy from changing when you open it (default on)
+</code></pre>
+<h2 id="stash-shop">Stash shop</h2>
+<p>Three modules that run a kit shop together. They need the <a href="#" data-help="ap-Commands-Admin#database">stash database</a>.</p>
+<h3 id="stashscanner">stashscanner</h3>
+<p>Counts the kits in your stash. It opens chests and reads the shulkers inside, but never takes or breaks anything. Full guide: <a href="#" data-help="ap-StashScanner">StashScanner</a>. Alias: <code>ss</code></p>
+<pre><code>ss scan                               start counting (same as ss on)
+ss on/off
+ss region &lt;x&gt; &lt;y&gt; &lt;z&gt; &lt;radius&gt;        where the stash is. 0 0 0 = where the bot stands
+ss band &lt;down&gt; &lt;up&gt;                   how far below and above that to look (default 3 3)
+ss mode region/list                   scan that area, or the chests already in the database
+ss dump                               shulkers it didn't recognise, so you can name them
+ss seed [path]                        load your kit names from a kits.json file
+ss status
+ss dryrun on/off                      only changes the message &quot;ss scan&quot; shows. Scans are saved either way
+</code></pre>
+<h3 id="order">order</h3>
+<p>Takes orders and holds the stock until they're paid. Full guide: <a href="#" data-help="ap-OrderSystem">Order System</a>. Alias: <code>ord</code></p>
+<pre><code>order catalog                         the kits you sell
+order stock                           how many of each there are
+order &lt;kit:qty&gt; [kit:qty ...]         place an order: order pvp:5 obby:3
+order status &lt;order_id&gt;
+order cancel &lt;order_id&gt;
+order paid &lt;order_id&gt; [ref]           mark it paid and send it for delivery
+order outgoing &lt;x&gt; &lt;y&gt; &lt;z&gt; [label]    add a pickup chest
+</code></pre>
+<h3 id="orderfiller">orderfiller</h3>
+<p>Delivers paid orders from the stash to a pickup chest, one at a time, and posts a receipt. Full guide: <a href="#" data-help="ap-OrderFiller">OrderFiller</a>. Alias: <code>of</code></p>
+<pre><code>of on/off
+of pause
+of resume
+of status
+of maxpertrip &lt;n&gt;                     shulkers per trip (default 18)
+of partial on/off                     deliver what there is when a kit runs out (default on)
+of manifestchannel &lt;id&gt;               the Discord channel for receipts. Empty = the main one
+of test &lt;order_id&gt;                    deliver a paid order by hand
+</code></pre>

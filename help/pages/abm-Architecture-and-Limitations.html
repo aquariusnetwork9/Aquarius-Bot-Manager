@@ -1,0 +1,18 @@
+<h2 id="how-its-built">How it's built</h2>
+<p>Each manager runs the bots <strong>on its own machine</strong>. The usual setup is many bots on one decent server, with a <a href="#" data-help="abm-Proxies">proxy</a> for each bot so they all have different IPs. That's cheaper than one server per bot.</p>
+<p>If you do have several servers, install the manager on each and link them with the <a href="#" data-help="abm-Multi-VPS-Controller">Multi-VPS Controller</a> to run them all from one dashboard.</p>
+<h2 id="limitations">Limitations</h2>
+<ul>
+<li><strong>Linux or Windows only</strong>, not macOS.</li>
+<li><strong>On Windows</strong>, CPU limits aren't enforced (memory limits are), and the one-line installer, HTTPS mode and DigitalOcean server creation are Linux only.</li>
+<li><strong>Admins can do everything.</strong> Other users and share links can be limited. See <a href="#" data-help="abm-Security">Security</a>.</li>
+<li><strong>A bot's own files aren't encrypted</strong>, and on Linux the manager's saved passwords and tokens aren't either. See <a href="#" data-help="abm-Security">Security</a>.</li>
+<li><strong>It runs the bots; it isn't the bot.</strong> How a bot plays (pathfinding, modules, anti-AFK) is up to AquariusProxy or ZenithProxy.</li>
+<li><strong>Alert levels are per machine.</strong> Each server's dashboard shows its own.</li>
+</ul>
+<h2 id="sizing">Sizing</h2>
+<p>All bots on a machine share it, so size it for all of them plus some room to spare.</p>
+<ul>
+<li>Give each bot a memory limit so one can't starve the others.</li>
+<li>Watch the gauges at the top. If they're often in the red, move some bots to another server or get a bigger one.</li>
+</ul>

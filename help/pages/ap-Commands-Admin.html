@@ -1,0 +1,404 @@
+<p>Who gets in, how the bot logs in and connects, and the settings of the proxy itself. You'll use most of these once, while setting up.</p>
+<p><strong>Owner</strong> marks a command only the bot's owner can run. See <a href="#" data-help="ap-Command-Reference#who-can-run-what">who can run what</a>.</p>
+<h2 id="who-gets-in">Who gets in</h2>
+<p>Two lists decide who can join the bot. The <strong>whitelist</strong> is for people who may play on the account. The <strong>spectator whitelist</strong> is for people who may only watch. Nobody else gets in.</p>
+<p>To give each person their own permissions instead, use <a href="#" data-help="ap-Access-Control">Access Control</a>.</p>
+<h3 id="whitelist">whitelist</h3>
+<p>The people who can take control of the bot. Only add people you'd hand the account to: they can use its items, and drop them. Removing someone kicks them right away. Changing the list is <strong>owner</strong> only. Alias: <code>wl</code></p>
+<pre><code>whitelist add/del &lt;player&gt;
+whitelist addAll &lt;player 1&gt;,&lt;player 2&gt;...
+whitelist list
+whitelist clear
+whitelist autoAddAquariusAccount on/off    always let the bot's own account in (default on)
+</code></pre>
+<p>The blacklist only counts when the whitelist has been turned off with <a href="#" data-help="ap-Commands-Admin#unsupported">unsupported</a>:</p>
+<pre><code>whitelist blacklist add/del &lt;player&gt;
+whitelist blacklist clear
+</code></pre>
+<h3 id="spectator">spectator</h3>
+<p><strong>Owner.</strong> The people who can only watch, and what they can do while watching. Anyone on the normal whitelist can always watch too.</p>
+<pre><code>spectator on/off
+spectator whitelist add/del &lt;player&gt;
+spectator whitelist addAll &lt;player 1&gt;,&lt;player 2&gt;...
+spectator whitelist list
+spectator whitelist clear
+</code></pre>
+<p>How watching looks and sounds:</p>
+<pre><code>spectator entity list                        mobs a spectator can appear as
+spectator entity &lt;entity&gt;                    the one new spectators get (default: cat)
+spectator playerCamOnJoin on/off             start by looking through the bot's eyes
+spectator chatSendsPrivateMessage on/off     what they type goes to the others on the bot, not the server (default on)
+spectator publicChat on/off                  let them talk in the server's chat as the bot
+</code></pre>
+<p>Commands for spectators. By default, a spectator who is also on the normal whitelist can run commands. Others only get the small spectator set: <code>help</code>, <code>m</code>, <code>playercam</code>, <code>etoggle</code>, <code>e</code> and <code>swap</code>.</p>
+<pre><code>spectator fullCommands on/off
+spectator fullCommands requireRegularWhitelist on/off     off = every spectator can run commands
+spectator fullCommands slashCommands on/off               allow / as well as !
+spectator fullCommands serverCommands on/off              let them run the server's own commands as the bot
+spectator fullCommands prioritizeServerCommands on/off    if both have a command, use the server's
+</code></pre>
+<h3 id="friend">friend</h3>
+<p>People the bot treats as friendly. This doesn't let them join. It means <a href="#" data-help="ap-Commands-Modules#killaura">KillAura</a> won't attack them, <a href="#" data-help="ap-Commands-Discord#visualrange">visualRange</a> won't ping you about them, and <a href="#" data-help="ap-Commands-Modules#autodisconnect">autoDisconnect</a> won't log out when they show up. Alias: <code>f</code></p>
+<pre><code>friend add/del &lt;player&gt;
+friend addAll &lt;player 1&gt;,&lt;player 2&gt;...
+friend list
+friend clear
+</code></pre>
+<h3 id="kick">kick</h3>
+<p><strong>Owner.</strong> Disconnects people from the bot. The bot itself stays online. Without a name it kicks everyone, except you if you typed it in-game.</p>
+<pre><code>kick
+kick &lt;player&gt;
+</code></pre>
+<h3 id="perms">perms</h3>
+<p><strong>Owner.</strong> Gives each person a role and their own permissions, in place of the whitelist. The <a href="#" data-help="ap-Access-Control">Access Control</a> page explains the roles and how to set it up.</p>
+<pre><code>perms enable &lt;on/off&gt;
+perms status
+perms panel                          manage it with buttons in Discord
+perms migrate [apply]                turn your whitelist into roles; shows the changes until you add &quot;apply&quot;
+perms reload                         load changes made in config.json
+perms export                         print the setup as JSON
+
+perms user list
+perms user add &lt;name&gt; &lt;role&gt;
+perms user role &lt;name&gt; &lt;role&gt;
+perms user remove &lt;name&gt;
+perms user info &lt;name&gt;
+perms user mode &lt;name&gt; &lt;control|spectate&gt;
+perms user grant &lt;name&gt; &lt;perm&gt;       give an extra permission, such as group.combat or module.killaura
+perms user ungrant &lt;name&gt; &lt;perm&gt;     undo a grant
+perms user deny &lt;name&gt; &lt;perm&gt;        take a permission away, even if their role has it
+perms user undeny &lt;name&gt; &lt;perm&gt;      undo a deny
+
+perms role list
+perms group list
+</code></pre>
+<p>Tokens let someone control the bot from outside the game. Treat one like a password.</p>
+<pre><code>perms token issue &lt;name&gt;             shown once
+perms token revoke &lt;name&gt; &lt;index&gt;
+perms api &lt;on/off&gt;
+perms api host &lt;ip&gt;                  127.0.0.1 = this machine only (default)
+perms api port &lt;n&gt;
+perms api rpm &lt;n&gt;                    requests a minute per token, 0 = no limit
+</code></pre>
+<h3 id="actionlimiter">actionLimiter</h3>
+<p><strong>Owner.</strong> Lets someone play on the bot with limits: look but don't break, or stay near home. Everything is allowed until you switch it off. Leaving the movement area disconnects the player and leaves the bot online; the other limits just block the action. The limits apply to everyone who takes control, you included. Alias: <code>al</code></p>
+<pre><code>actionLimiter on/off
+actionLimiter allowMovement on/off        off = only within the area below
+actionLimiter movementDistance &lt;distance&gt;   how far from home (default 1000)
+actionLimiter movementHome &lt;x&gt; &lt;z&gt;
+actionLimiter movementMinY &lt;y&gt;              lowest height allowed
+actionLimiter allowInventory on/off         move and drop items
+actionLimiter allowBlockBreaking on/off
+actionLimiter allowInteract on/off          hit or use mobs, players and item frames
+actionLimiter allowUseItem on/off           right-click with items, including on blocks
+actionLimiter allowEnderChest on/off
+actionLimiter allowBookSigning on/off
+actionLimiter allowChat on/off
+actionLimiter allowServerCommands on/off    includes whispers and /kill
+actionLimiter allowRespawn on/off
+</code></pre>
+<p>Banned items can be carried but not used, such as end crystals:</p>
+<pre><code>actionLimiter itemsBlacklist on/off
+actionLimiter itemsBlacklist add/del &lt;item&gt;
+actionLimiter itemsBlacklist addAll &lt;item 1&gt;,&lt;item 2&gt;...
+actionLimiter itemsBlacklist clear
+actionLimiter itemsBlacklist list
+</code></pre>
+<h3 id="coordobf">coordObf</h3>
+<p><strong>Owner.</strong> Shows visitors false coordinates, so you can let someone into your base without telling them where it is. Made for 2b2t. Every position they see is shifted by a secret amount, and known ways to work out the real one (bedrock patterns, eyes of ender, beehive data) are blocked.</p>
+<p>It won't turn on until nothing else gives the location away: in-game commands must be off and <code>actionLimiter</code> must be on and block movement, respawning, chat and server commands. Keep visitors away from 0,0, the world border and other landmarks, where the shift is easy to work out. The shift applies to you as well.</p>
+<pre><code>coordObf on/off
+coordObf validateSetup on/off                    that safety check (default on, leave it on)
+coordObf mode &lt;random/constant/atLocation&gt;
+coordObf exemptProxyAccount on/off               show real coordinates to the bot's own account
+coordObf regenOnTpMinDistance &lt;blocks&gt;           new shift after a teleport this long
+</code></pre>
+<p><code>random</code> picks a new shift for every visit and is the safest. <code>constant</code> always uses the same one. <code>atLocation</code> makes the bot appear to be at a place you choose.</p>
+<pre><code>coordObf randomMinDistanceFromSelf &lt;blocks&gt;      random: how far from the real spot, at least
+coordObf randomMinDistanceFromSpawn &lt;blocks&gt;
+coordObf randomMaxDistanceFromSpawn &lt;blocks&gt;
+coordObf constantOffset &lt;x&gt; &lt;z&gt;                  constant: the shift, in blocks
+coordObf constantOffsetNetherTranslate on/off    divide it by 8 in the nether
+coordObf constantOffsetMinSpawnDistance &lt;blocks&gt; disconnect them when the bot is this close to spawn
+coordObf atLocation &lt;x&gt; &lt;z&gt;                      atLocation: where the bot appears to be
+</code></pre>
+<p>What else to hide:</p>
+<pre><code>coordObf obfuscateBedrock on/off
+coordObf obfuscateBiomes on/off
+coordObf obfuscateBiomesKey &lt;biomeId&gt;            the biome to show everywhere
+coordObf eyeOfEnderDisconnect on/off             disconnect them while an eye of ender is flying
+coordObf blockOffsetsDisconnect on/off           disconnect them near blocks that give away the position
+</code></pre>
+<h3 id="antikick">antiKick</h3>
+<p>Kicks someone who takes control of the bot and then goes idle. While a person is in control, the bot's own <a href="#" data-help="ap-Commands-Modules#antiafk">antiAFK</a> is paused, so an idle person would get the account kicked from the server.</p>
+<pre><code>antiKick on/off
+antiKick playerInactivityKickMins &lt;minutes&gt;    default 15
+antiKick minWalkDistance &lt;blocks&gt;              how far counts as moving
+</code></pre>
+<h3 id="ratelimiter">rateLimiter</h3>
+<p>Protects the bot from being flooded: how often one IP address can try to join, and how much one connection can send. The defaults are right for normal use. Raise the packet limit if someone gets disconnected during normal play.</p>
+<pre><code>rateLimiter login on/off
+rateLimiter login rateLimit &lt;seconds&gt;      wait between joins from one IP (default 2)
+rateLimiter packet on/off
+rateLimiter packet interval &lt;seconds&gt;      count packets over this long (default 7)
+rateLimiter packet rateLimit &lt;int&gt;         disconnect above this many (default 500)
+</code></pre>
+<h3 id="transfer">transfer</h3>
+<p><strong>Owner.</strong> Sends people connected to the bot to another Minecraft server without them having to disconnect first. Without a name, everyone goes.</p>
+<pre><code>transfer &lt;address&gt;
+transfer &lt;address&gt; &lt;playerName&gt;
+transfer &lt;address&gt; &lt;port&gt;
+transfer &lt;address&gt; &lt;port&gt; &lt;playerName&gt;
+</code></pre>
+<h2 id="the-minecraft-account">The Minecraft account</h2>
+<h3 id="auth">auth</h3>
+<p><strong>Owner.</strong> How the bot signs in to its Minecraft account. The default, <code>deviceCode</code>, gives you a link and a code to enter in your browser, and it's the one to use. To change accounts, run <code>auth clear</code> and connect again.</p>
+<p>If signing in fails, log in to the account with the normal Minecraft launcher, join any server, then try the bot again. If it still fails, try another type.</p>
+<pre><code>auth clear                                         forget the account
+auth type &lt;deviceCode/emailAndPassword/prism&gt;      Discord or terminal only
+auth email &lt;email&gt;                                 terminal only, for emailAndPassword
+auth password &lt;password&gt;                           terminal only, for emailAndPassword
+auth mention on/off                                ping you in Discord when a login code is needed
+auth openBrowser on/off                            open the login page on the machine by itself
+auth useClientConnectionProxy on/off               sign in through the proxy set in clientConnection
+</code></pre>
+<p>Leave these alone unless you have login trouble:</p>
+<pre><code>auth refreshNow                                    renew the login now
+auth attempts &lt;int&gt;                                failed tries before starting over (default 2)
+auth alwaysRefreshOnLogin on/off                   renew at every connect. Microsoft may block you for a while
+auth maxRefreshInterval &lt;minutes&gt;                  longest time between renewals (default 360)
+auth chatSigning on/off                            sign chat messages on servers that require it (default on)
+auth chatSigning force on/off                      sign them everywhere
+auth chatSigning commands on/off                   sign commands too
+</code></pre>
+<h2 id="connections">Connections</h2>
+<p>There are two sides. <strong>clientConnection</strong> is the bot connecting out to the server. <strong>serverConnection</strong> is you and your friends connecting in to the bot.</p>
+<h3 id="clientconnection">clientConnection</h3>
+<p><strong>Owner.</strong> The bot's connection to the server. The part most people need is <code>proxy</code>, which sends the bot through a proxy so the server sees that address instead of yours. Use it when several bots share a machine.</p>
+<pre><code>clientConnection autoConnect on/off                connect when the program starts
+clientConnection proxy on/off
+clientConnection proxy type &lt;type&gt;                 socks5, socks4 or http
+clientConnection proxy host &lt;host&gt;
+clientConnection proxy port &lt;port&gt;
+clientConnection proxy user &lt;user&gt;
+clientConnection proxy password &lt;password&gt;
+clientConnection proxy auth clear                  remove the user and password
+</code></pre>
+<p>Fine-tuning:</p>
+<pre><code>clientConnection bindAddress &lt;address&gt;             which of the machine's IPs to use
+clientConnection timeout on/off
+clientConnection timeout &lt;seconds&gt;                 give up when the server is silent this long (default 60)
+clientConnection ping packetInterval &lt;seconds&gt;     how often to measure ping
+clientConnection keepAlive mode &lt;passthrough/independent&gt;
+clientConnection keepAlive queueTimeout &lt;ms&gt;
+</code></pre>
+<p><code>keepAlive</code> decides who answers the server's &quot;are you there?&quot; checks while you're in control. With <code>passthrough</code> your own game does, so the server sees your ping. With <code>independent</code> the bot does, so your lag can't get the account kicked.</p>
+<h3 id="serverconnection">serverConnection</h3>
+<p><strong>Owner.</strong> How people connect to the bot. After installing on a VPS, set <code>proxyIP</code> to its public address. It only tells people what to type; it doesn't change how the bot listens.</p>
+<pre><code>serverConnection proxyIP &lt;ip&gt;                      the address shown to people
+serverConnection port &lt;port&gt;                       the port to join on. Restarts the bot's server
+serverConnection upnp on/off                       at home: ask your router to open the port
+serverConnection autoConnectOnLogin on/off         joining the bot also connects it to the server (default on)
+serverConnection preferLoginAsController on/off    take control on joining if it's free, or start as a spectator
+serverConnection enforceMatchingConnectingAddress on/off   only accept people who typed the exact proxyIP; stops scanners
+serverConnection timeout on/off
+serverConnection timeout &lt;seconds&gt;                 drop a silent player after this long (default 30)
+serverConnection chatSigning mode &lt;disguised/passthrough/system&gt;   how others' chat is passed to you. Leave on disguised
+</code></pre>
+<p>How the bot looks in the Minecraft server list:</p>
+<pre><code>serverConnection ping on/off                       off = it looks offline
+serverConnection ping onlinePlayers on/off         show who's connected
+serverConnection ping onlinePlayerCount on/off     show how many
+serverConnection ping maxPlayers &lt;int&gt;
+serverConnection ping lanBroadcast on/off          show up as a LAN world on your home network
+serverConnection ping log on/off                   note each ping in the log
+serverConnection updateServerIcon on/off           use the account's skin as the icon
+</code></pre>
+<h3 id="connectiontest">connectionTest</h3>
+<p>Checks whether people on the internet can reach the bot. If it fails on a VPS, open the port in the firewall. At home, forward the port in your router. If it says <code>localhost</code>, set <code>serverConnection proxyIP</code> first.</p>
+<pre><code>connectionTest
+connectionTest &lt;address&gt;             test another server
+connectionTest testOnStart on/off    run it at every start (default on)
+</code></pre>
+<h3 id="via">via</h3>
+<p>Bridges different Minecraft versions. <code>playerToAquarius</code> lets people join with another version than the bot's, and is on by default. <code>zenithToServer</code> lets the bot play on a server running another version; it's off by default.</p>
+<pre><code>via zenithToServer on/off
+via zenithToServer disableOn2b2t on/off            skip it on 2b2t, which doesn't need it (default on)
+via zenithToServer version auto                    work out the server's version
+via zenithToServer version &lt;MC version&gt;
+via playerToAquarius on/off
+</code></pre>
+<h2 id="the-proxy-itself">The proxy itself</h2>
+<h3 id="autoupdate">autoUpdate</h3>
+<p><strong>Owner.</strong> Keeps AquariusProxy up to date. It waits for the bot's next disconnect and installs 30 seconds later, or right away if the bot is already offline. It holds off while someone is connected to the bot. To update now, use <a href="#" data-help="ap-Commands-Everyday#update">update</a>.</p>
+<pre><code>autoUpdate on/off
+autoUpdate launcher on/off    the launcher too
+</code></pre>
+<h3 id="channel">channel</h3>
+<p>Which kind of build you get: the platform and the Minecraft version. Add <code>pre</code> for release candidates. Restart to apply it. Changing it is <strong>owner</strong> only. Aliases: <code>release</code>, <code>releaseChannel</code></p>
+<p>The platform is <code>java</code>, <code>windows</code> or <code>linux</code>. The last two are the <a href="#" data-help="ap-Installation#native-build">native build</a>: no Java and less memory, but no plugins.</p>
+<pre><code>channel list
+channel set &lt;platform&gt; &lt;minecraft version&gt;
+channel set &lt;platform&gt; &lt;minecraft version&gt; pre
+</code></pre>
+<h3 id="commandconfig">commandConfig</h3>
+<p><strong>Owner.</strong> How commands are typed. Change a prefix if it clashes with another bot in your Discord or with the server.</p>
+<pre><code>commandConfig discord prefix &lt;string&gt;                                  default .
+commandConfig ingame on/off
+commandConfig ingame prefix &lt;string&gt;                                   default !
+commandConfig ingame slashCommands on/off                              allow / as well
+commandConfig ingame slashCommands suggestions on/off                  autocomplete while typing
+commandConfig ingame slashCommands prioritizeServerCommands on/off     if both have a command, use the server's (default on)
+commandConfig ingame slashCommands replaceServerCommands on/off        hide the server's commands completely
+commandConfig ingame allowWhitelistedToUseAccountOwnerCommands on/off  every whitelisted player counts as the owner
+</code></pre>
+<blockquote>
+<p>⚠️ Think twice about the last one. It lets everyone on your whitelist change the whitelist, the login and the connection.</p>
+</blockquote>
+<h3 id="plugins">plugins</h3>
+<p><strong>Owner, and only from Discord or the terminal.</strong> Adds and removes plugins. Restart to apply changes. Plugins need the <code>java</code> release channel. They run with full access to the bot, so only install ones you trust. See <a href="#" data-help="ap-Plugin-Development">Plugins</a>. Alias: <code>plugin</code></p>
+<pre><code>plugins on/off
+plugins list
+plugins download &lt;url&gt;
+plugins remove &lt;pluginId&gt;
+</code></pre>
+<h3 id="jvmargs">jvmArgs</h3>
+<p><strong>Owner.</strong> How much memory the bot may use. Leave it alone unless the bot runs out of memory, which can happen on servers with a view distance above 15. Restart to apply it.</p>
+<blockquote>
+<p>⚠️ A wrong value can stop the bot from starting. To fix that, edit <code>launch_config.json</code> by hand.</p>
+</blockquote>
+<pre><code>jvmArgs get
+jvmArgs setXmx &lt;megabytes&gt;    the memory limit
+jvmArgs set &lt;args&gt;            your own Java options
+jvmArgs reset                 back to the defaults
+</code></pre>
+<h3 id="terminal">terminal</h3>
+<p><strong>Terminal only.</strong> What the terminal window shows.</p>
+<pre><code>terminal autoCompletions on/off                 suggest commands while typing
+terminal logToDiscord on/off                    copy commands typed here to Discord
+terminal logChatMessages on/off                 show the server's chat
+terminal logOnlyQueuePositionUpdates on/off     show queue messages only when the position changes
+</code></pre>
+<h3 id="database">database</h3>
+<p>Records what the bot sees on 2b2t in your own PostgreSQL database. It's off by default, and nothing is sent anywhere else. <a href="#" data-help="abm-Database">Aquarius Bot Manager</a> sets up the database and these settings for you. You don't need it for <code>stats</code>, <code>seen</code> or <code>playtime</code>. Alias: <code>db</code></p>
+<pre><code>database on/off
+database host &lt;host&gt;
+database port &lt;port&gt;
+database username &lt;username&gt;
+database password &lt;password&gt;
+database lock postgres/redis
+database redis address &lt;address&gt;
+database redis username &lt;username&gt;
+database redis password &lt;password&gt;
+</code></pre>
+<p>Several bots can record to one database: they take turns, so nothing is saved twice. <code>lock</code> sets where they agree on whose turn it is. <code>postgres</code> needs no Redis, but the database needs a <code>write_locks</code> table, which Aquarius Bot Manager creates. <code>redis</code> is the default. All bots on one database must use the same one.</p>
+<p>What to record:</p>
+<pre><code>database queueWait on/off
+database queueLength on/off
+database publicChat on/off
+database joinLeave on/off
+database deathMessages on/off
+database restarts on/off
+database playerCount on/off
+database tablist on/off
+database playtime on/off
+database time on/off
+</code></pre>
+<p>For the <a href="#" data-help="ap-OrderSystem">stash shop</a>:</p>
+<pre><code>database stash setup       use a database on this machine, and turn off the recording above
+database stash on/off
+</code></pre>
+<h3 id="sixb6ttpa">sixb6ttpa</h3>
+<p>Players whose <code>/tpa</code> requests the bot accepts on 6b6t. Nobody is accepted until you add them. See <a href="#" data-help="ap-6b6t-Support">6b6t support</a>.</p>
+<pre><code>sixb6ttpa add &lt;name&gt;
+sixb6ttpa del &lt;name&gt;
+sixb6ttpa list
+</code></pre>
+<h2 id="troubleshooting">Troubleshooting</h2>
+<p>You won't need these unless something is wrong or someone helping you asks for them.</p>
+<h3 id="debug">debug</h3>
+<p><strong>Owner.</strong> Quick fixes, log uploads and testing switches.</p>
+<p>Quick fixes, for when the bot sees something that isn't there:</p>
+<pre><code>debug sync inventory                     ask the server for the real inventory
+debug sync chunks                        reload the land around the bot
+debug clearEffects                       clear stuck potion effects
+debug dc                                 leave by getting kicked instead of logging out
+</code></pre>
+<p>Logs. An upload gives you a link to share; look through it first, since logs can hold names, chat and coordinates.</p>
+<pre><code>debug uploadLog
+debug uploadDebugLog
+debug uploadLauncherLog
+debug debugLogs on/off                   write a more detailed log
+</code></pre>
+<p>Switches:</p>
+<pre><code>debug kickDisconnect on/off              always leave by getting kicked
+debug chunkCacheFullbright on/off        light everything up for people on the bot
+debug defaultClientRenderDistance &lt;int&gt;  view distance the bot asks for (default 16)
+debug lockFile on/off                    stop two copies running from one folder
+debug passthroughResourcePacks on/off    pass the server's resource pack on to you
+</code></pre>
+<h3 id="packetlog">packetLog</h3>
+<p><strong>Owner.</strong> Logs the raw traffic. <code>client</code> is between the bot and the server; <code>server</code> is between you and the bot. It fills the log quickly, so set a filter: only packets with that text in their name are logged. For a short capture, the <a href="#" data-help="ap-AquariusSniffer">AquariusSniffer</a> is easier.</p>
+<pre><code>packetLog on/off
+packetLog client on/off
+packetLog server on/off
+packetLog filter add/del &lt;string&gt;
+packetLog filter list
+packetLog filter clear
+packetLog logLevelDebug on/off           on = only in the debug log (needs debug debugLogs on)
+</code></pre>
+<h3 id="invprobe">invprobe</h3>
+<p>Measures how many inventory clicks a server takes before it drops them or kicks. You only need this to help us tune the bot for a server. It moves items around in real chests, puts them back, and <strong>can get the bot kicked</strong>. Alias: <code>ip</code></p>
+<pre><code>invprobe scan                                       what's in the chests within reach, and how fast they open
+invprobe shift &lt;x&gt; &lt;y&gt; &lt;z&gt; &lt;rate&gt;                   shift-click items out of a chest and back
+invprobe swap &lt;x&gt; &lt;y&gt; &lt;z&gt; &lt;rate&gt;                    the same with hotbar keys
+invprobe pickup &lt;x&gt; &lt;y&gt; &lt;z&gt; &lt;rate&gt;                  the same by picking up and putting down
+invprobe sweep &lt;x&gt; &lt;y&gt; &lt;z&gt; [shift,swap,pickup]      try every speed, stop at the first miss
+invprobe burst &lt;x&gt; &lt;y&gt; &lt;z&gt; &lt;clicks&gt; &lt;rate&gt; [quietTicks]    an exact number of clicks after a pause
+invprobe take &lt;x&gt; &lt;y&gt; &lt;z&gt; &lt;item&gt; &lt;stacks&gt;           take items to test with
+invprobe putback &lt;x&gt; &lt;y&gt; &lt;z&gt; [item]                 put them back
+invprobe recipes [filter]                           the bot's recipe book
+invprobe recipe &lt;input&gt; &lt;up|down&gt; &lt;clicks&gt; &lt;gapTicks&gt;      how many recipe-book clicks it takes
+invprobe craft &lt;input&gt; &lt;stack|recipe|drag&gt; &lt;rounds&gt;        craft ingots into blocks and back
+invprobe status
+invprobe results
+invprobe stop
+</code></pre>
+<p><code>&lt;rate&gt;</code> is a number of clicks per tick, <code>e2</code> for one click every 2 ticks, or <code>all</code> for everything at once.</p>
+<h3 id="tickrate">tickRate</h3>
+<p>Speeds up or slows down the bot's own clock. <code>1.0</code> is normal, <code>0.5</code> is half speed, <code>2.0</code> is double. Servers kick bots that run fast, so keep it at 1.0 outside of testing.</p>
+<pre><code>tickRate &lt;rate&gt;
+</code></pre>
+<h3 id="modulepriority">modulePriority</h3>
+<p>Decides who wins when two modules want to move the bot or its items at the same moment. The higher number wins. The defaults are chosen to work together, such as AutoTotem above everything else, so change one only to fix a clash you've seen. <code>default</code> puts it back.</p>
+<pre><code>modulePriority list
+modulePriority autoTotem &lt;default/int&gt;
+modulePriority autoArmor &lt;default/int&gt;
+modulePriority autoEat &lt;default/int&gt;
+modulePriority autoOmen &lt;default/int&gt;
+modulePriority click &lt;default/int&gt;
+modulePriority killAura &lt;default/int&gt;
+modulePriority pathfinder &lt;default/int&gt;
+modulePriority spawnPatrol &lt;default/int&gt;
+modulePriority antiAfk &lt;default/int&gt;
+modulePriority autoMend &lt;default/int&gt;
+modulePriority autoDrop &lt;default/int&gt;
+modulePriority autoFish &lt;default/int&gt;
+modulePriority spook &lt;default/int&gt;
+</code></pre>
+<h3 id="unsupported">unsupported</h3>
+<p><strong>Terminal only.</strong> Switches that turn off the bot's protection.</p>
+<blockquote>
+<p>⚠️ With the whitelist off, anyone who finds your bot's address can take over the account. With offline players allowed, anyone can join under any name, yours included.</p>
+</blockquote>
+<pre><code>unsupported whitelist on/off
+unsupported spectatorWhitelist on/off
+unsupported allowOfflinePlayers on/off
+</code></pre>
+<p>These are for cracked accounts, such as on 6b6t. See <a href="#" data-help="ap-6b6t-Support#cracked-accounts">6b6t support</a>.</p>
+<pre><code>unsupported auth type offline
+unsupported auth offlineUsername &lt;username&gt;
+unsupported auth crackedLoginPassword &lt;password&gt;
+unsupported auth offlineUUID &lt;uuid&gt;
+unsupported auth offlineUUID clear
+</code></pre>

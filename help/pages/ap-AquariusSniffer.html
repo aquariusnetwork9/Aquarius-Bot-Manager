@@ -1,0 +1,13 @@
+<p>A troubleshooting tool that records the network traffic between the bot and the server. Leave it off unless you're tracking down a problem: it fills the log fast.</p>
+<p>All commands start with <code>.aqm sniff</code>.</p>
+<blockquote>
+<p>🖥 <strong>Easier from your browser:</strong> in <a href="#" data-help="abm-Home">Aquarius Bot Manager</a>, open the bot's <a href="#" data-help="abm-Control-Surface">Control Surface</a> and pick <strong>Packet Sniffer</strong> to turn it on and change its settings with switches and fields.</p>
+</blockquote>
+<ul>
+<li><code>.aqm sniff 5s</code>: record for 5 seconds (or 1s, 3s, 10s), print it and stop. The quickest way to grab a trace.</li>
+<li><code>.aqm sniff on</code> / <code>off</code>, then <code>.aqm sniff dump</code> to print what was recorded and <code>.aqm sniff clear</code> to empty it.</li>
+<li><code>.aqm sniff template &lt;name&gt;</code>: record only one kind of traffic: <code>movement</code>, <code>combat</code>, <code>inventory</code>, <code>blocks</code>, <code>chunks</code>, <code>chat</code>, <code>entities</code> or <code>keepalive</code>. <code>template off</code> records everything.</li>
+<li><code>.aqm sniff filter &lt;text&gt;</code>: only packets whose name contains that text.</li>
+<li><code>.aqm sniff dir in</code> / <code>out</code> / <code>both</code>: from the server, to the server, or both.</li>
+<li><code>.aqm sniff body on</code>: show every detail of each packet, not just its name.</li>
+</ul>

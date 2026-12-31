@@ -1,0 +1,41 @@
+<p>A proxy gives a bot its own IP address, so many bots on one machine don't all look like the same player to the server. Open <strong>🌐 Proxies</strong> in the dashboard.</p>
+<p><img src="/help/img/proxies.webp" alt="Proxies" width="1200" height="938" loading="lazy" /></p>
+<h2 id="set-one-bots-proxy">Set one bot's proxy</h2>
+<p>Each bot has a row: <strong>host, port, username, password</strong>. Fill it in and click <strong>Save</strong>, or <strong>⟳</strong> to save and restart the bot. Leave the password blank to keep the one already saved.</p>
+<h2 id="give-proxies-to-many-bots">Give proxies to many bots</h2>
+<p>Paste a list of proxies, one per line, choose the bots and how to hand them out:</p>
+<ul>
+<li><strong>Best ping · unique IP</strong>: the fastest route to 2b2t first, and no two bots share an IP. The best choice for 2b2t.</li>
+<li><strong>Random · unique IP</strong>: a different IP for every bot.</li>
+<li><strong>Round-robin</strong>, <strong>Random</strong> or <strong>Same to all</strong>.</li>
+</ul>
+<p>The <strong>Errored</strong> button picks only the bots whose proxy is failing.</p>
+<h2 id="import-from-webshare">Import from Webshare</h2>
+<p>If you buy proxies from <a href="https://www.webshare.io/" target="_blank" rel="noopener">Webshare</a>, ABM can pull them in for you.</p>
+<ol>
+<li>Copy your API key from Webshare's dashboard (<strong>API</strong> page) and paste it in.</li>
+<li>Pick the <strong>plan type</strong>: <strong>Static Residential</strong> looks like a home connection and gets flagged less; <strong>Datacenter</strong> is cheaper. Click <strong>Refresh plans</strong> to see what your account has.</li>
+<li>Pick how the proxies log in: <strong>User / pass</strong> (works anywhere) or <strong>IP-authorized</strong> (add this machine's IP in Webshare first).</li>
+<li><strong>Count</strong> shows how many you'd get. <strong>Import &amp; assign</strong> hands them out.</li>
+</ol>
+<p>Tick <strong>Save token</strong> so you don't have to paste it again.</p>
+<h2 id="dead-proxies-are-replaced-automatically">Dead proxies are replaced automatically</h2>
+<p>Webshare swaps out IPs from time to time, and a bot on a dead IP just keeps failing. The <strong>Live proxy fixer</strong> checks every few minutes and gives a dead proxy's bot a working one from your plan that no other bot uses.</p>
+<ul>
+<li>A bot that is connected (in queue or in game) is <strong>never restarted</strong> for this. It waits until it disconnects, so it never loses its place.</li>
+<li>Each swap shows on the bot's card and can send you an alert.</li>
+<li><strong>Use every Webshare plan as one pool</strong> lets a bot get an IP from any of your plans, not just its own.</li>
+</ul>
+<p>To fix things by hand, <strong>Scan</strong> shows which bots have proxy errors and <strong>Re-import &amp; fix</strong> replaces their proxies.</p>
+<h2 id="route-ping-to-2b2t">Route ping to 2b2t</h2>
+<p>Some proxies reach 2b2t in 40 ms, some take 120 ms or more, and a few can't reach it at all. <strong>Route ping</strong> measures every proxy's real route to 2b2t and makes sure ABM always hands out the best free one.</p>
+<ul>
+<li>A bot's IP is only changed when the IP is the problem: before it starts, or right after it gets dropped twice through the same proxy. Never while it's in queue or in game, and never just for a slightly better ping.</li>
+<li>Each bot card shows its route ping: green under 70 ms, yellow under 120 ms, red above, or <strong>⚠ route failing</strong>.</li>
+<li>Bots with priority queue connect directly, without a proxy. Turn this on with the <strong>2b2t proxy policy</strong> switch.</li>
+</ul>
+<h2 id="good-to-know">Good to know</h2>
+<ul>
+<li>With <strong>IP-authorized</strong> Webshare, anything running on this machine can use your proxies. Use <strong>User / pass</strong> if that matters.</li>
+<li>Proxies don't make a bot undetectable. Follow the server's rules and your proxy provider's terms.</li>
+</ul>

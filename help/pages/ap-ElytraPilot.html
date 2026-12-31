@@ -1,0 +1,48 @@
+<p>Elytra autopilot. It takes off, steers, uses fireworks, finds its way through the nether and lands by itself. Three main modes: bouncing along a highway with no fireworks, flying through the nether, and long trips that pick the best route.</p>
+<p>Command: <code>.fly</code>. The bot needs an elytra on and, for normal flight, fireworks in the hotbar.</p>
+<blockquote>
+<p>🖥 <strong>Easier from your browser:</strong> in <a href="#" data-help="abm-Home">Aquarius Bot Manager</a>, open the bot's <a href="#" data-help="abm-Control-Surface">Control Surface</a> and pick <strong>Elytra Autopilot</strong> to turn it on and change its settings with switches and fields. Click anywhere on its map to set a destination, then <strong>▶ Send to Elytra</strong>. You edit saved trips there too.</p>
+</blockquote>
+<h2 id="highway-bounce-e-bounce">Highway bounce (e-bounce)</h2>
+<p>Bounces along a flat road (the 2b2t nether highways, or any long flat road) with <strong>no fireworks</strong>, at up to about 40 blocks/second.</p>
+<ol>
+<li>Pick the road: <code>.fly highway &lt;N/S/E/W/NE/SE/NW/SW&gt;</code> for a 2b2t highway, or <code>.fly road &lt;y&gt;</code> plus <code>.fly heading &lt;yaw&gt;</code> for any flat road (yaw: 0 south, 90 west, 180 north, -90 east).</li>
+<li>Start: <code>.fly ebounce on</code>. If it stalls, <code>.fly restart</code>.</li>
+</ol>
+<p><strong>Works on 2b2t.</strong> It holds 35-39 blocks/second on the 2b2t highways with no setbacks. Use <code>.fly highway &lt;dir&gt;</code> on the 2b2t highways: it keeps the bot on the centre line. <code>.fly heading</code> on its own doesn't steer back to the middle, so when the bot is already on a spawn highway it switches to that highway's centre line by itself.</p>
+<h3 id="how-it-gets-past-things">How it gets past things</h3>
+<p>The bot looks 8-32 blocks down the road while it bounces:</p>
+<ul>
+<li><strong>Something in the lane</strong> (a block, a torch post, a wall at one side): it moves over to a clear lane that still has floor, and carries on at full speed.</li>
+<li><strong>Nothing clear</strong> (a full wall, a 2-high doorway): it stops before it, walks through or around, and starts bouncing again on the other side.</li>
+<li><strong>The road steps down a block</strong>: it follows the new level. A small bump (slab height) or a short hole is bounced straight over.</li>
+<li><strong>Stuck against something</strong>: after a few setbacks in a row it stops and walks past instead of hitting it again.</li>
+</ul>
+<p><code>.fly bouncestyle legacy</code> brings back the old pre-Grim style (it gets flagged on 2b2t).</p>
+<p>For long hauls it keeps itself going:</p>
+<ul>
+<li><strong>Spare elytras</strong> in the hotbar are swapped in mid-air when the worn one runs low.</li>
+<li><strong>Resupply</strong> (<code>.fly resupply on</code>): with an ender chest, a silk-touch pickaxe and a shulker of elytras in the ender chest, it restocks spares on the road and carries on.</li>
+<li>It steers around griefed blocks and keeps to the middle of the road.</li>
+</ul>
+<p>Carry spares: a worn-out elytra stops the bounce.</p>
+<h2 id="nether-flight">Nether flight</h2>
+<p><code>.fly trip nether &lt;x&gt; &lt;z&gt;</code> plans a route through the nether, even through unloaded chunks, and flies it. It handles lava and holes, and logs out if a totem pops. Proven on 2b2t with landings a few blocks from the target.</p>
+<h2 id="long-trips">Long trips</h2>
+<p><code>.fly trip &lt;x&gt; &lt;z&gt;</code> plans the whole journey: straight across the overworld near spawn, or through the nether for longer distances. From a bare spawn it can gear itself up from a nearby kit first. It climbs with fireworks and glides down to save rockets, then lands on target.</p>
+<ul>
+<li><code>.fly to &lt;x&gt; &lt;z&gt;</code>: simple point-to-point flight.</li>
+<li><code>.fly stop</code>: end the flight and cancel the trip. <code>.fly trip off</code> only cancels the trip.</li>
+</ul>
+<p>If an overworld flight starts under a roof, the bot walks outside before it takes off. To go from inside one building to inside another, use <a href="#" data-help="ap-Movement-and-Transport#travel-door-to-door">Travel</a>.</p>
+<h2 id="stops-along-the-way">Stops along the way</h2>
+<p>ElytraPilot can stop to <strong>log out</strong> or <strong>set spawn</strong> (a bed in the overworld, a charged respawn anchor in the nether), either at a pitstop on the way or at the destination. Both are off by default.</p>
+<ul>
+<li><code>.fly pitstop at &lt;x&gt; &lt;z&gt;</code>, then <code>.fly pitstop logout on</code> and/or <code>.fly pitstop setspawn on</code>.</li>
+<li><code>.fly goal logout on</code> / <code>.fly goal setspawn on</code> for the destination.</li>
+<li><code>.fly pitstop timer &lt;minutes&gt;</code> logs back in after a while; <code>off</code> stays logged out.</li>
+</ul>
+<h2 id="hover-flight-6b6t">Hover flight (6b6t)</h2>
+<p><code>.fly hover on</code>, then <code>.fly to &lt;x&gt; &lt;z&gt;</code>: flies at any speed, including standing still in the air, with no fireworks. Built for 6b6t and not yet tested there. See <a href="#" data-help="ap-6b6t-Support">6b6t support</a>.</p>
+<h2 id="more-settings">More settings</h2>
+<p><code>.fly</code> on its own lists every setting (climb height, speeds, swaps and more). They're all explained in the <a href="#" data-help="ap-Commands-AquariusProxy#elytrapilot">Command Reference</a>.</p>

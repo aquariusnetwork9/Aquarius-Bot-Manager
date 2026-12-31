@@ -1,0 +1,51 @@
+<p>Give your dashboard one easy address, like <code>bots.example.com</code>, for you and your users. This uses a free Cloudflare Tunnel: no ports to open, and your server's IP stays hidden.</p>
+<h2 id="you-need">You need</h2>
+<ul>
+<li>A domain whose DNS is on Cloudflare.</li>
+<li>A dashboard password (it won't go public without one).</li>
+</ul>
+<h2 id="1-create-the-tunnel-in-cloudflare">1. Create the tunnel in Cloudflare</h2>
+<ol>
+<li>In <strong>Cloudflare Zero Trust</strong>, go to <strong>Networks → Tunnels → Create a tunnel</strong>, choose <strong>Cloudflared</strong> and name it.</li>
+<li>Copy the <strong>tunnel token</strong> (the long text after <code>--token</code>). You don't run the command yourself.</li>
+<li>Add a <strong>Public Hostname</strong>: your address (e.g. <code>bots.example.com</code>), service <strong>HTTP</strong>, URL <strong><code>127.0.0.1:8765</code></strong>.</li>
+<li>Save. Cloudflare creates the DNS record for you.</li>
+</ol>
+<h2 id="2-turn-it-on-in-the-dashboard">2. Turn it on in the dashboard</h2>
+<ol>
+<li>Open <strong>👥 Share → Public sharing</strong> and choose <strong>Cloudflare Tunnel (your domain)</strong>.</li>
+<li>Paste the token and your address, then click <strong>Enable public sharing</strong>.</li>
+</ol>
+<p>ABM downloads and runs Cloudflare's tunnel for you. Open <code>https://bots.example.com</code> and you're in. The address survives restarts and updates.</p>
+<h2 id="3-add-your-other-servers-optional">3. Add your other servers (optional)</h2>
+<p>Connect them as nodes with the <a href="#" data-help="abm-Multi-VPS-Controller">Multi-VPS Controller</a>. Everyone reaches every server through the same address.</p>
+<h2 id="4-invite-people">4. Invite people</h2>
+<p>Create logins in <strong>👤 Users</strong>, or send invite or share links. They now point at your address. See <a href="#" data-help="abm-Security">Security</a>.</p>
+<p><strong>Extra lock (optional):</strong> add a Cloudflare Access application on your address to require an email code or Google/GitHub sign-in before anyone even sees the login page.</p>
+<h2 id="troubleshooting">Troubleshooting</h2>
+<div class="hlp-tw"><table>
+<thead>
+<tr>
+<th>Problem</th>
+<th>Fix</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>&quot;Set a dashboard password first&quot;</td>
+<td>Set a login, then try again.</td>
+</tr>
+<tr>
+<td>Cloudflare error 1033, &quot;tunnel not found&quot;</td>
+<td>The token is wrong or the tunnel isn't running. Check the token, and that the tunnel shows <strong>Healthy</strong> in Zero Trust.</td>
+</tr>
+<tr>
+<td>502 &quot;bad gateway&quot;</td>
+<td>The Public Hostname must point at <code>127.0.0.1:8765</code>.</td>
+</tr>
+<tr>
+<td>The address changed after a restart</td>
+<td>You picked <strong>Quick Tunnel</strong>. Use <strong>Cloudflare Tunnel (your domain)</strong>.</td>
+</tr>
+</tbody>
+</table></div>

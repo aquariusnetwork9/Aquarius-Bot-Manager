@@ -25,6 +25,7 @@ $ABM_CONFIG, or --config PATH.
 import argparse
 import base64
 import getpass
+import gzip
 import hashlib
 import hmac
 import html
@@ -10620,6 +10621,8 @@ class Handler(BaseHTTPRequestHandler):
             return ("open",)
         if path.startswith("/mcassets/"):        # baked block models/textures for the 3D view, no bot data
             return ("open",)
+        if path.startswith("/help/"):            # the guides, no bot data
+            return ("open",)
         m = self._INST_RE.match(path)
         if m:
             tier = self._inst_tier(m.group(2), method)
@@ -11039,7 +11042,8 @@ class Handler(BaseHTTPRequestHandler):
                       "index.html", "v2.html", "v3.html",
                       "control-v4-spatial-map.html",
                       "leaflet.js", "leaflet.css", "view3d.html", "view3d.js", "camwall.html", "camwall.js", "abm-crafter.js", "abm-builder.js", "abm-stations.js",
-                      "abm-privacy.js", "abm-timers.js", "abm-routines.js", "abm-history.js", "abm-database.js", "abm-stats.js"}
+                      "abm-privacy.js", "abm-timers.js", "abm-routines.js", "abm-history.js", "abm-database.js", "abm-stats.js",
+                      "abm-help.js"}
     MCASSET_FILES = {"models.json", "textures.json"}
     # browser tab / home-screen icons (files in control/icons/), served at the usual root paths
     ICON_FILES = {
@@ -11073,6 +11077,31 @@ class Handler(BaseHTTPRequestHandler):
             self.send_header("Content-Encoding", "gzip")
         self.send_header("Content-Length", str(len(body)))
         self.send_header("Cache-Control", "private, max-age=86400")
+        self.end_headers()
+        if self.command != "HEAD":
+            self.wfile.write(body)
+
+    _HELP_RE = re.compile(r"^/help/((?:index|search)\.json|pages/[A-Za-z0-9-]+\.html|img/[A-Za-z0-9_-]+\.webp)$")
+
+    def _serve_help(self, path):
+        """The guides inside the dashboard (control/abm-help.js): the two wikis, turned into help/ by help_build.py."""
+        m = self._HELP_RE.match(path)
+        fp = os.path.join(os.path.dirname(os.path.abspath(__file__)), "help", *m.group(1).split("/")) if m else ""
+        if not os.path.isfile(fp):
+            return self._json({"error": "not found"}, 404)
+        with open(fp, "rb") as f:
+            body = f.read()
+        img = fp.endswith(".webp")
+        gz = not img and "gzip" in (self.headers.get("Accept-Encoding") or "")
+        if gz:
+            body = gzip.compress(body, 6)
+        self.send_response(200)
+        self.send_header("Content-Type", "image/webp" if img else "application/json; charset=utf-8" if fp.endswith(".json")
+                         else "text/html; charset=utf-8")
+        if gz:
+            self.send_header("Content-Encoding", "gzip")
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "private, max-age=86400" if img else "no-store")
         self.end_headers()
         if self.command != "HEAD":
             self.wfile.write(body)
@@ -11854,6 +11883,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._viewer_relay(path, q)
         if path.startswith("/mcassets/"):
             return self._serve_mcasset(path)
+        if path.startswith("/help/"):
+            return self._serve_help(path)
 
         # explored-chunk map tiles + per-bot record state + waypoints (local; a selected remote
         # node was already proxied above, and serves these from its own disk the same way).
@@ -14679,6 +14710,7 @@ PAGE = r"""<!DOCTYPE html>
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Space+Mono:wght@400;700&family=Sora:wght@400;600;700;800&display=swap" rel="stylesheet">
 <script src="/control/abm-privacy.js"></script>
+<script src="/control/abm-help.js"></script>
 <style>
 :root{
   --bg:#0a0e12; --panel:#11171e; --panel-2:#0d1319; --line:#1d2730;
@@ -15345,6 +15377,7 @@ body.tf-client #abmNodeBar{display:none}
     <button onclick="manualRefresh(this)" title="Refresh now">🔄 Refresh</button>
     <button onclick="openCamWall()" title="Several bots' 3D views on one screen">▣ Cam Wall</button>
     <button class="coordMaskBtn" type="button"></button>
+    <button onclick="ABMHelp.here()" title="Help for this page">? Help</button>
     <span id="guestBadge" class="guest-badge" style="display:none"></span>
     <button class="scoped-only" onclick="openMyAppearance()" title="Change how the dashboard looks for you">🎨 Appearance</button>
     <button class="owner-only" onclick="openSettings()">⚙ Settings</button>
@@ -15388,6 +15421,7 @@ body.tf-client #abmNodeBar{display:none}
   <div id="viewDiscord" style="display:none"></div>
   <div id="viewDatabase" style="display:none"></div>
   <div id="viewStats" style="display:none"></div>
+  <div id="viewHelp" style="display:none"></div>
 </main>
 </div></div>
 
@@ -15961,6 +15995,7 @@ body.tf-client #abmNodeBar{display:none}
       <button id="vwRecenter" onclick="vwRecenter()" title="Recenter + follow the bot"
         style="margin-left:auto;font-size:.7rem;padding:.3rem .55rem;border:1px solid var(--line);background:var(--panel);color:var(--txt);border-radius:7px;cursor:pointer">⌖ follow</button>
       <button class="coordMaskBtn" type="button" style="font-size:.7rem;padding:.3rem .55rem"></button>
+      <button class="hlpBtn" onclick="ABMHelp.viewer()" title="Help for this tab" aria-label="Help for this tab">?</button>
     </div>
     <div class="tabs" style="padding:0;margin:.1rem 0 .6rem;display:flex;gap:.4rem">
       <div class="tab active" id="vwTabMap" onclick="vwSetTab('map')">🗺 Map</div>
@@ -16329,6 +16364,7 @@ body.tf-client #abmNodeBar{display:none}
   <header>
     <div class="brand" id="drawerName" style="font-size:1rem"></div>
     <button class="coordMaskBtn" type="button" style="margin-left:auto;margin-right:.6rem;font-size:.72rem;padding:.35rem .6rem"></button>
+    <button class="hlpBtn" onclick="ABMHelp.drawer()" title="Help for this tab" aria-label="Help for this tab" style="margin-right:.6rem">?</button>
     <button class="close" onclick="closeDrawer()">×</button>
   </header>
   <div class="tabs">
@@ -19767,10 +19803,11 @@ function navModel(){
     {ic:'📁',lbl:'Files',act:'openFiles()'},
     {ic:'👥',lbl:'Share',act:'openShares()'},
     {ic:'👤',lbl:'Users',act:'openUsers()'},
-    {g:'System',own:true},
+    {g:'System'},
     {ic:'🔗',lbl:'Connect',act:'openConnection()'},
     {ic:'⟲',lbl:'Scan',act:'openScan()'},
     {ic:'⚙',lbl:'Settings',act:'openSettings()'},
+    {ic:'❔',lbl:'Help',view:'help'},
   ];
 }
 function navHtml(){
@@ -19857,9 +19894,9 @@ function renderSlimTop(){
   const top=$('slimTop'); parkMeta(); if(!top||top.style.display==='none'){ placeMeta(); return; }
   const T={dashboard:['Dashboard','your bots on this box'],fleet:['Fleet','multi-box overview'],
     history:['History','what happened to your bots'],telemetry:['Telemetry','bot detail'],
-    discord:['Discord','live bot-status board']};
+    discord:['Discord','live bot-status board'],help:['Help','guides for the dashboard and your bots']};
   const t=T[CURVIEW]||['Dashboard',''];
-  top.innerHTML=`<div><div class="pt">${esc(t[0])}</div><div class="sub">${esc(t[1])}</div><div id="metaSlotSlim"></div></div><div class="sp"></div>`
+  top.innerHTML=`<div><div class="pt">${esc(t[0])}${CURVIEW==='help'?'':'<button class="hlpBtn" onclick="ABMHelp.here()" title="Help for this page" aria-label="Help for this page">?</button>'}</div><div class="sub">${esc(t[1])}</div><div id="metaSlotSlim"></div></div><div class="sp"></div>`
     +'<button class="coordMaskBtn" type="button"></button>'
     +(SCOPED_BADGE?'<span class="guest-badge scoped-only">'+esc(SCOPED_BADGE)+'</span>':'')
     +'<button class="scoped-only" onclick="manualRefresh(this)" title="Refresh now">🔄 Refresh</button>'
@@ -19905,6 +19942,7 @@ function renderClientChrome(){
     +(SCOPED_BADGE?'<span class="guest-badge scoped-only">'+esc(SCOPED_BADGE)+'</span>':'')
     +'<button class="scoped-only" onclick="openMyAppearance()" title="Change how the dashboard looks for you">🎨</button>'
     +'<button onclick="manualRefresh(this)" title="Refresh now">🔄</button>'
+    +'<button onclick="ABMHelp.here()" title="Help for this page" aria-label="Help for this page">?</button>'
     +'<button class="danger" onclick="location.href=\'/logout\'" title="Log out">⎋</button>';
   if(window.ABMCoords) ABMCoords.label(); loadBoxswitch();
   refreshClientTabsActive();
@@ -20015,7 +20053,7 @@ function updateSidebarLive(){
 
 function showView(name,arg){
   CURVIEW=name;
-  ['Dashboard','Fleet','History','Telemetry','Notifications','Discord','Database','Stats'].forEach(v=>{
+  ['Dashboard','Fleet','History','Telemetry','Notifications','Discord','Database','Stats','Help'].forEach(v=>{
     const el=$('view'+v); if(el) el.style.display=(v.toLowerCase()===name)?'':'none';
   });
   if(telTimer&&name!=='telemetry'){clearInterval(telTimer);telTimer=null;}
@@ -20027,6 +20065,7 @@ function showView(name,arg){
   else if(name==='discord'){ loadDiscordView(); }
   else if(name==='database'){ loadDatabaseView(); }
   else if(name==='stats'){ loadStatsView(); }
+  else if(name==='help'){ ABMHelp.view(arg); }
   renderSlimTop(); refreshNavActive(); refreshClientTabsActive();
   window.scrollTo(0,0);
 }
@@ -20209,6 +20248,7 @@ function palItems(){
     {ic:'🕘',lbl:'History',go:()=>showView('history')},{ic:'🗄',lbl:'Database',go:()=>showView('database')},{ic:'📊',lbl:'2b2t Stats',go:()=>showView('stats')},
     {ic:'▣',lbl:'Cam Wall',go:()=>openCamWall()},
   ];
+  modal.push({ic:'❔',lbl:'Help',go:()=>side?showView('help'):ABMHelp.here()});
   (side?views.concat(modal):modal).forEach(p=>items.push(Object.assign({kind:'page'},p)));
   const q=($('palInput').value||'').trim().toLowerCase();
   return q?items.filter(it=>it.lbl.toLowerCase().includes(q)||(it.box&&it.box.toLowerCase().includes(q))):items;

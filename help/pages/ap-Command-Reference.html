@@ -1,0 +1,700 @@
+<p>Every command the bot has, with a short explanation of each. That's ZenithProxy's own commands and the ones AquariusProxy adds. This page covers how to type them and lists them all. Click a command to see its options.</p>
+<div class="hlp-tw"><table>
+<thead>
+<tr>
+<th>Page</th>
+<th>What's on it</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong><a href="#" data-help="ap-Commands-Everyday">Everyday</a></strong></td>
+<td>Connecting, checking on the bot, moving items, steering by hand, scheduling</td>
+</tr>
+<tr>
+<td><strong><a href="#" data-help="ap-Commands-Discord">Discord</a></strong></td>
+<td>Setting up the Discord bot, alerts, and server chat in Discord</td>
+</tr>
+<tr>
+<td><strong><a href="#" data-help="ap-Commands-Admin">Admin</a></strong></td>
+<td>Who gets in, logging in, connections, updates and troubleshooting</td>
+</tr>
+<tr>
+<td><strong><a href="#" data-help="ap-Commands-Modules">ZenithProxy modules</a></strong></td>
+<td>Staying online and alive, fighting, walking, fishing, chat</td>
+</tr>
+<tr>
+<td><strong><a href="#" data-help="ap-Commands-AquariusProxy">AquariusProxy modules</a></strong></td>
+<td>Mining, building, crafting, kits, pearls, trading, elytra flight, stash shop</td>
+</tr>
+</tbody>
+</table></div>
+<blockquote>
+<p>🖥 <strong>Rather click than type?</strong> <a href="#" data-help="abm-Home">Aquarius Bot Manager</a> has switches and settings for the modules on the bot's <a href="#" data-help="abm-Control-Surface">Control Surface</a>, its own tabs for the builder, the AutoCrafter, the Renamer and the BundleMaker, and a console with autocomplete for everything else.</p>
+</blockquote>
+<h2 id="how-to-type-a-command">How to type a command</h2>
+<div class="hlp-tw"><table>
+<thead>
+<tr>
+<th>Where</th>
+<th>What to put in front</th>
+<th>Example</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Terminal, or the console in Aquarius Bot Manager</td>
+<td>nothing</td>
+<td><code>killAura on</code></td>
+</tr>
+<tr>
+<td>Discord, in the bot's command channel</td>
+<td><code>.</code></td>
+<td><code>.killAura on</code></td>
+</tr>
+<tr>
+<td>In-game, while connected to the bot</td>
+<td><code>/</code> or <code>!</code></td>
+<td><code>/killAura on</code></td>
+</tr>
+</tbody>
+</table></div>
+<p>These pages leave the prefix out, or show the Discord one. You can change the prefixes with <a href="#" data-help="ap-Commands-Admin#commandconfig">commandConfig</a>.</p>
+<ul>
+<li>Capitals don't matter: <code>killaura on</code> works too.</li>
+<li>Most long commands have a short name. <code>aqm</code> is <code>aquariusminer</code>, <code>b</code> is <code>pathfinder</code>.</li>
+<li><code>help &lt;command&gt;</code> shows a command's options without leaving the bot.</li>
+<li>Typing a module's name on its own usually shows its current settings.</li>
+</ul>
+<p>How to read the options:</p>
+<div class="hlp-tw"><table>
+<thead>
+<tr>
+<th>You see</th>
+<th>It means</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>&lt;name&gt;</code></td>
+<td>Fill this in, without the <code>&lt; &gt;</code></td>
+</tr>
+<tr>
+<td><code>[count]</code></td>
+<td>Optional. Leave it out if you don't need it</td>
+</tr>
+<tr>
+<td><code>on/off</code>, <code>add/del</code></td>
+<td>Pick one</td>
+</tr>
+</tbody>
+</table></div>
+<h2 id="who-can-run-what">Who can run what</h2>
+<p>Some commands are marked <strong>Owner</strong>. They change who gets in, how the bot logs in, or the proxy itself. The rest can be used by anyone you've let near the bot, so only whitelist people you trust, and keep the Discord command channel private.</p>
+<div class="hlp-tw"><table>
+<thead>
+<tr>
+<th>Where</th>
+<th>Who counts as the owner</th>
+<th>Who can run the rest</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Terminal</td>
+<td>Whoever is at it</td>
+<td>Same</td>
+</tr>
+<tr>
+<td>Discord</td>
+<td>Anyone with the <a href="#" data-help="ap-Commands-Discord#discord">manager role</a></td>
+<td>Anyone who can type in the command channel</td>
+</tr>
+<tr>
+<td>In-game</td>
+<td>The bot's own Minecraft account</td>
+<td>Whitelisted players</td>
+</tr>
+</tbody>
+</table></div>
+<ul>
+<li>To let every whitelisted player run owner commands in-game, use <a href="#" data-help="ap-Commands-Admin#commandconfig">commandConfig</a>.</li>
+<li>To give each person their own permissions, turn on <a href="#" data-help="ap-Access-Control">Access Control</a>. Each module then needs its own permission, and owner commands need an admin (in Discord, still the manager role).</li>
+<li><a href="#" data-help="ap-Commands-Everyday#tasks">Scheduled tasks</a> can't run owner commands.</li>
+</ul>
+<h2 id="all-commands">All commands</h2>
+<h3 id="everyday">Everyday</h3>
+<div class="hlp-tw"><table>
+<thead>
+<tr>
+<th>Command</th>
+<th>What it does</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><a href="#" data-help="ap-Commands-Everyday#connect">connect</a></td>
+<td>Log the bot in</td>
+</tr>
+<tr>
+<td><a href="#" data-help="ap-Commands-Everyday#disconnect">disconnect</a></td>
+<td>Log the bot out</td>
+</tr>
+<tr>
+<td><a href="#" data-help="ap-Commands-Everyday#reconnect">reconnect</a></td>
+<td>Log out and back in</td>
+</tr>
+<tr>
+<td><a href="#" data-help="ap-Commands-Everyday#requeue">requeue</a></td>
+<td>Go back to the 2b2t queue</td>
+</tr>
+<tr>
+<td><a href="#" data-help="ap-Commands-Everyday#server">server</a></td>
+<td>Choose which server it plays on</td>
+</tr>
+<tr>
+<td><a href="#" data-help="ap-Commands-Everyday#update">update</a></td>
+<td>Restart, and install the newest version</td>
+</tr>
+<tr>
+<td><a href="#" data-help="ap-Commands-Everyday#shutdown">shutdown</a></td>
+<td>Turn the proxy off</td>
+</tr>
+<tr>
+<td><a href="#" data-help="ap-Commands-Everyday#status">status</a></td>
+<td>What the bot is doing</td>
+</tr>
+<tr>
+<td><a href="#" data-help="ap-Commands-Everyday#queuestatus">queueStatus</a></td>
+<td>How long the 2b2t queue is</td>
+</tr>
+<tr>
+<td><a href="#" data-help="ap-Commands-Everyday#tablist">tablist</a></td>
+<td>Who's on the server</td>
+</tr>
+<tr>
+<td><a href="#" data-help="ap-Commands-Everyday#help">help</a></td>
+<td>Commands and their options</td>
+</tr>
+<tr>
+<td><a href="#" data-help="ap-Commands-Everyday#license">license</a></td>
+<td>The proxy's license</td>
+</tr>
+<tr>
+<td><a href="#" data-help="ap-Commands-Everyday#playtime">playtime</a></td>
+<td>A player's time on 2b2t</td>
+</tr>
+<tr>
+<td><a href="#" data-help="ap-Commands-Everyday#seen">seen</a></td>
+<td>When a player was last on 2b2t</td>
+</tr>
+<tr>
+<td><a href="#" data-help="ap-Commands-Everyday#stats">stats</a></td>
+<td>A player's 2b2t statistics</td>
+</tr>
+<tr>
+<td><a href="#" data-help="ap-Commands-Everyday#inventory">inventory</a></td>
+<td>See and move items</td>
+</tr>
+<tr>
+<td><a href="#" data-help="ap-Commands-Everyday#waypoints">waypoints</a></td>
+<td>Saved places</td>
+</tr>
+<tr>
+<td><a href="#" data-help="ap-Commands-Everyday#map">map</a></td>
+<td>Pictures of the map around the bot</td>
+</tr>
+<tr>
+<td><a href="#" data-help="ap-Commands-Everyday#click">click</a></td>
+<td>Left or right click</td>
+</tr>
+<tr>
+<td><a href="#" data-help="ap-Commands-Everyday#rotate">rotate</a></td>
+<td>Turn the bot's head</td>
+</tr>
+<tr>
+<td><a href="#" data-help="ap-Commands-Everyday#respawn">respawn</a></td>
+<td>Respawn after dying</td>
+</tr>
+<tr>
+<td><a href="#" data-help="ap-Commands-Everyday#raycast">raycast</a></td>
+<td>What the bot is looking at</td>
+</tr>
+<tr>
+<td><a href="#" data-help="ap-Commands-Everyday#sendmessage">sendMessage</a></td>
+<td>Say something in chat</td>
+</tr>
+<tr>
+<td><a href="#" data-help="ap-Commands-Everyday#multi">multi</a></td>
+<td>Several commands in one go</td>
+</tr>
+<tr>
+<td><a href="#" data-help="ap-Commands-Everyday#jobs">jobs</a></td>
+<td>What the bot is working on, and how its last jobs ended</td>
+</tr>
+<tr>
+<td><a href="#" data-help="ap-Commands-Everyday#routine">routine</a></td>
+<td>Jobs one after the other, each waiting for the last</td>
+</tr>
+<tr>
+<td><a href="#" data-help="ap-Commands-Everyday#tasks">tasks</a></td>
+<td>Run commands later, or when something happens</td>
+</tr>
+<tr>
+<td><a href="#" data-help="ap-Commands-Everyday#swap">swap</a></td>
+<td>Change between playing and watching</td>
+</tr>
+<tr>
+<td><a href="#" data-help="ap-Commands-Everyday#switch">switch</a></td>
+<td>Move to another proxy without leaving the game</td>
+</tr>
+<tr>
+<td><a href="#" data-help="ap-Commands-Everyday#playercam">playerCam</a></td>
+<td>Watch through the player's eyes</td>
+</tr>
+<tr>
+<td><a href="#" data-help="ap-Commands-Everyday#spectatorentity">spectatorEntity</a></td>
+<td>What spectators look like</td>
+</tr>
+<tr>
+<td><a href="#" data-help="ap-Commands-Everyday#entitytoggle">entityToggle</a></td>
+<td>Hide or show spectators</td>
+</tr>
+<tr>
+<td><a href="#" data-help="ap-Commands-Everyday#skin">skin</a></td>
+<td>Wear another player's skin. Only you see it</td>
+</tr>
+</tbody>
+</table></div>
+<h3 id="discord">Discord</h3>
+<div class="hlp-tw"><table>
+<thead>
+<tr>
+<th>Command</th>
+<th>What it does</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><a href="#" data-help="ap-Commands-Discord#discord">discord</a></td>
+<td>Connect the Discord bot and pick its channels</td>
+</tr>
+<tr>
+<td><a href="#" data-help="ap-Commands-Discord#displaycoords">displayCoords</a></td>
+<td>Show or hide coordinates in messages</td>
+</tr>
+<tr>
+<td><a href="#" data-help="ap-Commands-Discord#theme">theme</a></td>
+<td>Message colours</td>
+</tr>
+<tr>
+<td><a href="#" data-help="ap-Commands-Discord#discordnotifications">discordNotifications</a></td>
+<td>Which alerts ping you</td>
+</tr>
+<tr>
+<td><a href="#" data-help="ap-Commands-Discord#queuewarning">queueWarning</a></td>
+<td>Alerts near the front of the queue</td>
+</tr>
+<tr>
+<td><a href="#" data-help="ap-Commands-Discord#visualrange">visualRange</a></td>
+<td>Alerts when a player comes near</td>
+</tr>
+<tr>
+<td><a href="#" data-help="ap-Commands-Discord#stalk">stalk</a></td>
+<td>Alerts when a player joins the server</td>
+</tr>
+<tr>
+<td><a href="#" data-help="ap-Commands-Discord#chatrelay">chatRelay</a></td>
+<td>The server's chat in a channel</td>
+</tr>
+<tr>
+<td><a href="#" data-help="ap-Commands-Discord#chatschema">chatSchema</a></td>
+<td>How the bot reads a server's chat format</td>
+</tr>
+<tr>
+<td><a href="#" data-help="ap-Commands-Discord#members">members</a></td>
+<td>Updates for other people in their own channel</td>
+</tr>
+<tr>
+<td><a href="#" data-help="ap-Commands-Discord#pearlchannel">pearlchannel</a></td>
+<td>Members pull their own pearls from Discord</td>
+</tr>
+</tbody>
+</table></div>
+<h3 id="admin">Admin</h3>
+<div class="hlp-tw"><table>
+<thead>
+<tr>
+<th>Command</th>
+<th>What it does</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><a href="#" data-help="ap-Commands-Admin#whitelist">whitelist</a></td>
+<td>Who can play on the bot</td>
+</tr>
+<tr>
+<td><a href="#" data-help="ap-Commands-Admin#spectator">spectator</a></td>
+<td>Who can watch</td>
+</tr>
+<tr>
+<td><a href="#" data-help="ap-Commands-Admin#friend">friend</a></td>
+<td>Players the bot won't attack or warn about</td>
+</tr>
+<tr>
+<td><a href="#" data-help="ap-Commands-Admin#kick">kick</a></td>
+<td>Remove someone who's connected</td>
+</tr>
+<tr>
+<td><a href="#" data-help="ap-Commands-Admin#perms">perms</a></td>
+<td>Roles and permissions</td>
+</tr>
+<tr>
+<td><a href="#" data-help="ap-Commands-Admin#actionlimiter">actionLimiter</a></td>
+<td>What people playing on the bot can do</td>
+</tr>
+<tr>
+<td><a href="#" data-help="ap-Commands-Admin#coordobf">coordObf</a></td>
+<td>Hide real coordinates from people playing on the bot</td>
+</tr>
+<tr>
+<td><a href="#" data-help="ap-Commands-Admin#antikick">antiKick</a></td>
+<td>Handle players who sit idle on the bot</td>
+</tr>
+<tr>
+<td><a href="#" data-help="ap-Commands-Admin#ratelimiter">rateLimiter</a></td>
+<td>Limit how often people can connect</td>
+</tr>
+<tr>
+<td><a href="#" data-help="ap-Commands-Admin#transfer">transfer</a></td>
+<td>Send connected players to another server</td>
+</tr>
+<tr>
+<td><a href="#" data-help="ap-Commands-Admin#auth">auth</a></td>
+<td>How the bot logs in to its Minecraft account</td>
+</tr>
+<tr>
+<td><a href="#" data-help="ap-Commands-Admin#clientconnection">clientConnection</a></td>
+<td>How the bot connects to the server, such as through a proxy</td>
+</tr>
+<tr>
+<td><a href="#" data-help="ap-Commands-Admin#serverconnection">serverConnection</a></td>
+<td>How people connect to the bot</td>
+</tr>
+<tr>
+<td><a href="#" data-help="ap-Commands-Admin#connectiontest">connectionTest</a></td>
+<td>Check that people can reach the bot</td>
+</tr>
+<tr>
+<td><a href="#" data-help="ap-Commands-Admin#via">via</a></td>
+<td>Play from, or on, other Minecraft versions</td>
+</tr>
+<tr>
+<td><a href="#" data-help="ap-Commands-Admin#autoupdate">autoUpdate</a></td>
+<td>Update by itself</td>
+</tr>
+<tr>
+<td><a href="#" data-help="ap-Commands-Admin#channel">channel</a></td>
+<td>Which releases it updates to</td>
+</tr>
+<tr>
+<td><a href="#" data-help="ap-Commands-Admin#commandconfig">commandConfig</a></td>
+<td>Prefixes, and where commands work</td>
+</tr>
+<tr>
+<td><a href="#" data-help="ap-Commands-Admin#plugins">plugins</a></td>
+<td>Extra plugins</td>
+</tr>
+<tr>
+<td><a href="#" data-help="ap-Commands-Admin#jvmargs">jvmArgs</a></td>
+<td>Java settings, such as memory</td>
+</tr>
+<tr>
+<td><a href="#" data-help="ap-Commands-Admin#terminal">terminal</a></td>
+<td>What the terminal shows</td>
+</tr>
+<tr>
+<td><a href="#" data-help="ap-Commands-Admin#database">database</a></td>
+<td>Record to a database</td>
+</tr>
+<tr>
+<td><a href="#" data-help="ap-Commands-Admin#sixb6ttpa">sixb6ttpa</a></td>
+<td>Accept <code>/tpa</code> on 6b6t</td>
+</tr>
+<tr>
+<td><a href="#" data-help="ap-Commands-Admin#debug">debug</a></td>
+<td>Troubleshooting switches</td>
+</tr>
+<tr>
+<td><a href="#" data-help="ap-Commands-Admin#packetlog">packetLog</a></td>
+<td>Log network traffic</td>
+</tr>
+<tr>
+<td><a href="#" data-help="ap-Commands-Admin#invprobe">invprobe</a></td>
+<td>Measure how fast a server takes clicks</td>
+</tr>
+<tr>
+<td><a href="#" data-help="ap-Commands-Admin#tickrate">tickRate</a></td>
+<td>Speed up or slow down the bot's clock</td>
+</tr>
+<tr>
+<td><a href="#" data-help="ap-Commands-Admin#modulepriority">modulePriority</a></td>
+<td>Which module goes first</td>
+</tr>
+<tr>
+<td><a href="#" data-help="ap-Commands-Admin#unsupported">unsupported</a></td>
+<td>Risky settings</td>
+</tr>
+</tbody>
+</table></div>
+<h3 id="zenithproxy-modules">ZenithProxy modules</h3>
+<div class="hlp-tw"><table>
+<thead>
+<tr>
+<th>Command</th>
+<th>What it does</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><a href="#" data-help="ap-Commands-Modules#antiafk">antiAFK</a></td>
+<td>Avoid being kicked for standing still</td>
+</tr>
+<tr>
+<td><a href="#" data-help="ap-Commands-Modules#autoreconnect">autoReconnect</a></td>
+<td>Log back in after a disconnect</td>
+</tr>
+<tr>
+<td><a href="#" data-help="ap-Commands-Modules#autodisconnect">autoDisconnect</a></td>
+<td>Log out when it's dangerous</td>
+</tr>
+<tr>
+<td><a href="#" data-help="ap-Commands-Modules#autorespawn">autoRespawn</a></td>
+<td>Respawn after dying</td>
+</tr>
+<tr>
+<td><a href="#" data-help="ap-Commands-Modules#activehours">activeHours</a></td>
+<td>Be online at set times</td>
+</tr>
+<tr>
+<td><a href="#" data-help="ap-Commands-Modules#sessiontimelimit">sessionTimeLimit</a></td>
+<td>Warn you before 2b2t's session limit kicks the bot</td>
+</tr>
+<tr>
+<td><a href="#" data-help="ap-Commands-Modules#autototem">autoTotem</a></td>
+<td>Keep a totem in the offhand</td>
+</tr>
+<tr>
+<td><a href="#" data-help="ap-Commands-Modules#autoeat">autoEat</a></td>
+<td>Eat when hungry or hurt</td>
+</tr>
+<tr>
+<td><a href="#" data-help="ap-Commands-Modules#autoarmor">autoArmor</a></td>
+<td>Wear the best armor</td>
+</tr>
+<tr>
+<td><a href="#" data-help="ap-Commands-Modules#automend">autoMend</a></td>
+<td>Repair Mending gear with XP</td>
+</tr>
+<tr>
+<td><a href="#" data-help="ap-Commands-Modules#killaura">killAura</a></td>
+<td>Attack things nearby</td>
+</tr>
+<tr>
+<td><a href="#" data-help="ap-Commands-Modules#autobow">autobow</a></td>
+<td>Shoot things further away</td>
+</tr>
+<tr>
+<td><a href="#" data-help="ap-Commands-Modules#spawnpatrol">spawnPatrol</a></td>
+<td>Hunt players around spawn</td>
+</tr>
+<tr>
+<td><a href="#" data-help="ap-Commands-Modules#spook">spook</a></td>
+<td>Stare at players</td>
+</tr>
+<tr>
+<td><a href="#" data-help="ap-Commands-Modules#pathfinder">pathfinder</a></td>
+<td>Walk, mine and place</td>
+</tr>
+<tr>
+<td><a href="#" data-help="ap-Commands-Modules#travel">travel</a></td>
+<td>Go somewhere without breaking a block</td>
+</tr>
+<tr>
+<td><a href="#" data-help="ap-Commands-Modules#boat">boat</a></td>
+<td>Drive a boat</td>
+</tr>
+<tr>
+<td><a href="#" data-help="ap-Commands-Modules#autofish">autoFish</a></td>
+<td>Fish</td>
+</tr>
+<tr>
+<td><a href="#" data-help="ap-Commands-Modules#autodrop">autoDrop</a></td>
+<td>Throw items away</td>
+</tr>
+<tr>
+<td><a href="#" data-help="ap-Commands-Modules#autoomen">autoOmen</a></td>
+<td>Drink ominous bottles</td>
+</tr>
+<tr>
+<td><a href="#" data-help="ap-Commands-Modules#pearlloader">pearlLoader</a></td>
+<td>Load stasis pearls</td>
+</tr>
+<tr>
+<td><a href="#" data-help="ap-Commands-Modules#replay">replay</a></td>
+<td>Record replays</td>
+</tr>
+<tr>
+<td><a href="#" data-help="ap-Commands-Modules#extrachat">extraChat</a></td>
+<td>Hide kinds of chat messages</td>
+</tr>
+<tr>
+<td><a href="#" data-help="ap-Commands-Modules#ignore">ignore</a></td>
+<td>Hide a player's chat</td>
+</tr>
+<tr>
+<td><a href="#" data-help="ap-Commands-Modules#chathistory">chatHistory</a></td>
+<td>See recent chat when you connect</td>
+</tr>
+<tr>
+<td><a href="#" data-help="ap-Commands-Modules#autoreply">autoReply</a></td>
+<td>Answer whispers</td>
+</tr>
+<tr>
+<td><a href="#" data-help="ap-Commands-Modules#antileak">antiLeak</a></td>
+<td>Stop you from typing coordinates in chat</td>
+</tr>
+<tr>
+<td><a href="#" data-help="ap-Commands-Modules#spammer">spammer</a></td>
+<td>Send messages on repeat</td>
+</tr>
+</tbody>
+</table></div>
+<h3 id="aquariusproxy-modules">AquariusProxy modules</h3>
+<div class="hlp-tw"><table>
+<thead>
+<tr>
+<th>Command</th>
+<th>What it does</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><a href="#" data-help="ap-Commands-AquariusProxy#aquariusminer">aquariusminer</a> (<code>aqm</code>)</td>
+<td>AFK quarry</td>
+</tr>
+<tr>
+<td><a href="#" data-help="ap-Commands-AquariusProxy#aqm-sniff">aqm sniff</a></td>
+<td>Record network traffic</td>
+</tr>
+<tr>
+<td><a href="#" data-help="ap-Commands-AquariusProxy#autoamethyst">autoamethyst</a> (<code>amethyst</code>)</td>
+<td>Farm an amethyst geode</td>
+</tr>
+<tr>
+<td><a href="#" data-help="ap-Commands-AquariusProxy#highway">highway</a> (<code>hwy</code>)</td>
+<td>Dig nether highways</td>
+</tr>
+<tr>
+<td><a href="#" data-help="ap-Commands-AquariusProxy#litematica">litematica</a> (<code>lite</code>)</td>
+<td>Build a schematic</td>
+</tr>
+<tr>
+<td><a href="#" data-help="ap-Commands-AquariusProxy#autocraft">autocraft</a> (<code>craft</code>)</td>
+<td>Craft to a target count</td>
+</tr>
+<tr>
+<td><a href="#" data-help="ap-Commands-AquariusProxy#banner">banner</a></td>
+<td>Saved banner designs</td>
+</tr>
+<tr>
+<td><a href="#" data-help="ap-Commands-AquariusProxy#firework">firework</a></td>
+<td>Saved firework designs</td>
+</tr>
+<tr>
+<td><a href="#" data-help="ap-Commands-AquariusProxy#enchanter">enchanter</a> (<code>enc</code>)</td>
+<td>Fully enchant gear</td>
+</tr>
+<tr>
+<td><a href="#" data-help="ap-Commands-AquariusProxy#rename">rename</a></td>
+<td>Name items at an anvil</td>
+</tr>
+<tr>
+<td><a href="#" data-help="ap-Commands-AquariusProxy#bundlemaker">bundlemaker</a> (<code>bundles</code>)</td>
+<td>Craft and pack bundles</td>
+</tr>
+<tr>
+<td><a href="#" data-help="ap-Commands-AquariusProxy#sorter">sorter</a> (<code>sort</code>)</td>
+<td>Put things into the right chests</td>
+</tr>
+<tr>
+<td><a href="#" data-help="ap-Commands-AquariusProxy#kitmaker">kitmaker</a> (<code>km</code>)</td>
+<td>Make kit shulkers</td>
+</tr>
+<tr>
+<td><a href="#" data-help="ap-Commands-AquariusProxy#regear">regear</a> (<code>rg</code>)</td>
+<td>Gear up from a kit shulker</td>
+</tr>
+<tr>
+<td><a href="#" data-help="ap-Commands-AquariusProxy#kit">kit</a></td>
+<td>Named kits for the other modules</td>
+</tr>
+<tr>
+<td><a href="#" data-help="ap-Commands-AquariusProxy#pearlplus">pearlplus</a> (<code>pp</code>)</td>
+<td>Load pearls when players whisper</td>
+</tr>
+<tr>
+<td><a href="#" data-help="ap-Commands-AquariusProxy#ppapi">ppApi</a></td>
+<td>Load pearls from a client mod</td>
+</tr>
+<tr>
+<td><a href="#" data-help="ap-Commands-AquariusProxy#pearlpull">pearlpull</a></td>
+<td>Load your own pearl</td>
+</tr>
+<tr>
+<td><a href="#" data-help="ap-Commands-AquariusProxy#pearldrop">pearldrop</a> (<code>pd</code>)</td>
+<td>Stock stasis chambers</td>
+</tr>
+<tr>
+<td><a href="#" data-help="ap-Commands-AquariusProxy#trader">trader</a></td>
+<td>Trade with villagers</td>
+</tr>
+<tr>
+<td><a href="#" data-help="ap-Commands-AquariusProxy#villagerroller">villagerRoller</a> (<code>roller</code>)</td>
+<td>Roll villagers for the books you want</td>
+</tr>
+<tr>
+<td><a href="#" data-help="ap-Commands-AquariusProxy#elytrapilot">elytrapilot</a> (<code>fly</code>)</td>
+<td>Elytra autopilot</td>
+</tr>
+<tr>
+<td><a href="#" data-help="ap-Commands-AquariusProxy#whispercontrol">whispercontrol</a> (<code>wc</code>)</td>
+<td>Orders by whisper</td>
+</tr>
+<tr>
+<td><a href="#" data-help="ap-Commands-AquariusProxy#bridge">bridge</a></td>
+<td>Work with the ProxyBridge mod</td>
+</tr>
+<tr>
+<td><a href="#" data-help="ap-Commands-AquariusProxy#sentry">sentry</a></td>
+<td>Log and alert on player activity</td>
+</tr>
+<tr>
+<td><a href="#" data-help="ap-Commands-AquariusProxy#worldsaver">worldsaver</a> (<code>wsave</code>)</td>
+<td>Save a copy of the world</td>
+</tr>
+<tr>
+<td><a href="#" data-help="ap-Commands-AquariusProxy#stashscanner">stashscanner</a> (<code>ss</code>)</td>
+<td>Count the kits in your stash</td>
+</tr>
+<tr>
+<td><a href="#" data-help="ap-Commands-AquariusProxy#order">order</a> (<code>ord</code>)</td>
+<td>Take orders</td>
+</tr>
+<tr>
+<td><a href="#" data-help="ap-Commands-AquariusProxy#orderfiller">orderfiller</a> (<code>of</code>)</td>
+<td>Deliver orders</td>
+</tr>
+</tbody>
+</table></div>

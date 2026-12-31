@@ -1,0 +1,30 @@
+<p>Trades with villagers for you, nonstop: it refills the items you pay with from a chest, trades, and puts what it bought into another chest. Based on rfresh2's <a href="https://github.com/rfresh2/ZenithProxyVillagerTrader" target="_blank" rel="noopener">VillagerTrader</a>.</p>
+<p>Command: <code>.trader</code></p>
+<blockquote>
+<p>🖥 <strong>Easier from your browser:</strong> in <a href="#" data-help="abm-Home">Aquarius Bot Manager</a>, open the bot's <a href="#" data-help="abm-Control-Surface">Control Surface</a> and pick <strong>Villager Trading</strong> to turn it on and change its settings with switches and fields. You edit trades and trade groups there too.</p>
+</blockquote>
+<h2 id="set-it-up">Set it up</h2>
+<ol>
+<li>Build a <strong>compact</strong> trading hall. The bot only trades with villagers it can see; it won't go looking.</li>
+<li>Place a chest for what you pay with (for example emeralds) and a chest for what you buy. Hoppers keep them going.</li>
+<li>Add a trade: <code>.trader add &lt;name&gt; &lt;profession&gt; &lt;pay item&gt; &lt;buy item&gt; &lt;pay chest x y z&gt; &lt;buy chest x y z&gt;</code>. For trades with two pay items, list both items and both chests.</li>
+<li>Turn it on: <code>.trader on</code>. Check with <code>.trader list</code>.</li>
+</ol>
+<p>It crafts emerald blocks back into emeralds when it needs to, and for enchanted books it can buy only the enchantment you want. <code>.trader set help</code> lists the per-trade options (restock amounts, enchantment filters, where leftovers go).</p>
+<p>If the trader stands still, <code>.trader on</code> tells you why: no trade is switched on, or its group is off.</p>
+<h2 id="sort-books-with-signs">Sort books with signs</h2>
+<p>Put a sign on each output chest with the name of the enchantment, for example <code>Mending</code>, <code>Feather Falling 4</code> or <code>Blast Prot 4</code>. Without a level, it means the highest one.</p>
+<ol>
+<li><code>.trader signs</code> lists the signs it can read around the bot. It doesn't change anything.</li>
+<li><code>.trader signs apply</code> makes each chest the output for its book, and adds trades you don't have yet. <code>.trader signs apply &lt;row&gt;</code> does one sign from the list.</li>
+</ol>
+<p>Every book then goes into its own chest. A full chest is skipped, and the trader carries on with the other books.</p>
+<h2 id="prices">Prices</h2>
+<p>Villagers raise a price when you buy a lot at once. The trader buys only at the normal price, and only as many as keep it there, then goes on to the next villager. That's on by default.</p>
+<ul>
+<li><code>.trader price status</code> shows what each villager asks now, its normal price, and how many you can buy before it goes up.</li>
+<li><code>.trader set &lt;id&gt; priceControl off</code> buys everything on offer, whatever it costs.</li>
+</ul>
+<p>A villager the bot can't reach is left out for 10 minutes and then tried again.</p>
+<p>Need villagers that sell the right books first? The <a href="#" data-help="ap-VillagerRoller">Villager Roller</a> makes them.</p>
+<p>Tip: this is the easy way to make the single-enchant books the <a href="#" data-help="ap-Enchanter">Enchanter</a> uses.</p>

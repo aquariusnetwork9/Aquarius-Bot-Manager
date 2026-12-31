@@ -1,0 +1,127 @@
+<p>The <strong>🏷 Rename / Bundles</strong> tab runs two AquariusProxy station modules from your browser:</p>
+<ul>
+<li><strong>Renamer</strong> names items at an anvil.</li>
+<li><strong>BundleMaker</strong> crafts bundles, dyes them and packs them into holders.</li>
+</ul>
+<p>Click <strong>👁</strong> on a bot's card, then the <strong>🏷 Rename / Bundles</strong> tab. Use the switch at the top of the tab to pick <strong>Renamer</strong> or <strong>BundleMaker</strong>. The tab remembers your last choice.</p>
+<p>The bot needs an AquariusProxy version that has these modules. If it doesn't, the tab says so. If the bot is stopped or its viewer is off, start it and turn the viewer on from the <strong>Map</strong> tab first.</p>
+<h2 id="renamer">Renamer</h2>
+<p><img src="/help/img/renamer.webp" alt="Renamer panel" width="1102" height="942" loading="lazy" /></p>
+<p>The bot takes matching items from nearby chests and renames each stack at an anvil. It pays the levels itself by throwing XP bottles from a nearby chest, then puts the named items in the output chest. Renaming a whole stack costs one level.</p>
+<h3 id="the-status-bar">The status bar</h3>
+<p>The switch turns the Renamer on and off. Next to it, the bot says what it's doing, for example <em>paused: no anvil within 8 blocks</em>. Once it finds its station, the line below shows the anvil, output chest and XP chest it's using. <strong>⟳ Status</strong> asks again.</p>
+<h3 id="rename-rules">Rename rules</h3>
+<p>Each row is a rule: what to rename and the name it gets. Click <strong>✕</strong> to remove a rule.</p>
+<p>To add one, pick a kind, type the name (up to 50 characters) and click <strong>＋ Add</strong>:</p>
+<div class="hlp-tw"><table>
+<thead>
+<tr>
+<th>Kind</th>
+<th>What it renames</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>One item</strong></td>
+<td>One item type. Start typing and pick from the list.</td>
+</tr>
+<tr>
+<td><strong>Shulker boxes</strong></td>
+<td>Shulker boxes of every colour. Their contents and colour stay as they are.</td>
+</tr>
+<tr>
+<td><strong>Every item</strong></td>
+<td>Everything in the input chest that no other rule covers. Set an input chest first, or the bot takes from every chest in range.</td>
+</tr>
+</tbody>
+</table></div>
+<p>Items that already have the right name are skipped. XP bottles and anvils are never renamed.</p>
+<h3 id="chests-and-settings">Chests and settings</h3>
+<ul>
+<li><strong>Input chest</strong>: the only chest the bot takes items from. Without one, it takes matching items from every chest in range.</li>
+<li><strong>Output chest</strong>: where named items go. Without one, the bot uses the first empty chest it finds.</li>
+</ul>
+<p>Set either chest with <strong>Nearest chest</strong> (the chest or barrel closest to the bot, up to 5 blocks away) or by typing coordinates. <strong>✕</strong> clears it.</p>
+<div class="hlp-tw"><table>
+<thead>
+<tr>
+<th>Setting</th>
+<th>What it does</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>Stop after (items)</strong></td>
+<td>Stops after this many items. 0 renames everything. Stacks are never split, so it can go a little over.</td>
+</tr>
+<tr>
+<td><strong>Chest search radius</strong></td>
+<td>How far it looks for chests, the anvil and XP bottles.</td>
+</tr>
+<tr>
+<td><strong>Pay with XP bottles</strong></td>
+<td>Throws bottles from a nearby chest when it needs levels.</td>
+</tr>
+<tr>
+<td><strong>XP bottles to carry</strong></td>
+<td>How many bottles it takes at a time. Spare bottles go back when it's done.</td>
+</tr>
+<tr>
+<td><strong>Inventory slots kept free</strong></td>
+<td>Slots it never fills with items to rename.</td>
+</tr>
+<tr>
+<td><strong>Pace</strong></td>
+<td>Delays between actions, in ticks. Raise them if the server is laggy.</td>
+</tr>
+</tbody>
+</table></div>
+<h2 id="bundlemaker">BundleMaker</h2>
+<p><img src="/help/img/bundlemaker.webp" alt="BundleMaker panel" width="1102" height="1026" loading="lazy" /></p>
+<p>The bot crafts bundles from string and leather in its inventory, can dye each one, and packs empty bundles into holder bundles. With <strong>Run from supply chests</strong> on, it takes supplies from chests and fills the output chest round after round.</p>
+<h3 id="the-status-bar-1">The status bar</h3>
+<p>The switch turns the BundleMaker on and off. Next to it is the bot's progress: bundles crafted, holders packed, holders stored and the round number.</p>
+<h3 id="what-to-make">What to make</h3>
+<div class="hlp-tw"><table>
+<thead>
+<tr>
+<th>Setting</th>
+<th>What it does</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>Craft bundles</strong></td>
+<td>Crafts a bundle from 1 string and 1 leather.</td>
+</tr>
+<tr>
+<td><strong>Pack into holders</strong></td>
+<td>Puts empty bundles inside another bundle, the holder.</td>
+</tr>
+<tr>
+<td><strong>Bundles per holder</strong></td>
+<td>How many empty bundles go in each holder. 16 fills it.</td>
+</tr>
+<tr>
+<td><strong>Dye every bundle</strong></td>
+<td>Click a colour to dye each new bundle before packing it, using 1 dye per bundle. <strong>✕</strong> turns dyeing off.</td>
+</tr>
+<tr>
+<td><strong>Also pack coloured bundles</strong></td>
+<td>Also packs bundles of other colours. When this is off, it packs only plain bundles, or bundles in the dye colour.</td>
+</tr>
+</tbody>
+</table></div>
+<h3 id="automate-with-chests">Automate with chests</h3>
+<p>Turn on <strong>Run from supply chests</strong> and set the chests. Each chest is set the same way as on the Renamer: <strong>Nearest chest</strong> or typed coordinates.</p>
+<ul>
+<li><strong>Leather chest</strong> and <strong>String chest</strong> (required): the supplies.</li>
+<li><strong>Dye chest</strong>: only needed when dyeing. Spare dye goes back here at the end.</li>
+<li><strong>Output chest</strong> (required): where full holders go.</li>
+</ul>
+<p><strong>Stacks per round</strong> is how many stacks of string and of leather the bot takes each round. It keeps going until the string or leather runs out, then stores what's left and stops.</p>
+<p><strong>Pace</strong> sets the delay between clicks and the wait after each step, in ticks. <strong>Debug details in status</strong> adds extra information to the status, which helps when something gets stuck.</p>
+<h2 id="bot-reply">Bot reply</h2>
+<p>The box at the bottom shows the bot's answer to the last thing you did, such as a new rule or an error like a missing chest.</p>
+<h2 id="who-can-use-it">Who can use it</h2>
+<p>The owner and admins always can. Other users need the <strong>Renamer</strong> or <strong>BundleMaker</strong> permission on that bot to change anything. Set it on the <strong>Users</strong> page.</p>

@@ -1,0 +1,26 @@
+<blockquote>
+<p>🧪 <strong>New and not yet tested on 6b6t.</strong> Watch the first runs.</p>
+</blockquote>
+<p>AquariusProxy was built for 2b2t; this page covers what's been added for 6b6t. All of it only switches on when the server address ends in <code>6b6t.org</code>, so 2b2t and other servers aren't affected.</p>
+<h2 id="cracked-accounts">Cracked accounts</h2>
+<p>6b6t accepts cracked accounts. In the <strong>terminal</strong>:</p>
+<ol>
+<li><code>unsupported auth type offline</code></li>
+<li><code>unsupported auth offlineUsername &lt;name&gt;</code></li>
+<li><code>unsupported auth crackedLoginPassword &lt;password&gt;</code>: your 6b6t <code>/login</code> password. Set it in the terminal only, never in Discord or chat. The bot types <code>/login</code> for you when 6b6t asks.</li>
+<li><code>server 6b6t.org</code>, then <code>connect</code>.</li>
+</ol>
+<h2 id="the-login-lobby">The login lobby</h2>
+<p>A new 6b6t connection passes through a login lobby and a main lobby before the real world, and sometimes a holding server while 6b6t restarts. The bot walks through this by itself and only counts itself online (and starts its modules) once it's really in the world. Nothing to set up.</p>
+<h2 id="tpa-auto-accept">/tpa auto-accept</h2>
+<p>The bot accepts <code>/tpa</code> requests from players on its list, and only them:</p>
+<ul>
+<li><code>sixb6ttpa add &lt;name&gt;</code></li>
+<li><code>sixb6ttpa del &lt;name&gt;</code></li>
+<li><code>sixb6ttpa list</code></li>
+</ul>
+<p>It only accepts; it never sends requests.</p>
+<h2 id="hover-flight">Hover flight</h2>
+<p><code>.fly hover on</code>, then <code>.fly to &lt;x&gt; &lt;z&gt;</code>: elytra flight at any speed, including hovering in place, with no fireworks. See <a href="#" data-help="ap-ElytraPilot#hover-flight-6b6t">ElytraPilot</a>.</p>
+<h2 id="homes">Homes</h2>
+<p>6b6t replaced <code>/home</code> with an in-game menu, so there's no homes feature for now.</p>

@@ -1,0 +1,38 @@
+<p>Turns plain gear into fully enchanted gear at an anvil. Stock chests with gear and enchanted books, and the bot combines them in the cheapest order (so nothing hits &quot;Too Expensive!&quot;), paying the XP itself from a chest of bottles.</p>
+<p>Command: <code>.enc</code></p>
+<blockquote>
+<p>🖥 <strong>Easier from your browser:</strong> in <a href="#" data-help="abm-Home">Aquarius Bot Manager</a>, open the bot's <a href="#" data-help="abm-Control-Surface">Control Surface</a> and pick <strong>Auto Enchanter</strong> to turn it on and change its settings with switches and fields.</p>
+</blockquote>
+<h2 id="set-up-the-station">Set up the station</h2>
+<p>Within 32 blocks of where the bot stands:</p>
+<ul>
+<li>a <strong>stack of anvils</strong> over the work spot, so a new one drops when one breaks;</li>
+<li>a chest of <strong>plain gear</strong>, with nothing else in it;</li>
+<li>chests of <strong>single-enchant books</strong> (one enchantment per book);</li>
+<li>a chest of <strong>XP bottles</strong>;</li>
+<li>an <strong>empty chest</strong> for finished gear. Without one, finished gear goes back into the gear chest.</li>
+</ul>
+<p>Books and bottles can also be in shulkers: placed ones, or shulkers inside a chest. The bot takes a shulker out, uses what it needs and puts it back.</p>
+<p>Then:</p>
+<ol>
+<li>Stand the bot in the station and run <code>.enc scan</code>. It reports what it found and which books are missing, without enchanting anything.</li>
+<li><code>.enc on</code>. Watch with <code>.enc status</code>; stop with <code>.enc off</code>.</li>
+</ol>
+<h2 id="what-it-makes">What it makes</h2>
+<p>Every enchantable item gets a max loadout (Unbreaking III, Mending and the best enchantments for that item). Where you have to choose, pick with <code>.enc variant</code>, for example:</p>
+<ul>
+<li><code>.enc variant sword_damage smite</code> (default sharpness)</li>
+<li><code>.enc variant tool_yield silk_touch</code> (default fortune)</li>
+<li><code>.enc variant armor_protection blast_protection</code></li>
+</ul>
+<p><code>.enc templates</code> shows exactly what each item gets and roughly how many bottles it costs.</p>
+<p>Curses are never added unless you ask: <code>.enc curse &lt;item&gt; vanishing on</code> or <code>binding on</code> (binding is armor and elytra only). You need a matching curse book in stock.</p>
+<h2 id="tips">Tips</h2>
+<ul>
+<li><strong>Missing a book?</strong> It stops and says which one. <code>.enc skipmissing on</code> leaves that enchantment off and carries on; you can add it later.</li>
+<li>When an anvil breaks and no new one falls into place, it moves to the next anvil in the station.</li>
+<li>Use <a href="#" data-help="ap-VillagerTrader">VillagerTrader</a> to make the books.</li>
+<li>It reads the real anvil cost and throws just enough bottles to cover it, two bottles a second, so a full set uses far fewer bottles than it used to.</li>
+<li>On a laggy server, slow it down with <code>.enc pace</code>.</li>
+<li>More options: <a href="#" data-help="ap-Commands-AquariusProxy#enchanter">Command Reference</a>.</li>
+</ul>

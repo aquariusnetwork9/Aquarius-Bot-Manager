@@ -1,0 +1,263 @@
+<p>The commands you'll type most: connecting, checking on the bot, moving items, and steering it by hand.</p>
+<p><strong>Owner</strong> marks a command only the bot's owner can run. See <a href="#" data-help="ap-Command-Reference#who-can-run-what">who can run what</a>.</p>
+<h2 id="connecting">Connecting</h2>
+<p>The bot stays logged in on its own, so these are for the moments you want to step in. If you stop it with <code>disconnect</code>, it stays off until you tell it to connect again. Any other disconnect is handled by <a href="#" data-help="ap-Commands-Modules#autoreconnect">autoReconnect</a>.</p>
+<h3 id="connect">connect</h3>
+<p>Logs the bot in to the server. On 2b2t it joins the queue and waits there by itself; you don't have to be online. Alias: <code>c</code></p>
+<pre><code>connect
+</code></pre>
+<h3 id="disconnect">disconnect</h3>
+<p>Logs the bot out, and cancels a pending auto-reconnect so it doesn't come straight back. Alias: <code>dc</code></p>
+<pre><code>disconnect
+</code></pre>
+<h3 id="reconnect">reconnect</h3>
+<p>Logs out and back in about two seconds later. On 2b2t this is the &quot;queue skip&quot;: rejoin quickly after leaving and you go back in near the front instead of at the end.</p>
+<pre><code>reconnect
+</code></pre>
+<h3 id="requeue">requeue</h3>
+<p>Sends the bot back to 2b2t's queue without logging it out, by not answering the server's keep-alive checks until the server moves it. You land near the front, the same as a reconnect. Use it when the bot is stuck or its state looks wrong.</p>
+<pre><code>requeue
+</code></pre>
+<h3 id="server">server</h3>
+<p><strong>Owner.</strong> Changes which server the bot plays on. The default is <code>2b2t.org</code>. It takes effect the next time the bot connects.</p>
+<pre><code>server &lt;IP&gt;
+server &lt;IP&gt; &lt;port&gt;
+server ping &lt;IP&gt;             check a server without switching to it
+server ping &lt;IP&gt; &lt;port&gt;
+</code></pre>
+<h3 id="update">update</h3>
+<p><strong>Owner.</strong> Restarts the proxy and installs the newest version if <a href="#" data-help="ap-Commands-Admin#autoupdate">autoUpdate</a> is on. With it off, it's a plain restart. If the bot was online, it reconnects afterwards. Aliases: <code>restart</code>, <code>reboot</code></p>
+<pre><code>update
+</code></pre>
+<h3 id="shutdown">shutdown</h3>
+<p><strong>Owner.</strong> Turns the whole proxy off and keeps the launcher from starting it again. You can't undo this from Discord or in-game: someone has to start it on the machine. To take only the bot offline, use <code>disconnect</code>. Alias: <code>exit</code></p>
+<pre><code>shutdown
+</code></pre>
+<h2 id="checking-on-the-bot">Checking on the bot</h2>
+<h3 id="status">status</h3>
+<p>The bot at a glance: online or in queue, health, who's connected and where it's playing. <code>status modules</code> shows which modules are on. Alias: <code>s</code></p>
+<pre><code>status
+status modules
+</code></pre>
+<h3 id="queuestatus">queueStatus</h3>
+<p>How long 2b2t's normal and priority queues are, with an estimated wait. While the bot is queuing it also shows its position. Aliases: <code>queue</code>, <code>q</code></p>
+<pre><code>queueStatus
+queueStatus refresh                         fetch new numbers now
+queueStatus refresh interval &lt;minutes&gt;      how often to update (default 5)
+queueStatus refresh eta on/off              keep the wait estimate's formula up to date
+queueStatus refresh whileNotOn2b2t on/off   keep updating while on another server
+</code></pre>
+<h3 id="tablist">tablist</h3>
+<p>Who's on the server right now, as in the Tab menu. <code>tablist header</code> shows the text above the list, which on 2b2t holds the queue or server info. Alias: <code>tab</code></p>
+<pre><code>tablist
+tablist header
+</code></pre>
+<h3 id="help">help</h3>
+<p>The built-in help. <code>help</code> lists the core commands, <code>help module</code> lists a whole category (core, info, manage, module or all), and <code>help killAura</code> shows one command's options. Alias: <code>h</code></p>
+<pre><code>help
+help &lt;category&gt;
+help &lt;command&gt;
+</code></pre>
+<h3 id="license">license</h3>
+<p>Shows the software license.</p>
+<pre><code>license
+</code></pre>
+<h2 id="looking-players-up-on-2b2t">Looking players up on 2b2t</h2>
+<p>These three ask the public <a href="https://api.2b2t.vc" target="_blank" rel="noopener">2b2t.vc</a> database, so they work for anyone who has played on 2b2t, whether or not your bot has ever seen them.</p>
+<h3 id="playtime">playtime</h3>
+<p>How long a player has spent on 2b2t. Alias: <code>pt</code></p>
+<pre><code>playtime &lt;playerName&gt;
+</code></pre>
+<h3 id="seen">seen</h3>
+<p>When a player was first and last online. Aliases: <code>firstseen</code>, <code>lastseen</code></p>
+<pre><code>seen &lt;playerName&gt;
+</code></pre>
+<h3 id="stats">stats</h3>
+<p>A player's 2b2t record: joins, kills, deaths and more.</p>
+<pre><code>stats &lt;playerName&gt;
+</code></pre>
+<h2 id="inventory-and-items">Inventory and items</h2>
+<h3 id="inventory">inventory</h3>
+<p>Shows the bot's inventory as a numbered grid and moves things around in it. Slot numbers come from that grid, and change when a chest is open.</p>
+<p>To use a chest, open it with <code>b click right &lt;x&gt; &lt;y&gt; &lt;z&gt;</code>, then <code>inventory withdraw</code> or <code>inventory deposit</code>, then <code>inventory close</code>. Alias: <code>inv</code></p>
+<pre><code>inventory                     show the inventory or the open container
+inventory show                the same, numbering only the slots in use
+inventory hold &lt;slot&gt;         hold a hotbar slot
+inventory swap &lt;from&gt; &lt;to&gt;    swap two slots
+inventory drop &lt;slot&gt;         drop one item
+inventory drop stack &lt;slot&gt;   drop the whole stack
+inventory close               close the open container
+inventory withdraw            take everything out of the open container
+inventory deposit             put everything into the open container
+inventory click &lt;left/right&gt; &lt;slot&gt;
+inventory button &lt;buttonId&gt;   press a button in the open window (enchanting table, stonecutter, loom)
+</code></pre>
+<p>Settings:</p>
+<pre><code>inventory actionDelayTicks &lt;ticks&gt;          wait between moves (default 5). Too low gets you kicked
+inventory ncpStrict on/off                  close the inventory after every move, for servers running NoCheatPlus
+inventory autoCloseOpenContainers on/off    close a chest nobody is using
+inventory autoCloseOpenContainers delaySeconds &lt;seconds&gt;    after this long (default 60)
+</code></pre>
+<h3 id="waypoints">waypoints</h3>
+<p>Saves places by name, so you can send the bot there with <code>b goto &lt;name&gt;</code> instead of typing coordinates.</p>
+<pre><code>waypoints add &lt;id&gt;                          where the bot stands
+waypoints add &lt;id&gt; &lt;x&gt; &lt;y&gt; &lt;z&gt;
+waypoints add &lt;id&gt; &lt;dimension&gt; &lt;x&gt; &lt;y&gt; &lt;z&gt;
+waypoints del &lt;id&gt;
+waypoints clear
+waypoints list
+</code></pre>
+<h3 id="map">map</h3>
+<p>Makes pictures. <code>render</code> turns a map item the bot has seen this session into an image; <code>generate</code> draws a top-down map of the land around the bot from the chunks it has loaded. From Discord you get the picture in the channel. A copy is saved in the <code>maps</code> folder.</p>
+<pre><code>map render &lt;mapId&gt;
+map render all
+map generate                   the area around the bot
+map generate align             lined up with the vanilla map grid
+map generate &lt;viewDistance&gt;    how far out, in chunks (1-16)
+</code></pre>
+<h2 id="steering-by-hand">Steering by hand</h2>
+<p>One-off actions for when nobody is logged in to the bot. For walking somewhere, use the <a href="#" data-help="ap-Commands-Modules#pathfinder">pathfinder</a>. Modules can turn the bot's head or use its hands right after you do, so switch off the ones that get in the way.</p>
+<h3 id="click">click</h3>
+<p>Left- or right-clicks whatever is in front of the bot, once or over and over. Holding a click is how you leave it mining, attacking a mob farm or using an item. <code>click stop</code> ends it.</p>
+<pre><code>click left
+click left target &lt;any/none/entity/block&gt;    only click this kind of thing
+click left hold
+click left hold interval &lt;ticks&gt;             pause between clicks
+click right
+click right target &lt;any/none/entity/block&gt;
+click right useItem                          use the held item, ignoring what's in front
+click right useItem &lt;mainHand/offHand&gt;
+click right hold
+click right hold &lt;mainHand/offHand/alternate&gt;
+click right hold interval &lt;ticks&gt;
+click stop
+</code></pre>
+<p>Settings:</p>
+<pre><code>click addedBlockReach &lt;float&gt;            reach further (or less, if negative) for blocks
+click addedEntityReach &lt;float&gt;           the same for mobs and players
+click hold forceRotation on/off          keep looking one way while holding
+click hold forceRotation &lt;yaw&gt; &lt;pitch&gt;
+click hold forceRotation sync            use the way the bot is looking now
+click hold sneak on/off                  sneak while holding
+click hold target &lt;any/none/entity/block&gt;
+</code></pre>
+<h3 id="rotate">rotate</h3>
+<p>Turns the bot's head. Yaw is the compass direction (0 south, 90 west, 180 north, -90 east); pitch is up and down (-90 straight up, 90 straight down). On its own, <code>rotate</code> shows where it's looking.</p>
+<pre><code>rotate
+rotate &lt;yaw&gt; &lt;pitch&gt;
+rotate yaw &lt;yaw&gt;
+rotate pitch &lt;pitch&gt;
+</code></pre>
+<h3 id="respawn">respawn</h3>
+<p>Presses the respawn button after a death. You only need it with <a href="#" data-help="ap-Commands-Modules#autorespawn">autoRespawn</a> off.</p>
+<pre><code>respawn
+</code></pre>
+<h3 id="raycast">raycast</h3>
+<p>Tells you which block or mob the bot is looking at. Handy for checking that a <code>click</code> will hit the right thing.</p>
+<pre><code>raycast
+</code></pre>
+<h3 id="sendmessage">sendMessage</h3>
+<p>Says something in the server's chat as the bot. It can send server commands too: <code>say /kill</code>. Typed in-game while you're in control, it becomes a private message to the others connected to the bot instead, since you can just talk in chat. Aliases: <code>say</code>, <code>m</code></p>
+<pre><code>sendMessage &lt;message&gt;
+</code></pre>
+<h2 id="doing-several-things-or-doing-them-later">Doing several things, or doing them later</h2>
+<h3 id="multi">multi</h3>
+<p>Runs several commands in a row. Separate them with two commas and leave out the prefixes: <code>multi friend add rfresh2,,say hello,,b goto home</code>. Alias: <code>x</code></p>
+<pre><code>multi &lt;command1&gt;,,&lt;command2&gt;...
+</code></pre>
+<h3 id="jobs">jobs</h3>
+<p>Shows what the bot is working on, and how its last jobs ended: finished, or stopped early and why.</p>
+<pre><code>jobs
+</code></pre>
+<p>It covers crafting, enchanting, renaming, kits, bundles, trading, rolling villagers, building, highways, mining, stash scans, orders, regears, pearl drops and trips. The list starts empty when the bot restarts.</p>
+<ul>
+<li><strong>Finished</strong>: the bot did what you asked.</li>
+<li><strong>Stopped early</strong>: something needs you, for example materials ran out or the output chest is full.</li>
+<li><strong>Waiting</strong>: the bot goes on by itself, for example when villagers restock.</li>
+</ul>
+<p>The bot also posts each end in Discord (<a href="#" data-help="ap-Commands-Discord#discordnotifications">switch it off or add a ping</a>) and <a href="#" data-help="ap-Notifications">on your phone</a>. It stays quiet about jobs you switched off yourself.</p>
+<h3 id="routine">routine</h3>
+<p>Runs jobs one after the other. Each step starts when the job of the last one is done: crafting, enchanting, kits, trading, mining, building, trips and the others in <a href="#" data-help="ap-Commands-Everyday#jobs">jobs</a>. Alias: <code>routines</code></p>
+<pre><code>routine add supplies autocraft on
+routine add supplies travel to storage
+routine add supplies kitmaker on
+routine start supplies
+</code></pre>
+<p>A step can be any command except owner commands, or a wait such as <code>wait 10m</code>. Several commands that belong together go in one step, separated by two commas as in <code>multi</code>: <code>routine add supplies autocraft clear,,autocraft add torch 64,,autocraft on</code></p>
+<pre><code>routine add &lt;name&gt; &lt;command&gt;               a new step at the end; also makes the routine
+routine insert &lt;name&gt; &lt;step&gt; &lt;command&gt;     a new step in between
+routine set &lt;name&gt; &lt;step&gt; &lt;command&gt;        change a step
+routine move &lt;name&gt; &lt;step&gt; &lt;to&gt;
+routine remove &lt;name&gt; &lt;step&gt;
+routine limit &lt;name&gt; &lt;step&gt; &lt;time/off&gt;     switch the job off after this time and go on
+routine onfail &lt;name&gt; &lt;step&gt; stop/next     what happens when the step stops early. stop by default
+routine repeat &lt;name&gt; &lt;rounds/forever&gt;     once by default
+routine pause &lt;name&gt; &lt;time/off&gt;            time between rounds
+routine start &lt;name&gt; [step]                start, or start at this step
+routine stop
+routine skip                               go on with the next step
+routine list
+routine show &lt;name&gt;
+routine rename &lt;name&gt; &lt;newName&gt;
+routine del &lt;name&gt;
+</code></pre>
+<ul>
+<li>Jobs use the settings they have when their step starts.</li>
+<li>After a disconnect or a restart, the routine goes on where it was.</li>
+<li>It stops when the bot dies or when you switch the job off yourself.</li>
+<li>It only starts when no other job is running.</li>
+<li>Every day at 8: <code>tasks add daily supplies 08:00 routine start supplies</code></li>
+</ul>
+<h3 id="tasks">tasks</h3>
+<p>Runs a command later, on repeat, or when something happens. Tasks can't run owner commands. Alias: <code>task</code></p>
+<ul>
+<li><code>tasks add timed loadMyPearl 15m pearlLoader load rfresh</code>: once, in 15 minutes.</li>
+<li><code>tasks add interval mapgen 30s 1h map generate</code>: starts in 30 seconds, then every hour.</li>
+<li><code>tasks add daily backup 04:00 stashscanner scan</code>: every day at 04:00, in the time zone of the machine the bot runs on.</li>
+<li><code>tasks add event keepWalking online once b goto 0 1500</code>: the next time the bot gets into the world.</li>
+</ul>
+<pre><code>tasks add timed &lt;id&gt; &lt;delay&gt; &lt;command&gt;
+tasks add interval &lt;id&gt; &lt;startDelay&gt; &lt;repeatDelay&gt; &lt;command&gt;
+tasks add daily &lt;id&gt; &lt;time&gt; &lt;command&gt;
+tasks add event &lt;id&gt; &lt;connect/death/disconnect/online/playerConnect/playerDisconnect&gt; &lt;repeat/once&gt; &lt;command&gt;
+tasks del &lt;id&gt;
+tasks list
+tasks clear
+tasks logCommandActionOutput on/off             post each task's result in Discord (owner)
+tasks taskCommandExecutedNotification on/off    post a note when a task runs (owner)
+</code></pre>
+<p>Tasks are saved. A daily or repeating run that was due while the bot was off is skipped; a <code>timed</code> one runs at the next start.</p>
+<p><code>connect</code> fires as soon as the bot logs in, even in the queue; <code>online</code> waits until it's really in the world. <code>playerConnect</code> and <code>playerDisconnect</code> are about people joining and leaving the bot.</p>
+<h2 id="while-youre-connected-to-the-bot">While you're connected to the bot</h2>
+<p>One person controls the bot at a time; everyone else who joins watches as a spectator. These are typed in-game. Who's allowed to join is on the <a href="#" data-help="ap-Commands-Admin#who-gets-in">admin page</a>.</p>
+<h3 id="swap">swap</h3>
+<p><strong>In-game only.</strong> Trades places. If you're in control, you become a spectator and free the bot up. If you're watching and nobody is in control, you take over, as long as you're whitelisted. Needs Minecraft 1.20.6 or newer.</p>
+<pre><code>swap
+swap force    take over from whoever is in control (owner)
+</code></pre>
+<h3 id="switch">switch</h3>
+<p>Jumps from one bot to another without going back to the server list. Register your other bots once, then use <code>switch</code> for a menu or <code>switch &lt;name&gt;</code> to go straight there. Needs Minecraft 1.20.6 or newer.</p>
+<pre><code>switch
+switch register &lt;name&gt; &lt;address&gt; &lt;port&gt;
+switch del &lt;name&gt;
+switch clear
+switch list
+switch &lt;name&gt;
+</code></pre>
+<h3 id="playercam">playerCam</h3>
+<p><strong>Spectators only.</strong> Switches between flying around freely and looking through the bot's eyes.</p>
+<pre><code>playerCam
+</code></pre>
+<h3 id="spectatorentity">spectatorEntity</h3>
+<p><strong>Spectators only.</strong> Changes the mob you appear as while watching. On its own it lists the choices. Alias: <code>e</code></p>
+<pre><code>spectatorEntity
+spectatorEntity &lt;entity&gt;
+</code></pre>
+<h3 id="entitytoggle">entityToggle</h3>
+<p><strong>Spectators only.</strong> Hides or shows the spectator mobs, for when one is blocking your view. Alias: <code>etoggle</code></p>
+<pre><code>entityToggle
+</code></pre>
+<h3 id="skin">skin</h3>
+<p><strong>In-game only.</strong> Shows you wearing another player's skin until you leave. Only you can see it.</p>
+<pre><code>skin &lt;playerName&gt;
+</code></pre>

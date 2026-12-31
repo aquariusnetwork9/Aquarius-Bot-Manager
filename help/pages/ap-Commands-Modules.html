@@ -1,0 +1,366 @@
+<p>Modules are the things the bot does by itself while you're away: staying online, eating, fighting, fishing, walking. These come from ZenithProxy. For mining, building, trading and the rest of what AquariusProxy adds, see <a href="#" data-help="ap-Commands-AquariusProxy">AquariusProxy modules</a>.</p>
+<p>Good to know:</p>
+<ul>
+<li>Turn a module on or off with its name: <code>killAura on</code>, <code>killAura off</code>. <code>status modules</code> shows what's on.</li>
+<li>Modules that move the bot or use its hands pause while someone is in control, and carry on when they leave.</li>
+<li>Times in <strong>ticks</strong> are twentieths of a second: 20 ticks is 1 second.</li>
+</ul>
+<p>On from the start: antiAFK, antiLeak, autoEat, autoReconnect, autoRespawn, autoTotem, extraChat, queueWarning, rateLimiter, sessionTimeLimit and visualRange. Everything else is off until you turn it on.</p>
+<h2 id="staying-online">Staying online</h2>
+<h3 id="antiafk">antiAFK</h3>
+<p>Keeps the server from kicking the bot for doing nothing, by moving it a little now and then. On 2b2t, swinging <strong>or</strong> walking is enough, so you can turn the rest off. If the bot has to stay on one exact block, turn <code>walk</code> off and leave <code>swing</code> on. Alias: <code>afk</code></p>
+<pre><code>antiAFK on/off
+antiAFK walk on/off                  walk in a small square (default on)
+antiAFK walk delay &lt;ticks&gt;
+antiAFK walkDistance &lt;blocks&gt;        default 8
+antiAFK safeWalk on/off              don't walk off ledges (default on)
+antiAFK swing on/off                 swing its arm (default on)
+antiAFK swing delay &lt;ticks&gt;
+antiAFK rotate on/off                look around (default on)
+antiAFK rotate delay &lt;ticks&gt;
+antiAFK jump on/off
+antiAFK jump onlyInWater on/off      jump only while in water or lava
+antiAFK jump delay &lt;ticks&gt;
+antiAFK sneak on/off
+antiAFK sneak delay &lt;ticks&gt;
+</code></pre>
+<h3 id="autoreconnect">autoReconnect</h3>
+<p>Logs the bot back in after a kick, a crash or a server restart. It doesn't undo a <code>disconnect</code> you typed.</p>
+<pre><code>autoReconnect on/off
+autoReconnect delay &lt;seconds&gt;         wait before trying (default 5)
+autoReconnect maxAttempts &lt;number&gt;    then give up (default 200)
+</code></pre>
+<h3 id="autodisconnect">autoDisconnect</h3>
+<p>Logs out when things look dangerous. Turn the module on, then choose what counts. Several can be on at once.</p>
+<p>By default it stays logged out afterwards, so the bot doesn't walk back into the same danger. Turn <code>cancelAutoReconnect</code> off if you want it to come back. An account with priority queue always stays out. Alias: <code>autoLog</code></p>
+<pre><code>autoDisconnect on/off
+autoDisconnect health on/off                    low health (default on)
+autoDisconnect health &lt;integer&gt;                 at or below this. 20 is full, default 5
+autoDisconnect thunder on/off                   a thunderstorm, when lightning can burn a base
+autoDisconnect unknownPlayer on/off             someone who isn't a friend or on a whitelist comes into view
+autoDisconnect totemPop on/off                  a totem was used up
+autoDisconnect totemPop minTotemsRemaining &lt;count&gt;    only when fewer than this are left (default 50)
+autoDisconnect autoClientDisconnect on/off      you leave the bot
+autoDisconnect whilePlayerConnected on/off      also while someone is in control
+autoDisconnect cancelAutoReconnect on/off       stay out afterwards (default on)
+</code></pre>
+<h3 id="autorespawn">autoRespawn</h3>
+<p>Respawns the bot after it dies.</p>
+<pre><code>autoRespawn on/off
+autoRespawn delay &lt;milliseconds&gt;    default 100
+</code></pre>
+<h3 id="activehours">activeHours</h3>
+<p>Has the bot online at the times you pick. On 2b2t it starts queuing early, based on the current wait, so it's <em>in</em> at that time rather than just starting to queue. If it's already online when the time comes, it logs out and queues again to get a fresh session, unless the account has priority queue.</p>
+<p>Set your time zone first, using a name from the &quot;TZ identifier&quot; column of <a href="https://w.wiki/A2fd" target="_blank" rel="noopener">this list</a>. Times are 24-hour, such as <code>14:42</code>.</p>
+<pre><code>activeHours on/off
+activeHours timezone &lt;timezone ID&gt;                     such as Europe/London (default is UTC)
+activeHours add/del &lt;time&gt;
+activeHours status
+activeHours queueEtaCalc on/off                        off = connect at exactly the time you set
+activeHours whilePlayerConnected on/off                also when someone is in control
+activeHours fullSessionUntilNextDisconnect on/off      don't cut short a session it started (default on)
+</code></pre>
+<h3 id="sessiontimelimit">sessionTimeLimit</h3>
+<p>2b2t kicks players without priority queue after a set number of hours. This warns you in the last minutes, so you can get somewhere safe. In-game it warns at every minute from 10 down to 1. Discord warnings are off until you add some.</p>
+<pre><code>sessionTimeLimit on/off
+sessionTimeLimit refresh                           look up 2b2t's current limit
+sessionTimeLimit ingame list
+sessionTimeLimit ingame add &lt;minutes&gt;
+sessionTimeLimit ingame del &lt;minutes&gt;
+sessionTimeLimit ingame clear
+sessionTimeLimit discord list
+sessionTimeLimit discord add &lt;minutes&gt;
+sessionTimeLimit discord add &lt;minutes&gt; mention     and ping you
+sessionTimeLimit discord del &lt;minutes&gt;
+sessionTimeLimit discord clear
+</code></pre>
+<h2 id="staying-alive">Staying alive</h2>
+<h3 id="autototem">autoTotem</h3>
+<p>Keeps a totem of undying in the bot's offhand. The default is always; with a lower <code>health</code>, it only equips one when the bot is hurt.</p>
+<pre><code>autoTotem on/off
+autoTotem health &lt;int&gt;                   equip at this health or below. 20 = always (default)
+autoTotem inGame on/off                  also while you're playing on the bot
+autoTotem popAlert on/off                tell you when a totem is used up
+autoTotem popAlert mention on/off
+autoTotem noTotemsAlert on/off           tell you when there are none left
+autoTotem noTotemsAlert mention on/off
+</code></pre>
+<h3 id="autoeat">autoEat</h3>
+<p>Eats when the bot is hungry or hurt. By default it eats any safe food; use the modes to save your golden apples. Both health and hunger go up to 20.</p>
+<pre><code>autoEat on/off
+autoEat health &lt;int&gt;                        eat at this health or below (default 10)
+autoEat hunger &lt;int&gt;                        eat at this hunger or below (default 10)
+autoEat warning on/off                      tell you when it's out of food
+autoEat allowUnsafeFood on/off              rotten flesh, raw chicken and other risky food
+autoEat fireProtection on/off               eat a golden apple while in lava
+autoEat fireProtectionEnchantedOnly on/off  only enchanted ones, which stop fire damage (default on)
+</code></pre>
+<p>Choosing foods: <code>whitelist</code> eats only what's on your list, <code>blacklist</code> eats everything else.</p>
+<pre><code>autoEat mode &lt;all/whitelist/blacklist&gt;
+autoEat add/del &lt;food&gt;
+autoEat addAll &lt;food1&gt;,&lt;food2&gt;,...
+autoEat list
+autoEat clear
+</code></pre>
+<h3 id="autoarmor">autoArmor</h3>
+<p>Puts on the best armor the bot is carrying.</p>
+<pre><code>autoArmor on/off
+</code></pre>
+<h3 id="automend">autoMend</h3>
+<p>Holds damaged Mending gear in the offhand, one piece after another, so XP repairs it. Turn it on at an XP farm. AutoTotem gets the offhand first, and by default it always wants it, so set <code>autoTotem health</code> lower or the gear never gets a turn.</p>
+<pre><code>autoMend on/off
+</code></pre>
+<h2 id="fighting">Fighting</h2>
+<h3 id="killaura">killAura</h3>
+<p>Attacks things near the bot. By default it hits hostile mobs, and switches to a sword or axe first if it has one. It never hits your <a href="#" data-help="ap-Commands-Admin#friend">friends</a>. Alias: <code>ka</code></p>
+<pre><code>killAura on/off
+killAura targetHostileMobs on/off                  default on
+killAura targetNeutralMobs on/off                  such as endermen and zombified piglins
+killAura targetNeutralMobs onlyAggressive on/off   only the ones attacking the bot
+killAura targetPlayers on/off                      everyone who isn't a friend
+killAura targetCustom on/off                       the mobs you add yourself
+killAura targetCustom add/del &lt;entityType&gt;         names: https://link.2b2t.vc/1
+killAura ignoreNamedMobs on/off                    leave name-tagged mobs alone
+killAura priority &lt;none/nearest&gt;                   nearest = closest one first
+</code></pre>
+<p>How it fights:</p>
+<pre><code>killAura weaponSwitch on/off                       switch to a weapon first (default on)
+killAura weaponType &lt;any/sword/axe&gt;
+killAura weaponMaterial &lt;any/diamond/netherite&gt;
+killAura attackDelay &lt;ticks&gt;                       time between hits (default 10)
+killAura tpsSync on/off                            hit slower when the server lags
+killAura raycast on/off                            only hit what it can see
+</code></pre>
+<h3 id="autobow">autobow</h3>
+<p>Shoots mobs that are too far away to hit, with a bow or a crossbow. It leads moving targets and leaves close ones to killAura, so use the two together. Alias: <code>bow</code></p>
+<pre><code>autobow on/off
+autobow range &lt;min&gt; &lt;max&gt;          distance in blocks (default 4 to 32)
+autobow hostiles &lt;on/off&gt;          default on
+autobow players &lt;on/off&gt;           default off
+autobow prefercrossbow &lt;on/off&gt;    if it has both
+autobow los &lt;on/off&gt;               only shoot what it can see (default on)
+autobow lead &lt;on/off&gt;              aim ahead of moving targets (default on)
+autobow mobile &lt;on/off&gt;            keep moving while aiming (default on)
+autobow dodge &lt;on/off&gt;             sidestep arrows (default on)
+autobow aimheight &lt;0..1&gt;           where to aim: 0 feet, 1 head (default 0.6)
+</code></pre>
+<p>Timing:</p>
+<pre><code>autobow draw &lt;ticks&gt;               how long to draw a bow (default 20, full power)
+autobow crossbowcharge &lt;ticks&gt;     default 25
+autobow cooldown &lt;ticks&gt;           wait between shots (default 10)
+autobow tpssync &lt;on/off&gt;           wait longer when the server lags (default on)
+</code></pre>
+<h3 id="spawnpatrol">spawnPatrol</h3>
+<p>Hunts players around 2b2t's spawn. The bot walks to a goal, goes after anyone it finds, and heads back out after dying. It only does the chasing: turn on <code>killAura</code> and <code>killAura targetPlayers</code> for the fighting, and <code>autoRespawn</code> to keep going. By default it goes to nether spawn and only chases players wearing one piece of armor or less.</p>
+<pre><code>spawnPatrol on/off
+spawnPatrol goal &lt;x&gt; &lt;y&gt; &lt;z&gt;               where to patrol (default 0 120 0)
+spawnPatrol maxPatrolRange &lt;blocks&gt;        how far from the goal it may go (default 500)
+spawnPatrol nether on/off                  find a portal and patrol the nether (default on)
+spawnPatrol targetOnlyNakeds on/off        only players with little or no armor (default on)
+spawnPatrol targetOnlyBedrock on/off       only Bedrock players (names starting with a dot)
+spawnPatrol targetAttackers on/off         go after anyone who hits the bot (default on)
+spawnPatrol stickyTargeting on/off         stay on one target until it's dead or gone (default on)
+</code></pre>
+<p>When it gets stuck:</p>
+<pre><code>spawnPatrol stuckKill on/off               use /kill if it's getting nowhere (default on)
+spawnPatrol stuckKill seconds &lt;seconds&gt;    after this long (default 60)
+spawnPatrol stuckKill minDist &lt;blocks&gt;     having moved less than this (default 10)
+spawnPatrol stuckKill antiStuck on/off     if /kill doesn't work, try to wriggle free
+</code></pre>
+<p>Players to leave alone, on top of your friends:</p>
+<pre><code>spawnPatrol ignore add/del &lt;player&gt;
+spawnPatrol ignore addAll &lt;player1,player2,...&gt;
+spawnPatrol ignore clear
+spawnPatrol ignore list
+</code></pre>
+<h3 id="spook">spook</h3>
+<p>Makes the bot stare at players who come into view. It looks like someone is home.</p>
+<pre><code>spook on/off
+spook mode &lt;visualRange/nearest&gt;    look at the newest arrival, or at the closest player
+</code></pre>
+<h2 id="getting-around">Getting around</h2>
+<h3 id="pathfinder">pathfinder</h3>
+<p>Walks the bot anywhere, using a built-in version of Baritone. It breaks and places blocks when that's the way through, so near things you care about use <code>pathfinder walk</code>. For a tour, see <a href="#" data-help="ap-Movement-and-Transport">Movement &amp; Transport</a>. Aliases: <code>path</code>, <code>b</code></p>
+<pre><code>pathfinder goto &lt;x&gt; &lt;z&gt;
+pathfinder goto &lt;x&gt; &lt;y&gt; &lt;z&gt;
+pathfinder goto &lt;waypointId&gt;              a place saved with waypoints
+pathfinder walk &lt;x&gt; &lt;z&gt;                   like goto, but never breaks or places a block
+pathfinder walk &lt;x&gt; &lt;y&gt; &lt;z&gt;
+pathfinder walk outside                   to the nearest spot with open sky
+pathfinder near &lt;x&gt; &lt;y&gt; &lt;z&gt; &lt;rangeSq&gt;     close enough is fine. The range is squared: 25 = 5 blocks
+pathfinder thisway &lt;blocks&gt;               this far in the direction it's facing
+pathfinder getTo &lt;block&gt;                  the nearest block of this type
+pathfinder follow                         whoever is around
+pathfinder follow &lt;playerName&gt;
+pathfinder stop
+pathfinder status
+</code></pre>
+<p>Work on blocks and items:</p>
+<pre><code>pathfinder mine &lt;block&gt;                   find and mine this block until you stop it
+pathfinder break &lt;x&gt; &lt;y&gt; &lt;z&gt;
+pathfinder place &lt;x&gt; &lt;y&gt; &lt;z&gt; &lt;item&gt;
+pathfinder clearArea &lt;pos1&gt; &lt;pos2&gt;        dig out everything between two corners
+pathfinder pickup                         collect items on the ground
+pathfinder pickup &lt;item&gt;
+pathfinder click &lt;left/right&gt; &lt;x&gt; &lt;y&gt; &lt;z&gt;      walk to a block and click it: open a chest, pull a lever
+pathfinder click &lt;left/right&gt; &lt;waypointId&gt;
+pathfinder click &lt;left/right&gt; entity &lt;type/id&gt;
+</code></pre>
+<p>Flying and settings:</p>
+<pre><code>pathfinder elytra &lt;x&gt; &lt;z&gt;                 fly there. For long trips, use ElytraPilot
+pathfinder elytra &lt;x&gt; &lt;y&gt; &lt;z&gt;
+pathfinder settings                       show every setting
+pathfinder bubbledebug &lt;x&gt; &lt;y&gt; &lt;z&gt;        how it sees a bubble column, for bug reports
+</code></pre>
+<p>To change a setting, use its name: <code>pathfinder allowBreak off</code> and <code>pathfinder allowPlace off</code> stop it changing the land, and <code>pathfinder allowParkour on</code> lets it jump gaps. These help in difficult terrain:</p>
+<pre><code>pathfinder allowSwim on/off               swim under water, coming up for air in time (default off)
+pathfinder maxDamage &lt;health&gt;             fall damage a route may cost. A heart is 2, 0 = none (default)
+pathfinder minHealth &lt;health&gt;             with maxDamage: never plan to drop below this (default 10)
+</code></pre>
+<h3 id="travel">travel</h3>
+<p>Gets the bot to a place without breaking a block. It walks if there's an open way. Otherwise it walks outside, flies, lands where it can walk in, and walks the rest. Places are <a href="#" data-help="ap-Commands-Everyday#waypoints">waypoints</a>. Full guide: <a href="#" data-help="ap-Movement-and-Transport#travel-door-to-door">Movement &amp; Transport</a>.</p>
+<pre><code>travel to &lt;x&gt; &lt;z&gt;
+travel to &lt;x&gt; &lt;y&gt; &lt;z&gt;
+travel to &lt;place&gt;
+travel landing &lt;place&gt; &lt;x&gt; &lt;y&gt; &lt;z&gt;        where to land for this place. Needs open sky above
+travel landing &lt;place&gt; clear              let it choose again
+travel stop
+</code></pre>
+<h3 id="boat">boat</h3>
+<p>Drives a boat over open water. Get the bot within 8 blocks of an empty boat, run <code>boat mount</code>, then <code>boat goto</code>.</p>
+<pre><code>boat mount               get in the nearest empty boat
+boat goto &lt;x&gt; &lt;z&gt;        drive there and stop
+boat stop                let go of the controls
+boat on/off
+boat avoid &lt;on|off&gt;      go around land instead of straight at the target (default on)
+boat radius &lt;8-256&gt;      how far ahead it plans, in blocks (default 64)
+</code></pre>
+<p>Steering by hand; each holds until <code>boat stop</code>:</p>
+<pre><code>boat fwd
+boat back
+boat left
+boat right
+boat fwdleft / fwdright
+</code></pre>
+<h2 id="chores">Chores</h2>
+<h3 id="autofish">autoFish</h3>
+<p>Casts, waits for a bite and reels in, over and over. It needs a rod and has to face the water: aim the bot, then run <code>rotation sync</code>. Fishing also keeps the bot from being kicked, so turn antiAFK off or it will move out of position.</p>
+<pre><code>autoFish on/off
+autoFish rotation &lt;yaw&gt; &lt;pitch&gt;
+autoFish rotation sync              use the way the bot is looking now
+</code></pre>
+<h3 id="autodrop">autoDrop</h3>
+<p>Throws items out of the bot's inventory. Handy at a farm, to feed a hopper or get rid of junk. It starts in <code>whitelist</code> mode with an empty list, so nothing is dropped until you add something.</p>
+<blockquote>
+<p>⚠️ <code>all</code> really means everything, the bot's gear included. <code>blacklist</code> drops everything that <em>isn't</em> on your list.</p>
+</blockquote>
+<pre><code>autoDrop on/off
+autoDrop mode &lt;all/whitelist/blacklist&gt;
+autoDrop add/del &lt;item&gt;
+autoDrop addAll &lt;item1&gt;,&lt;item2&gt;,...
+autoDrop list
+autoDrop clear
+autoDrop delay &lt;ticks&gt;                time between drops (default 10)
+autoDrop dropStack on/off             whole stacks, or one at a time
+autoDrop rotation on/off              face one way while dropping
+autoDrop rotation sync                use the way the bot is looking now
+autoDrop rotation &lt;yaw&gt; &lt;pitch&gt;
+</code></pre>
+<h3 id="autoomen">autoOmen</h3>
+<p>Drinks ominous bottles to keep raids coming at a raid farm (Minecraft 1.21 and newer).</p>
+<p><code>effectAndRaid</code> drinks when there's no omen effect and no raid going on, <code>effect</code> drinks whenever the effect runs out, and <code>constant</code> drinks on a timer.</p>
+<pre><code>autoOmen on/off
+autoOmen mode &lt;effectAndRaid/effect/constant&gt;
+autoOmen constantMode delay &lt;ticks&gt;            the timer (default 2000, or 100 seconds)
+autoOmen consumeFullOmenStack on/off           off = keep the last bottle of each stack
+</code></pre>
+<h3 id="pearlloader">pearlLoader</h3>
+<p>Loads stasis pearls for people. Save the trapdoor, lever or button of each chamber under a name, and <code>load</code> walks over and flips it, bringing its owner back. The bot needs a clear path to it.</p>
+<p>To let players do this themselves with a whisper, use <a href="#" data-help="ap-PearlPlus">PearlPlus</a>. Alias: <code>pl</code></p>
+<pre><code>pearlLoader add &lt;id&gt; &lt;x&gt; &lt;y&gt; &lt;z&gt;
+pearlLoader del &lt;id&gt;
+pearlLoader clear
+pearlLoader load &lt;id&gt;
+pearlLoader list
+pearlLoader returnToStartPos on/off    walk back afterwards (default on)
+pearlLoader doubleClick on/off         click twice, to close the trapdoor again
+</code></pre>
+<h3 id="replay">replay</h3>
+<p>Records what the bot sees as a <a href="https://www.replaymod.com/" target="_blank" rel="noopener">ReplayMod</a> file, which you can open in ReplayMod and film from any angle. Files go in the <code>replays</code> folder. A recording ends when the bot disconnects. To record only when a player shows up, use <a href="#" data-help="ap-Commands-Discord#visualrange">visualRange</a>.</p>
+<pre><code>replay start
+replay stop
+replay maxRecordingTime &lt;minutes&gt;     0 = no limit
+replay discordUpload on/off           post finished recordings in Discord (owner)
+replay fileIoUpload on/off            too big for Discord? Upload to file.io instead (owner)
+replay featureFlags on/off            save the server's experimental-feature list in the file
+</code></pre>
+<p>Recording by itself:</p>
+<pre><code>replay autoRecord mode &lt;off/online/proxyConnected/playerConnected/health&gt;
+replay autoRecord health &lt;integer&gt;    for health mode: start at this health
+</code></pre>
+<p><code>online</code> records whenever the bot is in the world, <code>proxyConnected</code> whenever it's connected (queue too), <code>playerConnected</code> while someone is in control, and <code>health</code> when the bot gets hurt.</p>
+<h2 id="chat">Chat</h2>
+<h3 id="extrachat">extraChat</h3>
+<p>Tidies up the chat you see while playing on the bot, and can add something to what you say.</p>
+<pre><code>extraChat on/off
+extraChat hideChat on/off
+extraChat hideWhispers on/off
+extraChat hideDeathMessages on/off
+extraChat showConnectionMessages on/off      players joining and leaving
+extraChat insertClickableLinks on/off
+extraChat hide2b2tActionBarText on/off       hide 2b2t's text above the hotbar
+extraChat replace2b2tChatCommands on/off     /ignore, /togglechat and similar are saved on the bot instead of on 2b2t
+extraChat whisperCommand &lt;command&gt;           the server's whisper command (default msg)
+</code></pre>
+<p>Added to your messages:</p>
+<pre><code>extraChat prefix on/off
+extraChat prefix set &lt;prefix&gt;                such as &gt; for green text
+extraChat suffix on/off
+extraChat suffix set &lt;suffix&gt;
+extraChat suffix random on/off               random letters, to get past spam filters
+</code></pre>
+<h3 id="ignore">ignore</h3>
+<p>Hides a player's chat and death messages, in-game and in Discord. The list is kept on the bot, not on the server.</p>
+<pre><code>ignore add/del &lt;player&gt;
+ignore addAll &lt;player 1&gt;,&lt;player 2&gt;...
+ignore list
+ignore clear
+</code></pre>
+<h3 id="chathistory">chatHistory</h3>
+<p>Shows you the last few chat messages when you join the bot, so you can see what you just missed.</p>
+<pre><code>chatHistory on/off
+chatHistory seconds &lt;seconds&gt;        how far back (default 30)
+chatHistory maxCount &lt;maxCount&gt;      how many at most (default 10)
+chatHistory spectators on/off        for spectators too
+</code></pre>
+<h3 id="autoreply">autoReply</h3>
+<p>Answers whispers while nobody is playing on the bot. Each person gets one reply per cooldown.</p>
+<pre><code>autoReply on/off
+autoReply cooldown &lt;seconds&gt;    default 15
+autoReply message &lt;message&gt;
+</code></pre>
+<h3 id="antileak">antiLeak</h3>
+<p>Stops you from posting your coordinates in chat by accident, such as a mistyped Baritone command. It looks at messages with two or more numbers in them. With <code>rangeCheck</code> on, it only blocks one if a number is close to where you really are. With it off, it blocks them all. Commands and whispers aren't checked.</p>
+<p><code>rangeFactor</code> sets what counts as close. At 10 and with you at 500, 800, any number from 50 to 5000 or from 80 to 8000 is blocked.</p>
+<pre><code>antiLeak on/off
+antiLeak rangeCheck on/off
+antiLeak rangeFactor &lt;number&gt;    default 10
+</code></pre>
+<h3 id="spammer">spammer</h3>
+<p>Repeats messages in chat. It stops while someone is in control, unless you say otherwise. Alias: <code>spam</code></p>
+<blockquote>
+<p>⚠️ Spamming gets accounts muted. Keep the delay long. It comes with a few example messages, so <code>clear</code> those first.</p>
+</blockquote>
+<pre><code>spammer on/off
+spammer add &lt;message&gt;
+spammer addAt &lt;index&gt; &lt;message&gt;
+spammer addAll &lt;message 1&gt;,,&lt;message 2&gt;...
+spammer del &lt;index&gt;
+spammer list
+spammer clear
+spammer delayTicks &lt;int&gt;                  time between messages (default 200, or 10 seconds)
+spammer randomOrder on/off
+spammer appendRandom on/off               add random letters to each message
+spammer whisper on/off                    whisper players instead of using public chat
+spammer whilePlayerConnected on/off
+</code></pre>

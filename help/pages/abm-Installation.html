@@ -1,0 +1,29 @@
+<p>You need one machine that will run all your bots: a <strong>Windows</strong> PC or server, or a <strong>Linux</strong> VPS (Ubuntu or Debian).</p>
+<h2 id="windows">Windows</h2>
+<ol>
+<li>On GitHub, click <strong>Code → Download ZIP</strong> and unzip it where you want the manager to live, for example <code>C:\Aquarius\Aquarius-Bot-Manager</code>.</li>
+<li>Double-click <strong>Start Aquarius Bot Manager.bat</strong> and click <strong>Yes</strong> when Windows asks.</li>
+<li>Wait a minute while it downloads what it needs. Your browser then opens the setup page.</li>
+<li>Create your login. The setup page installs Java for the bots and offers <strong>Start at boot</strong>, so the manager comes back by itself after a restart.</li>
+</ol>
+<p>To open the manager again later, double-click the same file.</p>
+<p>The first start also prepares an empty <a href="#" data-help="abm-Database">database</a> in the background. It stays switched off until you want it.</p>
+<h2 id="linux">Linux</h2>
+<p>Connect to your VPS and run:</p>
+<pre><code class="language-bash">curl -fsSL https://raw.githubusercontent.com/aquariusnetwork9/Aquarius-Bot-Manager/main/install.sh | sudo bash
+</code></pre>
+<p>It installs everything, starts the dashboard and asks how you want to reach it:</p>
+<ul>
+<li><strong>SSH tunnel</strong> (recommended): the dashboard stays private. The installer prints the exact line to connect.</li>
+<li><strong>Public HTTPS</strong>: reach it from anywhere with a bookmark. Give it a domain name for a proper certificate.</li>
+</ul>
+<p>The manager starts by itself every time the VPS boots. Its first start also prepares an empty <a href="#" data-help="abm-Database">database</a>, switched off until you want it.</p>
+<h2 id="first-login">First login</h2>
+<p>The first time you open the dashboard, it asks you to create a login. Do that before anything else.</p>
+<p><img src="/help/img/setup.webp" alt="First-run setup" width="1200" height="806" loading="lazy" /></p>
+<p>There's a <strong>Skip</strong> button that runs the dashboard with no login. Only use it if nobody else can reach the machine.</p>
+<h2 id="updating">Updating</h2>
+<ul>
+<li><strong>Linux:</strong> Settings → System → <strong>Update manager now</strong> in the dashboard. An &quot;update available&quot; badge shows when there's a new version. Running the installer again works too.</li>
+<li><strong>Windows:</strong> download the new ZIP and unzip it over the old folder. Your bots, login and settings are kept. Then double-click the start file again.</li>
+</ul>

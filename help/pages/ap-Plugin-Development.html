@@ -1,0 +1,11 @@
+<p>Most things are already built in, but AquariusProxy can also load plugins: extra modules and commands in a <code>.jar</code> file.</p>
+<h2 id="install-a-plugin">Install a plugin</h2>
+<ol>
+<li>Put the <code>.jar</code> in the <code>plugins</code> folder next to AquariusProxy.</li>
+<li>Restart the bot. <code>plugins</code> lists what loaded.</li>
+</ol>
+<p>Plugins need the normal Java version of AquariusProxy (the one the launcher and Aquarius Bot Manager use).</p>
+<h2 id="zenithproxy-plugins">ZenithProxy plugins</h2>
+<p>Plugins made for ZenithProxy won't load as-is. Their author (or you) needs to rebuild them against AquariusProxy: the code stays the same apart from the package name (<code>com.zenith</code> becomes <code>com.aquarius</code>).</p>
+<h2 id="write-your-own">Write your own</h2>
+<p>Start from the <a href="https://github.com/aquariusnetwork9/aquariusproxy-plugin-template" target="_blank" rel="noopener">plugin template</a>: it's a working example with build instructions in its README. The AquariusProxy source (<a href="https://github.com/aquariusnetwork9/AquariusProxy/tree/1.21.4/src/main/java/com/aquarius/module" target="_blank" rel="noopener">modules</a>, <a href="https://github.com/aquariusnetwork9/AquariusProxy/tree/1.21.4/src/main/java/com/aquarius/command" target="_blank" rel="noopener">commands</a>) is the best reference.</p>

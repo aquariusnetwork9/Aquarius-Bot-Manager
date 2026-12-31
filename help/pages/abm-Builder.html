@@ -1,0 +1,109 @@
+<p>The <strong>Builder</strong> tab runs a bot's schematic builder from your browser. Upload a schematic from your computer or phone, look at it in 3D, check what materials it needs, then tell the bot where to build it and watch it go up.</p>
+<blockquote>
+<p>New in v4.1.1.</p>
+</blockquote>
+<p><img src="/help/img/builder.webp" alt="Builder tab" width="1102" height="1096" loading="lazy" /></p>
+<h2 id="opening-it">Opening it</h2>
+<p>Click <strong>👁</strong> on a bot's card, then the <strong>🏗 Builder</strong> tab.</p>
+<p>You can upload, preview and delete schematics on any bot. To build, the bot needs AquariusProxy with the Litematica builder, its viewer on and control turned on.</p>
+<h2 id="uploading-schematics">Uploading schematics</h2>
+<p>Drop files on the upload box, or click it to pick them from your device. They're saved in the bot's schematics folder, ready to build.</p>
+<div class="hlp-tw"><table>
+<thead>
+<tr>
+<th>File</th>
+<th>What happens</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>.litematic</strong> (Litematica)</td>
+<td>Saved as is. The bot builds it.</td>
+</tr>
+<tr>
+<td><strong>.nbt</strong> (structure block)</td>
+<td>Saved as is. The bot builds it.</td>
+</tr>
+<tr>
+<td><strong>.schem</strong> (WorldEdit, Sponge)</td>
+<td>Saved, and a copy is made as <strong>.nbt</strong> so the bot can build it.</td>
+</tr>
+<tr>
+<td><strong>.schematic</strong></td>
+<td>Same as .schem if it was saved by a newer tool. Very old pre-1.13 MCEdit files aren't supported: open them in a newer tool and save them as .schem or .litematic.</td>
+</tr>
+</tbody>
+</table></div>
+<p>Files up to 64 MB. If a name is already taken, the new file gets a number added. <strong>✕</strong> deletes a file from the bot.</p>
+<h2 id="3d-preview">3D preview</h2>
+<p>Click a schematic to see it in 3D with real Minecraft textures, for every block up to Minecraft 26.3.</p>
+<p><img src="/help/img/builder-preview.webp" alt="3D preview, layer by layer" width="1200" height="737" loading="lazy" /></p>
+<ul>
+<li><strong>Drag</strong> to turn it, <strong>right-drag</strong> or <strong>Shift-drag</strong> to move it, the <strong>wheel</strong> to zoom.</li>
+<li>The <strong>layer slider</strong> shows the build up to a layer, the way it will go up. <strong>▼ ▲</strong> step one layer at a time, <strong>Only</strong> shows just that layer, <strong>All</strong> shows everything again.</li>
+<li><strong>Click a block</strong> to see exactly what it is: its name, position, layer and state (which way it faces, and so on).</li>
+<li><strong>⛶</strong> opens the preview in its own tab.</li>
+<li>The <strong>textures</strong> menu switches between the 26.3 textures and the 1.21.4 ones the bot's server uses.</li>
+</ul>
+<p>Under the preview you see the size, the number of blocks, who made it and how many signs, chests and other block entities it has. If it uses blocks that don't exist in Minecraft 1.21.4, a warning lists them: the bot can't place those.</p>
+<p>Very big schematics (over about 24 million cells, air included) are too big to show in 3D. They still upload and the bot can still build them.</p>
+<p><strong>First time on a new install:</strong> if the 26.3 textures aren't there yet, the owner sees a <strong>Build 26.3 textures</strong> button. It downloads the game files from Mojang and makes the textures on your machine in a minute or two. Nothing to install.</p>
+<h2 id="materials">Materials</h2>
+<p><img src="/help/img/builder-2.webp" alt="Materials and build settings" width="1102" height="1096" loading="lazy" /></p>
+<p>Every item the build needs, with:</p>
+<ul>
+<li><strong>Need</strong>: how many in total.</li>
+<li><strong>Has</strong>: how many the bot is carrying.</li>
+<li><strong>Missing</strong>: what you still have to bring, in red.</li>
+<li><strong>As stacks</strong>: the missing amount as shulkers and stacks of 64.</li>
+</ul>
+<p><strong>Copy missing</strong> puts the missing items on your clipboard as a shopping list. The table counts what the bot carries, not what's in chests.</p>
+<h2 id="building">Building</h2>
+<ul>
+<li><strong>Load</strong> puts the selected schematic in the builder.</li>
+<li><strong>Build origin</strong>: where the schematic's lowest corner goes. <strong>Bot's position</strong> uses where the bot stands now, or type the coordinates and click <strong>Set</strong>.</li>
+<li><strong>▶ Start</strong>, <strong>❚❚ Pause</strong> and <strong>■ Stop</strong>. The switch at the top arms or disarms the builder.</li>
+<li>The bar at the top shows how many blocks are placed, how many were skipped, the speed and the time left.</li>
+</ul>
+<p>Settings:</p>
+<ul>
+<li><strong>Out of a material</strong>: <strong>pause</strong> and send an alert, or <strong>continue</strong> and skip those blocks.</li>
+<li><strong>Skip missing blocks</strong>: while paused for materials, skip the next few missing blocks, or all of them.</li>
+<li><strong>Scaffold block</strong>: the block the bot climbs on. It's removed at the end.</li>
+<li><strong>Reach</strong>: how far the bot places blocks, 2 to 6.</li>
+<li><strong>Storage area</strong>: two corners of the room with your materials. Without one, the bot uses chests near the build.</li>
+<li><strong>Empties chest</strong>: where empty shulkers go.</li>
+<li><strong>Shulkers carried per trip</strong>, <strong>Take from loose chest stacks</strong>, <strong>Take from shulkers</strong> and <strong>Ender chest overflow</strong>.</li>
+<li><strong>Search radius</strong>: how far it looks for chests when no storage area is set.</li>
+</ul>
+<p>New in v4.2 (needs AquariusProxy 6.1):</p>
+<ul>
+<li><strong>Fast placing</strong>: plain blocks go down several at a time, about three times faster.</li>
+<li><strong>Pause after each block</strong>: for blocks placed one at a time. Lower is faster.</li>
+<li><strong>Fly with an elytra</strong> and <strong>Fly when</strong>: fly with an elytra and rockets instead of climbing on scaffold, when the spot is at least that far away or that far up. For big builds that stand on the ground, use 200 and 64.</li>
+<li><strong>Take just what's needed at the storage</strong>: when it needs only a little from a shulker, it opens the shulker at the storage and leaves it there for others.</li>
+<li><strong>Hand back half-used shulkers</strong>: on each trip it puts back shulkers it needs less than half of, after taking its share.</li>
+<li><strong>Craft what runs out</strong>: makes planks from logs, and stairs, doors and the like, from what it carries. Give it a crafting table.</li>
+<li><strong>Extra shulkers per trip</strong>: with ender chest overflow on, how many extra shulkers go in its ender chest. It needs an ender chest and a silk-touch pickaxe.</li>
+<li><strong>Material check</strong>: compares what's left to build with what's in storage, and with what the other bots carry on a shared build. It lists anything short.</li>
+</ul>
+<h2 id="convert-split-and-build-with-several-bots">Convert, split and build with several bots</h2>
+<p>New in v4.2. Needs AquariusProxy 6.1.</p>
+<ul>
+<li><strong>Convert selected</strong>: saves a copy of the selected file as .litematic, .schem or .nbt.</li>
+<li><strong>Split selected</strong>: cuts a huge build into parts that several bots can share. Set the blocks per part (about 3,000 to 6,000 works well). You can leave out natural terrain, list extra blocks to leave out, or split only an area. <strong>Progress</strong> shows how far it got.</li>
+<li><strong>Series</strong>: pick the parts folder and click <strong>Use on this bot</strong> on every bot that should help. <strong>Status</strong> shows which bot builds which part, <strong>Materials</strong> counts everything the whole build needs, and <strong>Reset</strong> makes every part free again.</li>
+<li><strong>Fleet name</strong> and <strong>Schematics folder</strong>: give each bot its own name and all of them the same folder.</li>
+</ul>
+<p>Set the build origin once, on one bot. Give every bot the same storage area, then press <strong>▶ Start</strong> on each.</p>
+<p>How well it goes depends mostly on how many different blocks the build uses. Big, simple builds like floors, walls and signs go fast with several bots. Big, detailed builds work but take hours: about 3 hours for a 64,000-block castle with 10 bots. Small builds are best left to one bot. See <a href="#" data-help="ap-Litematica#what-to-expect">what to expect</a> on the AquariusProxy wiki for tips.</p>
+<h2 id="ghost-in-the-live-3d-view">Ghost in the live 3D view</h2>
+<p><strong>👻 Ghost in 3D</strong> opens the POV tab with the loaded schematic drawn where it will be built:</p>
+<ul>
+<li><strong>blue</strong> for blocks still to place,</li>
+<li><strong>red</strong> where a different block is in the way.</li>
+</ul>
+<p><img src="/help/img/builder-ghost.webp" alt="Ghost of the build in the live 3D view" width="1200" height="737" loading="lazy" /></p>
+<p>The <strong>Ghost</strong> button in the 3D view turns it on and off. The corner shows how many blocks are left to place and how many are wrong.</p>
+<h2 id="who-can-use-it">Who can use it</h2>
+<p>The owner and admins always can. Other users need the <strong>Schematic Builder</strong> permission on that bot to upload, delete or run the builder. Set it on the <strong>Users</strong> page. Anyone who can view the bot can look at the files, the preview and the materials.</p>

@@ -1,0 +1,13 @@
+<p>Makes kit shulkers in bulk. Show it one example kit and it copies it exactly (same items, same amounts, same slots) until it runs out of shulkers or materials.</p>
+<p>Command: <code>.km</code></p>
+<blockquote>
+<p>🖥 <strong>Easier from your browser:</strong> in <a href="#" data-help="abm-Home">Aquarius Bot Manager</a>, open the bot's <a href="#" data-help="abm-Control-Surface">Control Surface</a> and pick <strong>Kit Builder</strong> to turn it on and change its settings with switches and fields. You edit kit templates there too.</p>
+</blockquote>
+<h2 id="set-it-up">Set it up</h2>
+<ol>
+<li>Around one floor, within reach, set up: a chest of <strong>empty shulkers</strong>, an <strong>empty chest</strong> for finished kits, and chests with the <strong>materials</strong>.</li>
+<li>Place your <strong>example kit</strong> shulker on the floor near the bot and run <code>.km template auto</code>. (Or point it at a placed shulker or a chest holding one with <code>.km template &lt;x&gt; &lt;y&gt; &lt;z&gt;</code>.)</li>
+<li>Stand on the floor and run <code>.km on</code>. <code>.km status</code> shows what it found.</li>
+</ol>
+<p>It works as fast as 2b2t allows without getting kicked: a full 27-slot kit takes about 8 seconds. It never uses its own pickaxe as kit material.</p>
+<p>If your chests can't fill every slot, <code>.km partial on</code> builds the kit anyway with the gaps left empty. <code>.km maxkits &lt;n&gt;</code> stops after that many. More options: <a href="#" data-help="ap-Commands-AquariusProxy#kitmaker">Command Reference</a>.</p>

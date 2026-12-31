@@ -1,0 +1,35 @@
+<p>Rolls new villagers until they sell what you want. It breaks and replaces a villager's workstation, reads the new offers, and repeats until something on your list shows up. Then it buys that trade once, so the villager keeps it for good, and goes on to the next villager.</p>
+<p>Command: <code>.villagerroller</code> (also <code>.roller</code>)</p>
+<blockquote>
+<p>🖥 <strong>Easier from your browser:</strong> in <a href="#" data-help="abm-Home">Aquarius Bot Manager</a>, open the bot's <a href="#" data-help="abm-Control-Surface#villager-roller">Control Surface</a> and pick <strong>Villager Roller</strong>. You click the books you want, and see every villager it works on and what it found.</p>
+</blockquote>
+<h2 id="set-it-up">Set it up</h2>
+<ol>
+<li>Put unemployed villagers, or librarians that have never traded, next to a lectern each. A villager that can't walk away works best.</li>
+<li>Stand the bot within reach of the lecterns. By default it looks 6 blocks around itself.</li>
+<li>Give it an axe, one or two spare lecterns, loose emeralds and a few books.</li>
+<li>Say what you want:
+<ul>
+<li><code>.roller want mending</code>: the highest level, at any price, from one villager.</li>
+<li><code>.roller want protection 4 20 2</code>: level 4, for 20 emeralds at most, from two villagers.</li>
+</ul>
+</li>
+<li><code>.roller scan</code> shows which villagers it would roll. It doesn't touch anything.</li>
+<li><code>.roller on</code>. It stops when the list is complete or there are no villagers left.</li>
+</ol>
+<p><code>.roller list</code> shows your list and what it found. <code>.roller offers</code> shows everything you can ask for.</p>
+<h2 id="villagers-it-leaves-alone">Villagers it leaves alone</h2>
+<ul>
+<li>Any that have traded before. Their offers are fixed.</li>
+<li>Any that already sell something on your list.</li>
+<li>Any that sell a book at its highest level. <code>.roller keepGood off</code> rolls those too, and <code>.roller force &lt;x&gt; &lt;y&gt; &lt;z&gt;</code> rolls just the one at that workstation.</li>
+</ul>
+<p>To roll only certain villagers, name their workstations with <code>.roller station add &lt;x&gt; &lt;y&gt; &lt;z&gt;</code>.</p>
+<h2 id="good-to-know">Good to know</h2>
+<ul>
+<li><strong>Not locked:</strong> without enough loose emeralds or a book, the bot can't buy the trade it found. Give it what's missing and turn it on again. Don't break that lectern before then, or the offer is gone.</li>
+<li><strong>Other trades:</strong> <code>.roller workstation fletching_table</code> and <code>.roller want stick</code> finds villagers that buy sticks. Any workstation works.</li>
+<li><strong>2b2t sometimes ignores a click on a villager.</strong> The bot clicks again, and rolls again if the villager stays silent.</li>
+<li>It waits while the <a href="#" data-help="ap-VillagerTrader">VillagerTrader</a> is on, so turn that off first.</li>
+</ul>
+<p>More options: <a href="#" data-help="ap-Commands-AquariusProxy#villagerroller">Command Reference</a>.</p>

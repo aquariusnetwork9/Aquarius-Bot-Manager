@@ -1,0 +1,63 @@
+<p>For flying, see <a href="#" data-help="ap-ElytraPilot">ElytraPilot</a>.</p>
+<h2 id="walking-pathfinder">Walking (pathfinder)</h2>
+<p>The bot walks, mines and builds its way around using a built-in version of Baritone. Command: <code>.b</code></p>
+<ul>
+<li><code>.b goto &lt;x&gt; &lt;z&gt;</code> or <code>.b goto &lt;x&gt; &lt;y&gt; &lt;z&gt;</code>: walk somewhere.</li>
+<li><code>.b goto &lt;waypoint&gt;</code>: walk to a saved waypoint. <code>waypoints add &lt;name&gt;</code> saves the spot the bot stands on.</li>
+<li><code>.b walk &lt;x&gt; &lt;y&gt; &lt;z&gt;</code>: walk there without breaking or placing a single block.</li>
+<li><code>.b follow &lt;player&gt;</code>: follow someone.</li>
+<li><code>.b mine &lt;block&gt;</code>: mine a block type.</li>
+<li><code>.b stop</code>: stop.</li>
+</ul>
+<p><code>.b goto</code> digs and builds when that's the shorter way. Inside a base, use <code>.b walk</code>: it opens doors and gates, and if there's no open way it stays where it is and says so. <code>.b walk outside</code> walks to the nearest spot with open sky.</p>
+<h3 id="difficult-terrain">Difficult terrain</h3>
+<p>The bot plans its way ahead and weighs walking around something against digging through it or bridging over it. In caves, the nether and mountains it finds ways it would miss by just heading for the target.</p>
+<ul>
+<li><strong>It tells you when there's no way.</strong> If the target is sealed off, you hear that right away instead of watching the bot wander.</li>
+<li><strong>It remembers the terrain it has seen</strong> and uses that to plan long walks. Every bot has its own memory, and it's gone when the bot restarts.</li>
+</ul>
+<p>Two things are off until you allow them:</p>
+<div class="hlp-tw"><table>
+<thead>
+<tr>
+<th>Command</th>
+<th>What it does</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>.b allowSwim on</code></td>
+<td>Swim under water instead of only along the surface. The bot keeps track of its air and comes up in time. A Respiration helmet lets it stay down longer.</td>
+</tr>
+<tr>
+<td><code>.b maxDamage &lt;health&gt;</code></td>
+<td>Take a drop that hurts when it saves enough time. The number is how much health one route may cost; a heart is 2. <code>0</code> turns it off.</td>
+</tr>
+<tr>
+<td><code>.b minHealth &lt;health&gt;</code></td>
+<td>With <code>maxDamage</code>: never plan a drop that would leave the bot with less than this (default 10).</td>
+</tr>
+</tbody>
+</table></div>
+<h2 id="travel-door-to-door">Travel: door to door</h2>
+<p>Travel takes the bot from one place to another, for example from your farm to your pearl room, <strong>without breaking a block</strong>.</p>
+<ol>
+<li>Stand the bot where you want it to end up and save the spot: <code>waypoints add pearls</code>.</li>
+<li>From anywhere in the same dimension: <code>travel to pearls</code>.</li>
+</ol>
+<p>If there's an open way, it walks. If not, it walks outside, flies with its elytra, lands softly somewhere it can walk in from, and walks to the exact block. On the way it opens wooden doors, gates, hatches over ladders, and iron doors that have a button, lever or pressure plate.</p>
+<ul>
+<li><code>travel to &lt;x&gt; &lt;y&gt; &lt;z&gt;</code> or <code>travel to &lt;x&gt; &lt;z&gt;</code> works without a saved place.</li>
+<li><code>travel landing &lt;place&gt; &lt;x&gt; &lt;y&gt; &lt;z&gt;</code> picks where it lands for that place. The spot needs open sky above it. <code>travel landing &lt;place&gt; clear</code> lets the bot choose again.</li>
+<li><code>travel stop</code> ends the trip.</li>
+</ul>
+<p>For the flight it needs an elytra and fireworks. If it can't get out or in without breaking something, it stops and tells you why. For long trips through the nether, use <a href="#" data-help="ap-ElytraPilot#long-trips">ElytraPilot</a>.</p>
+<h2 id="bubble-columns">Bubble columns</h2>
+<p>The pathfinder rides bubble columns by itself: soul sand columns up, magma columns down. Just use <code>.b goto</code> as normal. Aim for a solid block at the top or bottom, not the column itself. It can overshoot a little when stepping off.</p>
+<h2 id="boats">Boats</h2>
+<p>The bot can drive a boat across open water. Command: <code>.boat</code></p>
+<ol>
+<li>Get the bot within about 8 blocks of a boat and run <code>.boat mount</code>.</li>
+<li><code>.boat goto &lt;x&gt; &lt;z&gt;</code>: it steers there and stops.</li>
+</ol>
+<p>Open water only: it doesn't steer around islands. <code>.boat stop</code> stops; <code>fwd</code>, <code>back</code>, <code>left</code> and <code>right</code> steer by hand.</p>

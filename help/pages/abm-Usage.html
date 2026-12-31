@@ -1,0 +1,113 @@
+<p><img src="/help/img/dashboard.webp" alt="Dashboard" width="1200" height="750" loading="lazy" /></p>
+<h2 id="the-dashboard">The dashboard</h2>
+<p>Each bot is a <strong>card</strong> showing its status, CPU and memory, with start, stop and restart buttons. The coloured bar on the left tells you its state at a glance: green in game, yellow in queue, orange reconnecting, red offline or crashed, grey stopped.</p>
+<p>The <strong>C / D</strong> button connects a running bot to its server (<strong>C</strong>, green) or disconnects it (<strong>D</strong>, red). Disconnecting asks first, because a bot that leaves the queue loses its place. While a bot starts, stops or connects, its buttons show a spinner until it settles.</p>
+<p><img src="/help/img/card.webp" alt="A bot card" width="442" height="243" loading="lazy" /></p>
+<p>Above the cards, <strong>search</strong>, <strong>Filter</strong> and <strong>Sort</strong> narrow down a big list, and stay pinned under the header as you scroll. Your choice is remembered.</p>
+<p>The main buttons:</p>
+<ul>
+<li><strong>➕ Add Bot</strong>: add a new bot. Name it, pick AquariusProxy or ZenithProxy, and it sets everything up. For AquariusProxy you can also pick the <a href="#" data-help="abm-Usage#java-or-native">build</a>.</li>
+<li><strong>🌐 Proxies</strong>: give bots their own IPs. See <a href="#" data-help="abm-Proxies">Proxies</a>.</li>
+<li><strong>📁 Files</strong>: browse and edit the bots' files.</li>
+<li><strong>🖥 Boxes</strong>: your other servers. See <a href="#" data-help="abm-Multi-VPS-Controller">Multi-VPS Controller</a>.</li>
+<li><strong>🔗 Connect</strong>: your dashboard address and a one-click reconnect shortcut.</li>
+<li><strong>⚙ Settings</strong>: looks, alert levels, console buttons, updates and backups.</li>
+<li><strong>▶ Start all / ⟳ Restart all</strong>.</li>
+</ul>
+<p>Press <strong>Ctrl-K</strong> anywhere to search for a bot or page.</p>
+<h2 id="jobs">Jobs</h2>
+<p>A card shows what its bot is working on, for example crafting, enchanting, building or mining, and how the last job ended:</p>
+<ul>
+<li><strong>✔ finished</strong> (green): the bot did what you asked. The line goes away after a day.</li>
+<li><strong>⚠ stopped early</strong> (orange): something needs you. The line says why, for example materials ran out or the output chest is full, and stays until you close it with <strong>×</strong>.</li>
+<li><strong>⏸ waiting</strong>: the bot goes on by itself, for example when villagers restock.</li>
+</ul>
+<p>Point at the line for details. <strong>Filter → Job</strong> finds every bot that's working, finished or stopped early. To hear about it on your phone, see <a href="#" data-help="abm-Notifications">Notifications</a>. Needs the next AquariusProxy release.</p>
+<h2 id="history">History</h2>
+<p><strong>🕘 History</strong> in the sidebar shows what happened while you weren't looking. Only the owner and admins see it.</p>
+<p><img src="/help/img/history.webp" alt="History" width="1200" height="480" loading="lazy" /></p>
+<p><strong>Needs attention</strong> at the top lists bots that need you now: crashed, a job stopped early, can't log in, keeps failing to get back in, or a proxy problem. The buttons take you to the fix.</p>
+<p>The timeline below keeps 30 days:</p>
+<ul>
+<li><strong>Connection</strong>: each disconnect with its reason, how long the bot was gone and how often it tried, and how long it waited in the queue. When many bots drop together, they're one line. Click <strong>show</strong> to open it.</li>
+<li><strong>Deaths &amp; crashes</strong>: also restarts and failed logins.</li>
+<li><strong>Jobs</strong>: finished, or stopped early and why. See <a href="#" data-help="abm-Usage#jobs">Jobs</a>.</li>
+<li><strong>Proxies</strong>: replaced proxies and new proxy logins.</li>
+<li><strong>People</strong>: who started, stopped, connected or changed a bot in the dashboard, and who took control of it in game. Commands are counted but never stored, because they can contain passwords.</li>
+</ul>
+<p>Click a bot's name to see only that bot, or open <strong>⋯ → History</strong> on its card. The history is a file next to <code>instances.json</code> (<code>instances.json.history.db</code>). Delete it while the manager is stopped to start over.</p>
+<h2 id="a-bots-drawer">A bot's drawer</h2>
+<p>Click <strong>⋯</strong> on a card to open its drawer:</p>
+<ul>
+<li><strong>Console</strong>: the bot's live console. Type commands, or use the quick buttons (Reconnect, Disconnect, Status; change them in Settings → Console). Suggestions pop up as you type; Tab completes.</li>
+<li><strong>Config</strong>: the bot's settings as switches and fields. <strong>Save</strong>, or <strong>Save &amp; Restart</strong> to apply them now.</li>
+<li><strong>Limits</strong>: cap how much memory (and on Linux, CPU) the bot may use.</li>
+</ul>
+<p>The <strong>👁</strong> button on a card opens the live viewer: the 3D view, map, inventory, the <a href="#" data-help="abm-Control-Surface">Control Surface</a>, the <strong>🛠 Crafter</strong> tab (<a href="#" data-help="abm-AutoCrafter">AutoCrafter</a>), the <strong>🏗 Builder</strong> tab (<a href="#" data-help="abm-Builder">Builder</a>) and the <strong>🏷 Rename / Bundles</strong> tab (<a href="#" data-help="abm-Rename-and-Bundles">Rename and Bundles</a>). To watch several bots at once, open the <strong>▣ Cam Wall</strong> (<a href="#" data-help="abm-Cam-Wall">Cam Wall</a>).</p>
+<p><img src="/help/img/console.webp" alt="Console" width="1200" height="938" loading="lazy" /></p>
+<h3 id="3d-textures">3D textures</h3>
+<p>The 3D view uses the textures of the bot's own Minecraft version. When this machine doesn't have them yet, you see a basic view with a note, and an owner or admin can build them with one click. It downloads the game files from Mojang (about 100 MB) and takes a minute or two, once per version.</p>
+<h2 id="java-or-native">Java or native</h2>
+<p>AquariusProxy comes in two builds. Both have the same modules and settings.</p>
+<div class="hlp-tw"><table>
+<thead>
+<tr>
+<th>Build</th>
+<th>Good for</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>Java</strong></td>
+<td>Everything, including extra plugin jars.</td>
+</tr>
+<tr>
+<td><strong>Native</strong></td>
+<td>Less memory per bot, and no Java needed. It can't load plugin jars.</td>
+</tr>
+</tbody>
+</table></div>
+<p>Pick one under <strong>Build</strong> when you deploy a bot. To change it later, click <strong>⇄ Native</strong> or <strong>⇄ Java</strong> next to the version on the bot's card. The new build is downloaded first, then the bot stops, switches, and starts again if it was running. A bot that was in game goes back in by itself; one in the 2b2t queue loses its place. Its settings and login stay. If the new build doesn't start on your machine, the old one comes back by itself. If something else looks wrong, <strong>Roll back</strong> in the same window brings the old build back.</p>
+<p>A bot's card says <strong>native</strong> next to its version when it runs that build.</p>
+<h2 id="routines">Routines</h2>
+<p>A routine runs jobs one after the other, and each step starts when the job before it is done. For example: craft torches, go to the storage, build kits, go to the villagers, trade.</p>
+<p>Open it with <strong>⋯ → Routines</strong> on the bot's card.</p>
+<p><img src="/help/img/routines.webp" alt="Routines" width="759" height="1000" loading="lazy" /></p>
+<ol>
+<li>Type a name and click <strong>New routine</strong>.</li>
+<li>Pick a step and click <strong>Add</strong>. Repeat for every step.</li>
+<li>Click <strong>Start</strong>. The page shows which step the bot is on, and so does its card.</li>
+</ol>
+<p><strong>Steps</strong>: go to a place, craft, enchant, build kits, make bundles, rename, refill gear, scan the stash, trade, roll villagers, mine, build, wait, log out, or any other command. The jobs use the settings from the Control Surface, so set those up first. Places are the bot's own waypoints: <code>waypoints add storage</code> saves the spot it stands on.</p>
+<p>For each step you can set:</p>
+<ul>
+<li>a time limit: the job is switched off after that time and the next step starts. Useful for mining, which may never end by itself.</li>
+<li>what happens if it fails: stop the routine, or go on with the next step.</li>
+</ul>
+<p><strong>How often</strong>: once, a number of rounds, or until you stop it, with a pause between rounds. <strong>Every day at</strong> starts it by itself.</p>
+<ul>
+<li>After a disconnect or a restart of the bot, the routine goes on where it was.</li>
+<li>If the bot dies, or you switch the job off yourself, the routine stops.</li>
+<li>One routine runs at a time, and it only starts when no other job is running.</li>
+<li><strong>Skip step</strong> goes on with the next step, <strong>▶</strong> next to a step starts from there.</li>
+</ul>
+<p>Routines need the next AquariusProxy release and the bot's live viewer on. In Discord or the console they are the bot's <code>routine</code> command.</p>
+<h2 id="timers-and-crash-restart">Timers and crash restart</h2>
+<p>Every bot has its own <strong>Timers</strong> tab: <strong>⋯ → Timers</strong>.</p>
+<p><img src="/help/img/timers.webp" alt="Timers" width="760" height="977" loading="lazy" /></p>
+<ul>
+<li><strong>Restart after a crash</strong>: if the bot's program dies, the manager starts it again and puts it back in game. You pick how many times in a row it tries. You get an alert each time, and another one when it gives up. The ↻ on the bot's card is the same switch. A bot you stopped, or shut down with <code>shutdown</code>, stays down.</li>
+<li><strong>Restart on a schedule</strong>: pick a time and the days. The manager waits until the bot is offline before it restarts it, so the bot never loses its place in the queue.</li>
+<li><strong>Commands on a timer</strong>: every day at a time, every few minutes, hours or days, once, or when something happens, such as the bot getting in game or dying. The bot runs these itself, also when the manager is closed. They are the same as its <code>tasks</code> command. Needs the next AquariusProxy release.</li>
+<li><strong>Online at set times</strong>: the bot queues early enough to be in game at the times you pick.</li>
+</ul>
+<p>The first two belong to the manager and work for every bot. The other two need the bot running with its live viewer on.</p>
+<h2 id="monitoring">Monitoring</h2>
+<p>The bar at the top shows the machine's CPU, memory and disk. Each card shows its bot's share. Bars turn yellow, then red, past the levels you set in <strong>Settings → Monitoring</strong>.</p>
+<h2 id="appearance">Appearance</h2>
+<p><strong>Settings → Appearance</strong> has 11 colour themes, an accent colour, fonts, a background image, text sizes up to 3× and several layouts, including a sidebar. Users and share links can pick their own look from <strong>🎨 Appearance</strong>.</p>
+<p><img src="/help/img/appearance.webp" alt="Appearance" width="1200" height="1163" loading="lazy" /></p>
+<h2 id="closing-the-browser">Closing the browser</h2>
+<p>Your bots keep running when you close the tab, turn off your PC or lose your connection. Just open the dashboard again.</p>
+<p>If you reach it through an SSH tunnel, that tunnel ends when your PC restarts. <strong>🔗 Connect</strong> has a reconnect shortcut you can download: double-click it to open the tunnel and the dashboard together.</p>
+<p>If the server itself restarts, the manager and every bot with autostart (★ on its card) come back by themselves.</p>

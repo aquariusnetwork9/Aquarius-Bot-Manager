@@ -1,0 +1,52 @@
+<p>A Discord channel where people pull their own pearl. They link their Minecraft account once, then type <code>/pearl</code> whenever they want to be teleported to their pearl. They can't control anything else, and nobody can pull somebody else's pearl.</p>
+<p>It uses the pearls stored with <a href="#" data-help="ap-PearlPlus">PearlPlus</a>.</p>
+<h2 id="set-it-up">Set it up</h2>
+<p>You need a running <a href="#" data-help="ap-Commands-Discord#discord">Discord bot</a> and the manager role.</p>
+<ol>
+<li>Make a channel for it. <strong>Don't use the command channel</strong>: anyone who can type there can control the bot.</li>
+<li><code>.pearlchannel channel &lt;channel id&gt;</code></li>
+<li><code>.pearlchannel role add &lt;role id&gt;</code>: people with this role can use it. Add as many roles as you like.</li>
+<li><code>.pearlchannel on</code></li>
+</ol>
+<p><code>.pearlchannel panel</code> does the same with buttons.</p>
+<p>If it says that Discord refused the slash commands, invite your Discord bot again with the <code>applications.commands</code> scope ticked. You don't have to remove it first.</p>
+<h2 id="for-members">For members</h2>
+<div class="hlp-tw"><table>
+<thead>
+<tr>
+<th>Command</th>
+<th>What it does</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>/link &lt;name&gt;</code></td>
+<td>Link a Minecraft account. You get a code to whisper to the bot in game, from that account. It works once, for 10 minutes</td>
+</tr>
+<tr>
+<td><code>/pearl</code></td>
+<td>Pull your pearl. With more than one, you pick from a list</td>
+</tr>
+<tr>
+<td><code>/pearls</code></td>
+<td>Your stored pearls</td>
+</tr>
+<tr>
+<td><code>/accounts</code></td>
+<td>Your linked accounts</td>
+</tr>
+<tr>
+<td><code>/unlink &lt;name&gt;</code></td>
+<td>Remove one</td>
+</tr>
+</tbody>
+</table></div>
+<p>You have to be online on the server with the linked account. If you aren't, the pearl stays where it is. Never whisper a code that somebody else gave you: it would link your account to their Discord.</p>
+<h2 id="looking-after-it">Looking after it</h2>
+<ul>
+<li><code>.pearlchannel links</code>: who has linked what.</li>
+<li><code>.pearlchannel unlink &lt;minecraft name&gt;</code> and <code>.pearlchannel unlinkUser &lt;discord user id&gt;</code> remove links.</li>
+<li><code>.pearlchannel maxAccounts &lt;1-25&gt;</code>: accounts per person (default 10).</li>
+<li><code>.pearlchannel cooldown &lt;seconds&gt;</code>: wait between pulls (default 30).</li>
+</ul>
+<p>To pull a pearl for somebody else, use <code>.pp load &lt;name&gt; &lt;id&gt;</code> in the command channel.</p>

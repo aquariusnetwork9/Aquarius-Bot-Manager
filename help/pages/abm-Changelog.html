@@ -1,0 +1,258 @@
+<p>Downloads are on the <a href="https://github.com/aquariusnetwork9/Aquarius-Bot-Manager/releases" target="_blank" rel="noopener">Releases page</a>. Your version shows in the dashboard header.</p>
+<h2 id="next-release-on-the-dev-branch">Next release (on the dev branch)</h2>
+<p><strong>Security</strong></p>
+<ul>
+<li>Users and share links no longer see a bot's passwords and tokens (Discord token, database and Redis passwords, proxy login, PearlPlus API token). Those fields show blank, saving a config keeps them, and only you can change them.</li>
+<li>A share link or user can only reach the bots they were given. Before, a crafted link could reach another bot's live view and console.</li>
+<li>On Windows the manager's own passwords and tokens (proxy passwords, Webshare key, Discord board token, tunnel tokens) are encrypted on disk with the machine's key. Moving to another machine: use <strong>Settings → System</strong> backup (<a href="#" data-help="abm-Security#passwords-and-tokens">guide</a>).</li>
+<li>Stronger password hashing; existing logins are upgraded the next time each person logs in.</li>
+<li>Behind a Cloudflare tunnel, the wrong-password lockout counts each visitor separately, and the login cookie is only sent over HTTPS.</li>
+<li>The dashboard can't be shown inside another website's frame.</li>
+</ul>
+<p><strong>Mask coordinates works everywhere</strong> (<a href="#" data-help="abm-Control-Surface#masking-coordinates">guide</a>)</p>
+<ul>
+<li>One button hides coordinates on every page: dashboard, console, config, live viewer, Control Surface, live map, 3D view and Cam Wall. Before, it only covered some boxes on the Control Surface.</li>
+<li>It stays on after a reload and applies to all open tabs.</li>
+<li>The live map hides the world map, grid and highways while coordinates are masked.</li>
+</ul>
+<p><strong>Faster crafting and kit making</strong> (comes with the next AquariusProxy release; nothing to set in ABM)</p>
+<ul>
+<li>The bot crafts and makes kits as fast as 2b2t allows, staying 10% under the click limit that gets players kicked. On 2b2t, 576 iron ingots became blocks in 9 seconds instead of 41.</li>
+<li>Kit Builder: the overview rows now show and edit the bot's real settings (template chest, radius, matching, max kits, partial kits, pausing near players, disconnect when done). Before, they showed sample values. The sample <strong>Pacing</strong> rows are gone.</li>
+<li>Kit Builder's header line shows the bot's real state instead of a sample.</li>
+<li><strong>💾 Save</strong> no longer says settings are saved locally: settings apply the moment you change them.</li>
+<li>Control Surface links can open a module directly with <code>&amp;m=&lt;module&gt;</code>.</li>
+<li>Crafter tab: new <strong>Copy armor trim templates</strong> option. Click the trims you want (or <strong>All</strong>), set how many of each, and the bot copies them all, instead of adding each template by name. Includes the netherite upgrade.</li>
+</ul>
+<p><strong>Auto Enchanter card is live</strong> (the header, station and plan need the next AquariusProxy release; the settings work now)</p>
+<ul>
+<li>Every setting on the card is the bot's real value and changes it on the spot: scan area, enchantment choices for armor, boots, swords, axes, tools, bows, crossbows, tridents and maces, curses, XP bottles, limits and safety. Before, they were sample values.</li>
+<li>New choice <strong>Build without books it doesn't have</strong>: the bot leaves off enchantments the station has no book for, instead of stopping.</li>
+<li>The header shows what the bot is doing (gathering books, anvil step 3 of 6 on the boots, paused and why, done).</li>
+<li>The station panel shows where it found the gear chest, the anvil, the finished-gear chest, the book chests and the XP bottles.</li>
+<li><strong>Enchant plan</strong> lists every item type with the enchantments it gets, the anvil levels it costs, and which books the station is missing.</li>
+<li><strong>⟳ Rescan station</strong> looks at the station without enchanting anything. <strong>▶ Run enchanter</strong> also restarts a paused run.</li>
+</ul>
+<p><strong>Villager Roller</strong> (<a href="#" data-help="abm-Control-Surface#villager-roller">guide</a>) — new module on the Control Surface (needs the next AquariusProxy release)</p>
+<ul>
+<li>The bot breaks and replaces a villager's lectern until the villager sells a book you want, buys it once so the trade stays, and goes on to the next villager.</li>
+<li><strong>Wanted</strong> list: for each book the level, the highest price and how many villagers should sell it, with what it costs and how rare it is. <strong>＋ Popular books</strong> adds twelve common ones, <strong>Lowest prices</strong> and <strong>Any price</strong> set every price at once.</li>
+<li>Other workstations work too, for example a fletching table for stick trades.</li>
+<li>Shows every villager it works on, what it found and where, and the last offers it read.</li>
+<li>When the server doesn't answer a click on a villager, the bot clicks again, and rolls again if it stays silent.</li>
+<li>Villagers that have traded or already sell a max-level book are left alone.</li>
+</ul>
+<p><strong>Villager Trading</strong></p>
+<ul>
+<li>Every trade in the <strong>Trades</strong> list has its own on/off switch. A trade whose group is off is greyed out and says so.</li>
+<li>When no trade is on, the panel says why the trader stands still. With the next AquariusProxy release the bot says it too, in its log and its reply to <code>trader on</code>.</li>
+<li>The header shows how many of your trades are on instead of a sample text.</li>
+</ul>
+<p><strong>Native build of AquariusProxy</strong> (<a href="#" data-help="abm-Usage#java-or-native">guide</a>) (comes with the next AquariusProxy release)</p>
+<ul>
+<li><strong>🚀 Deploy</strong> and <strong>⇪ Aquarius</strong> (migrate from ZenithProxy) can use the native build: no Java and less memory. It can't load plugin jars.</li>
+<li><strong>⇄ Native</strong> and <strong>⇄ Java</strong> on a bot's card switch an existing bot. The new build is downloaded before the bot stops, its settings and login stay, and <strong>Roll back</strong> brings the old build back.</li>
+<li>Scanning for existing bots finds native ones too.</li>
+</ul>
+<p><strong>Switching and migrating</strong></p>
+<ul>
+<li>A bot that was in game goes back in by itself after a switch, a migration or a roll back. A stopped bot stays stopped.</li>
+<li>When the new build doesn't start on your machine, the old one comes back by itself.</li>
+<li><strong>Roll back</strong> keeps launch settings you changed since the switch, such as the memory limit. The bot's settings at that moment are saved in a <code>prerollback-…</code> folder first.</li>
+<li>Migrating from ZenithProxy brings the VillagerTrader plugin's trades along, like PearlPlus's pearls, and turns the live viewer on.</li>
+</ul>
+<p><strong>Routines</strong> (<a href="#" data-help="abm-Usage#routines">guide</a>) (needs the next AquariusProxy release)</p>
+<ul>
+<li>New <strong>⋯ → Routines</strong> tab: put jobs in a row, such as craft, go to the storage, build kits, trade. Each step starts when the job before it is done.</li>
+<li>Time limits, what to do when a step fails, rounds with a pause, and a daily start.</li>
+<li>A routine goes on where it was after a disconnect or a restart.</li>
+</ul>
+<p><strong>Sorter</strong> (<a href="#" data-help="abm-Control-Surface#sorter">guide</a>) (needs the next AquariusProxy release)</p>
+<ul>
+<li>New module on the Control Surface: the bot puts what it carries into the right chests, by signs, item frames, what's already in them, or rules you type into the panel.</li>
+<li>Empties drop-off chests, can pick up items from the floor, and keeps its own gear.</li>
+<li><strong>📦 Put away and pack</strong> packs loose items from the chests into shulkers and puts the full ones away.</li>
+<li>Two new steps for routines: <strong>Put things away</strong> and <strong>Put away and pack</strong>.</li>
+</ul>
+<p><strong>Timers and crash restart</strong> (<a href="#" data-help="abm-Usage#timers-and-crash-restart">guide</a>) — replaces the Automation page</p>
+<ul>
+<li>New ↻ switch on every bot's card: restart the bot by itself after a crash and put it back in game. It gives up after a number of tries you pick and tells you.</li>
+<li>New <strong>⋯ → Timers</strong> tab: a restart schedule that waits until the bot is offline, commands on a timer (every day, every few hours, once, or when something happens), and the times the bot should be online. Commands on a timer need the next AquariusProxy release.</li>
+<li>The <strong>Automation</strong> page is gone. Its on-crash jobs for this server become the new switch. Other saved jobs keep running; see and delete them in <strong>Settings → System</strong>.</li>
+</ul>
+<p><strong>Jobs on the card</strong> (<a href="#" data-help="abm-Usage#jobs">guide</a>) (needs the next AquariusProxy release)</p>
+<ul>
+<li>A bot's card shows what it's working on (crafting, enchanting, building, mining…) and how its last job ended: finished, or stopped early and why, for example &quot;out of oak_log&quot; or &quot;output chest full&quot;.</li>
+<li>Two new phone alerts, <strong>Job finished</strong> and <strong>Job stopped early</strong>. They're on if you use phone alerts. Switch them in <strong>Settings → Notifications</strong>, or per bot under <strong>My Notifications</strong>.</li>
+<li>New <strong>Job</strong> filter above the cards, for example to see every bot that stopped early.</li>
+</ul>
+<p><strong>History page</strong> (<a href="#" data-help="abm-Usage#history">guide</a>) — replaces the Activity page</p>
+<ul>
+<li><strong>Needs attention</strong>: crashed bots, jobs that stopped early, bots that can't log in or keep failing to get back in, and proxy problems, each with a button to deal with it.</li>
+<li><strong>Timeline</strong> of the last 30 days: every disconnect with its reason and how long the bot was gone, queue times, deaths, crashes, restarts, jobs, proxy changes, and who started, stopped or changed a bot. Many bots dropping together, for example when the server restarts, are one line.</li>
+<li>Filter by bot, type and day. Each bot's drawer has the same list in <strong>⋯ → History</strong>.</li>
+<li>It fills itself from the bots' logs the first time, so the last 30 days are there right away.</li>
+</ul>
+<p><strong>Your own database</strong> (<a href="#" data-help="abm-Database">guide</a>) (the bots need the next AquariusProxy release)</p>
+<ul>
+<li>New <strong>🗄 Database</strong> page for the owner and admins: a private database of what your bots see on 2b2t. Chat, joins and leaves, deaths, play sessions, queue times and more.</li>
+<li>ABM sets it up and keeps it running. You pick the username and password, then tick the bots that record. Nothing to install and no Redis needed.</li>
+<li>New installs come with an empty one, switched off until you want it.</li>
+<li>If your bots already record to a database, the page finds it and uses that one.</li>
+</ul>
+<p><strong>2b2t Stats</strong> (<a href="#" data-help="abm-2b2t-Stats">guide</a>)</p>
+<ul>
+<li>New <strong>📊 2b2t Stats</strong> page for the owner and admins. It shows what your database holds: queue and player count over time, player lookup, chat search, deaths and who is online.</li>
+</ul>
+<p><strong>Textured 3D view for every Minecraft version</strong></p>
+<ul>
+<li>The live 3D view, its pop-out and the <a href="#" data-help="abm-Cam-Wall">Cam Wall</a> use the textures of the bot's own Minecraft version instead of always 1.21.4.</li>
+<li>If this machine doesn't have them yet, the view says so and owners and admins can build them with one click. It downloads the game files from Mojang and takes a minute or two.</li>
+<li>ZenithProxy bots need the <a href="https://github.com/aquariusnetwork9/zenith-abm-bridge/releases" target="_blank" rel="noopener">ABM bridge plugin</a> for it; the newest version also covers Minecraft 26.</li>
+</ul>
+<p><strong>Fixed</strong></p>
+<ul>
+<li>Bots were shown with a proxy problem when only their update check had timed out, or when somebody wrote about proxies in chat. A proxy error from before the bot got back in no longer counts either. This also fixes who <strong>Errored only</strong> picks on the Proxies page.</li>
+<li>Building 3D textures from the dashboard on Windows ended as &quot;failed&quot; even when it had worked.</li>
+<li>💬 Discord page: the bot's picture stays current after you change it in Discord.</li>
+<li>Control Surface: a click could get lost without a message when the bot was just saving its settings, most often when changing several things quickly. The command now goes through, or the panel says that the bot is offline.</li>
+</ul>
+<h2 id="v420-latest">v4.2.0 (latest)</h2>
+<p><strong>Discord status board</strong> (<a href="#" data-help="abm-Discord">guide</a>) — new 💬 Discord page</p>
+<ul>
+<li>Post a live board of your bots in your own Discord server: in game, in queue, not connected, crashed and stopped, with each bot's own channel linked. It edits itself in place on a timer, from every 30 seconds to every 10 minutes.</li>
+<li>Several boards, each with its own server, channel, title and bots: all of them, the ones linked to that server, or the ones you pick.</li>
+<li>Bring your own Discord bot: paste its token once. The bot shows as online with how many bots are in game and in queue.</li>
+</ul>
+<p><strong>Cam Wall</strong> (<a href="#" data-help="abm-Cam-Wall">guide</a>) — new page with several bots' live 3D views in a grid, like a wall of security cameras</p>
+<ul>
+<li>Grid from 1 × 1 to 4 × 4. Pick a bot for each slot and drag cameras to swap places.</li>
+<li>Each camera turns and zooms like the POV tab, with 1st person, 3rd person and orbit, and can be made to fill the wall.</li>
+<li>Overlays you can turn on or off one by one: bot name, in-game name, coordinates, dimension, health and food, connection status and a clock.</li>
+<li>Shows why a camera has no picture: offline, not connected, in queue (with the position), no signal or no 3D view.</li>
+<li>Saved layouts, view distance, frame rate, entities on or off, hidden top bar and full screen.</li>
+<li>Open from the sidebar, the header, the Client theme tabs or the command palette. Guests and other users see only their own bots.</li>
+</ul>
+<p><strong>Rename and Bundles</strong> (<a href="#" data-help="abm-Rename-and-Bundles">guide</a>) — new 🏷 Rename / Bundles tab in the live viewer</p>
+<ul>
+<li><strong>Renamer</strong>: turn it on or off, add rename rules for one item, all shulker boxes or every item, set the input and output chests, a stop-after count, XP bottle use, free slots and pace.</li>
+<li><strong>BundleMaker</strong>: turn it on or off, choose crafting, packing, bundles per holder, a dye colour and whether to pack coloured bundles, and set the leather, string, dye and output chests for automatic runs.</li>
+<li>Both show the bot's live status and replies. New <strong>Renamer</strong> and <strong>BundleMaker</strong> user permissions.</li>
+<li>Needs AquariusProxy 6.1.</li>
+</ul>
+<p><strong>Crafter tab</strong> (<a href="#" data-help="abm-AutoCrafter#recolouring-shulker-boxes">guide</a>)</p>
+<ul>
+<li>New <strong>Recolour shulker boxes</strong> target: dye every shulker box in the nearby chests one colour, or a set number. Contents and names are kept, and missing dye is crafted from flowers. Needs AquariusProxy 6.1.</li>
+</ul>
+<p><strong>Builder tab</strong> (<a href="#" data-help="abm-Builder#convert-split-and-build-with-several-bots">guide</a>)</p>
+<ul>
+<li><strong>Convert</strong> a schematic to .litematic, .schem or .nbt, and <strong>split</strong> a huge one into parts that several bots build together. Series controls show who builds which part, count the materials and reset the parts. Fleet name and a shared schematics folder.</li>
+<li>New settings: fast placing, pause after each block, elytra flying and when to fly, taking just what's needed at the storage, handing back half-used shulkers, crafting what runs out, extra shulkers for the ender chest, and a material check.</li>
+<li>All of these need AquariusProxy 6.1.</li>
+</ul>
+<p><strong>Migrating bots to AquariusProxy</strong></p>
+<ul>
+<li>Pearls saved by the PearlPlus plugin are carried over into AquariusProxy's built-in PearlPlus.</li>
+</ul>
+<p><strong>Everywhere</strong></p>
+<ul>
+<li>A browser tab icon on every page, including sign-in and first-run setup, plus home-screen icons.</li>
+</ul>
+<h2 id="v411">v4.1.1</h2>
+<p><strong>Schematic Builder</strong> (<a href="#" data-help="abm-Builder">guide</a>) — new 🏗 Builder tab in the live viewer</p>
+<ul>
+<li><strong>Upload schematics from your device</strong> straight into the bot's schematics folder: drag and drop or pick files. Takes .litematic, .nbt, .schem and Sponge .schematic; .schem files are converted to .nbt so the bot can build them.</li>
+<li><strong>Textured 3D preview</strong> of any schematic with Minecraft textures up to 26.3: turn, zoom and move around it, step through it layer by layer or show one layer at a time, and click a block to see exactly what it is.</li>
+<li><strong>Materials list</strong>: everything the build needs, what the bot carries, what's missing and how many stacks or shulkers that is. Copy the missing items as a shopping list.</li>
+<li><strong>Build controls</strong>: load a file, set the origin (the bot's position or typed coordinates), start, pause, stop, skip missing blocks, scaffold block, reach, storage area, empties chest, shulkers per trip and restock options, with a progress bar and time left.</li>
+<li><strong>Ghost in the live 3D view</strong>: the loaded schematic shows where it will be built, blue for blocks still to place and red where a different block is in the way.</li>
+<li>Warns when a schematic uses blocks that don't exist in 1.21.4.</li>
+<li>The owner can build the 26.3 textures from the Builder tab with one click; nothing to install.</li>
+</ul>
+<p><strong>Live viewer</strong></p>
+<ul>
+<li>Stairs, walls and other rotated blocks now line their textures up the way the game does.</li>
+<li>Block items (stairs, slabs, planks, grass...) show as small 3D blocks in inventories and lists, like in the game.</li>
+</ul>
+<p><strong>Dashboard</strong></p>
+<ul>
+<li>Tighter header spacing; the Client theme header no longer shows a scrollbar.</li>
+</ul>
+<h2 id="v410">v4.1.0</h2>
+<p><strong>AutoCrafter</strong> (<a href="#" data-help="abm-AutoCrafter">guide</a>)</p>
+<ul>
+<li>New <strong>Crafter</strong> tab in the live viewer for bots with the AquariusProxy AutoCrafter: turn it on or off, pick what to craft and how many, choose the output chest, source chests, free slots and crafting stations, and keep a minimum of any ingredient.</li>
+<li><strong>Banner designer</strong>: pick a base colour and up to 6 patterns with a live preview of the banner and shield, see the dyes you need, import a design or a /give command, copy a banner the bot is holding, and save the design to several bots at once.</li>
+<li><strong>Firework designer</strong>, plus forms for potions, armor trims, maps, books, tipped arrows, dyed leather, pots and repairs.</li>
+</ul>
+<p><strong>Live viewer</strong></p>
+<ul>
+<li>The <strong>3D view</strong> shows sign text and map art in item frames (needs the matching AquariusProxy update).</li>
+<li>The inventory only reloads when something in it changes.</li>
+</ul>
+<p><strong>Dashboard</strong></p>
+<ul>
+<li>Bot cards have a <strong>Connect / Disconnect</strong> button and show a spinner while a bot changes state.</li>
+<li>The search, Filter and Sort bar stays pinned under the header while you scroll.</li>
+<li>Long Minecraft names shrink to fit their card.</li>
+<li>Users who aren't admins see machine and bot usage as percentages.</li>
+<li>The dashboard uses less CPU: hidden tabs stop refreshing and cards update in place.</li>
+<li>Bot CPU use now shows correctly on Windows.</li>
+<li>Restarting the manager no longer starts bots you stopped.</li>
+<li>Account skins load more reliably.</li>
+</ul>
+<h2 id="v4015">v4.0.15</h2>
+<p><strong>Windows</strong></p>
+<ul>
+<li>Runs on Windows with no command line: double-click the start file, click <strong>Yes</strong>, and set up the rest in your browser. Python and Java download by themselves, and it can start at boot.</li>
+</ul>
+<p><strong>Dashboard</strong></p>
+<ul>
+<li><strong>Sort and filter</strong> the bot list by status, connection, route, account and more.</li>
+<li><strong>Card colours</strong> show each bot's state: green in game, yellow in queue, orange reconnecting, red offline, grey stopped.</li>
+<li>Each card shows the <strong>Minecraft account</strong> the bot plays as.</li>
+<li>The bot count stays in the header instead of scrolling away.</li>
+<li>Two bigger text sizes, <strong>Bigger</strong> and <strong>HUGE</strong>.</li>
+<li>Users and share links can pick their own <strong>theme, layout and text size</strong>.</li>
+<li><strong>Add Plugin</strong> button: install a plugin on a bot from a link.</li>
+<li>Queue positions stay current without typing into the bot's console.</li>
+</ul>
+<p><strong>Live viewer</strong></p>
+<ul>
+<li><strong>Textured 3D view</strong> of what the bot sees, with real mobs, players, skins, armor and items, in first person, third person or a free camera.</li>
+<li><strong>Inventory actions</strong>: click armor to put it on or take it off; right-click any item to equip, swap, hold or drop it.</li>
+<li>Enchantment glint and armor trims show on items.</li>
+<li><strong>Console autocomplete</strong> for commands as you type.</li>
+<li><strong>Pearl Stasis</strong> shows the bot's real pearls by player, with Load, Add and Delete.</li>
+</ul>
+<p><strong>Proxies</strong></p>
+<ul>
+<li><strong>Live proxy fixer</strong> replaces dead proxies automatically, and tests that each proxy's login works.</li>
+<li><strong>Route ping</strong> measures every proxy's real route to 2b2t and always hands out the fastest free one.</li>
+<li>A bot's IP is only changed when it got kicked for something it couldn't avoid, and never while it's in queue or in game.</li>
+<li>A bot that keeps getting dropped through the same proxy gets a new one right after the drop.</li>
+<li>Webshare import tells <strong>Static Residential</strong> and <strong>Datacenter</strong> plans apart, with an option to use every plan as one pool.</li>
+<li>Your own proxies can be listed, are handed out first and are never swapped away.</li>
+<li>A bot that loses priority queue goes back to its own proxy right away.</li>
+</ul>
+<p><strong>Fixes</strong></p>
+<ul>
+<li>Connection state now comes from the bot's real connection, so bots no longer show the wrong online/offline state.</li>
+<li>New bots each get their own port instead of all using the default.</li>
+<li>A restart no longer leaves a connected bot offline.</li>
+</ul>
+<h2 id="v400">v4.0.0</h2>
+<ul>
+<li><strong>🔔 My Notifications</strong>: each person picks which bots and alerts they get, on their own phone topic.</li>
+<li>Bots can send <strong>22 kinds of alerts</strong> (combat, queue, proxy security, account and more), up from 4.</li>
+<li>Phone alerts through <strong>ntfy</strong> replace Discord. Discord still works as an option; Apprise adds Telegram, Slack and others.</li>
+<li>Use your own ntfy server.</li>
+<li>The box switcher is a proper dropdown, and offline boxes reconnect before switching.</li>
+<li>Dropdowns follow your theme.</li>
+</ul>
+<h2 id="earlier-versions">Earlier versions</h2>
+<ul>
+<li><strong>3.x</strong>: the Control Surface with live module settings, list editors for trades, trips, pearls and kits, the fullscreen satellite map, ZenithProxy support through a plugin, one-click migrate from ZenithProxy to AquariusProxy, user accounts with roles and per-module permissions, share links, and public sharing through Cloudflare, Tailscale or ngrok.</li>
+<li><strong>2.x</strong>: the live viewer with a map and first-person view.</li>
+<li><strong>1.x</strong>: the first release, then Webshare import, proxy health checks, self-update, backups, the Multi-VPS controller, themes, sidebar layouts, the command palette and Automation.</li>
+</ul>

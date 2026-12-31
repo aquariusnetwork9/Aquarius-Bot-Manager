@@ -1,0 +1,35 @@
+<p>The <strong>💬 Discord</strong> page posts a live status board of your bots in your own Discord server and keeps it up to date: who's in game, who's in queue, who isn't connected, who crashed and who's stopped.</p>
+<blockquote>
+<p>New in v4.2.</p>
+</blockquote>
+<p>Only the owner sees this page. The bot token stays on your machine: it's never sent to the browser.</p>
+<h2 id="set-up-the-discord-bot">Set up the Discord bot</h2>
+<p>You need a Discord bot of your own for the board. It takes two minutes:</p>
+<ol>
+<li>Open the <strong>Discord Developer Portal</strong> and click <strong>New Application</strong>. Give it a name, for example &quot;Bot Status&quot;.</li>
+<li>Under <strong>Bot</strong>, press <strong>Reset Token</strong> and copy the token. No privileged intents are needed: leave those switches off.</li>
+<li>On the <strong>💬 Discord</strong> page, paste the token and press <strong>Save token</strong>. The page shows the bot's name and picture.</li>
+<li>The bot isn't in any server yet: press <strong>Invite</strong> and add it to your server.</li>
+</ol>
+<p>New applications are <strong>Public Bot</strong> in the Developer Portal, so anyone with the invite link can add yours. Turn that off under <strong>Bot</strong> if only you use it.</p>
+<h2 id="boards">Boards</h2>
+<p>Press <strong>Add</strong> for a board and pick the <strong>server</strong> and <strong>channel</strong> it lives in. Each board has:</p>
+<ul>
+<li><strong>Title</strong>: the heading on the board.</li>
+<li><strong>Bots</strong>: every bot, the bots whose own Discord channel (the proxy's Discord option) is in this server, or the bots you pick. With the second choice, new bots show up on their own.</li>
+<li><strong>Show</strong>: Minecraft names and stopped bots, each on or off.</li>
+</ul>
+<p>Then press <strong>Save boards</strong>. You can have several boards, in different servers or channels.</p>
+<ul>
+<li><strong>Keep the boards up to date</strong>: on, and every board is edited in place on a timer. Off, and nothing is posted.</li>
+<li><strong>Update every</strong>: 30 seconds to 10 minutes.</li>
+<li><strong>Post now</strong> updates every board right away.</li>
+<li><strong>Preview</strong> shows what the board looks like right now.</li>
+</ul>
+<h2 id="what-the-board-shows">What the board shows</h2>
+<ul>
+<li>A summary line, then the bots grouped: in game, in queue (by place in the queue), not connected, crashed and stopped.</li>
+<li>Each bot's own Discord channel as a link, if it has one.</li>
+<li>When it was last updated.</li>
+</ul>
+<p>The board is one message that gets edited, so the channel doesn't fill up. If someone deletes it, a new one is posted. The Discord bot shows as online, with how many bots are in game, in queue and offline as its status.</p>

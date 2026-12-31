@@ -1,0 +1,22 @@
+<p>An AFK quarry. It clears an area layer by layer from the top down, picks the right tool, eats, avoids hazards, and stores what it mines in shulkers through an ender chest. It recovers by itself from the usual stalls on a laggy server.</p>
+<p>Command: <code>.aqm</code></p>
+<blockquote>
+<p>🖥 <strong>Easier from your browser:</strong> in <a href="#" data-help="abm-Home">Aquarius Bot Manager</a>, open the bot's <a href="#" data-help="abm-Control-Surface">Control Surface</a> and pick <strong>Auto Miner</strong> to turn it on and change its settings with switches and fields. You edit the keep list there too.</p>
+</blockquote>
+<h2 id="set-it-up">Set it up</h2>
+<ol>
+<li><strong>Gear:</strong> ender chests, a <strong>silk-touch pickaxe</strong> (kept only for picking the ender chest back up), a normal efficiency pickaxe, food, and <strong>empty shulkers inside the ender chest</strong>.</li>
+<li><strong>Depth:</strong> <code>.aqm minY -59</code> and <code>.aqm maxY -50</code> (the defaults are in the deepslate layer).</li>
+<li><strong>What to keep:</strong> <code>.aqm keep add cobbled_deepslate</code>. Anything not on the keep list is thrown away.</li>
+<li><strong>The area:</strong> stand at a corner, face along it and run <code>.aqm here &lt;length&gt; &lt;width&gt;</code>. Or set corners with <code>.aqm area corners &lt;x1&gt; &lt;z1&gt; &lt;x2&gt; &lt;z2&gt;</code>, or mine outward forever with <code>.aqm area unlimited</code>.</li>
+<li><strong>Start:</strong> <code>.aqm on</code>. <code>.aqm scan</code> lists the ores and blocks it found in the area.</li>
+</ol>
+<p>Full shulkers go straight into the ender chest, so never carry full shulkers in the bot's inventory while it mines.</p>
+<h2 id="useful-options">Useful options</h2>
+<ul>
+<li><code>.aqm reach 2.5</code>: stay close to what it mines, so drops land nearby.</li>
+<li><code>.aqm pauseplayer on</code>: pause when a player comes near.</li>
+<li><code>.aqm autodc on</code>: log out when done.</li>
+<li><code>.aqm deposit on</code>: store in chests you choose instead of the ender chest.</li>
+</ul>
+<p>All options: <a href="#" data-help="ap-Commands-AquariusProxy#aquariusminer">Command Reference</a>.</p>

@@ -1,0 +1,134 @@
+<p>Builds a structure from a schematic block for block, in the exact block states: stairs, slabs, logs, doors, redstone and all. It also writes signs, fills item frames and places water. Several bots can share one big build.</p>
+<p>Command: <code>.litematica</code> (also <code>.schematic</code>)</p>
+<blockquote>
+<p>Big builds with several bots, fast placing, elytra flying, the storage and crafting options and the material check are new in 6.1.</p>
+</blockquote>
+<blockquote>
+<p>🖥 <strong>Easier from your browser:</strong> in <a href="#" data-help="abm-Home">Aquarius Bot Manager</a>, the bot's <strong>🏗 Builder</strong> tab uploads schematics from your computer or phone, shows them in 3D, checks the materials and has the build settings as buttons and switches, with convert, split and series for big builds. The 6.1 options need ABM 4.2. See <a href="#" data-help="abm-Builder">Builder tab</a>.</p>
+</blockquote>
+<h2 id="build-something">Build something</h2>
+<ol>
+<li>Put the schematic in the bot's <code>schematics</code> folder, or upload the file to the bot's Discord channel.</li>
+<li><code>.litematica list</code>, then <code>.litematica load &lt;file&gt;</code></li>
+<li>Set where the schematic's corner goes: <code>.litematica origin &lt;x&gt; &lt;y&gt; &lt;z&gt;</code>, or <code>.litematica origin here</code>.</li>
+<li><code>.litematica status</code> lists every material the build needs.</li>
+<li><code>.litematica start</code></li>
+</ol>
+<ul>
+<li><code>.litematica pause</code> (resume with <code>start</code>), <code>.litematica stop</code></li>
+<li><code>.litematica panel</code> posts a Discord control panel.</li>
+</ul>
+<h2 id="files-it-reads">Files it reads</h2>
+<ul>
+<li>Litematica <code>.litematic</code></li>
+<li>WorldEdit <code>.schem</code>, and <code>.schematic</code> files from WorldEdit or old MCEdit</li>
+<li>Vanilla structure-block <code>.nbt</code></li>
+</ul>
+<p><code>.litematica convert &lt;file&gt; --to=litematic</code> (or <code>schem</code>, <code>nbt</code>) writes a copy in another format.</p>
+<h2 id="how-it-builds">How it builds</h2>
+<ul>
+<li>Blocks go down in an order that keeps them supported, and redstone goes in a safe order.</li>
+<li>It clicks on a neighbouring block like a player would, and only places against air when nothing else works.</li>
+<li>If a wrong block is in the way, it breaks it instead of building around it.</li>
+<li>To reach high parts it walks on the build and pillars or bridges with a scaffold block (<code>.litematica scaffold &lt;item&gt;</code>), and removes every scaffold block at the end.</li>
+<li>Signs get their text, dye colour, glow and wax. Item frames get their item and rotation. Water sources and waterlogged blocks are placed.</li>
+</ul>
+<h2 id="speed">Speed</h2>
+<ul>
+<li><code>.litematica fast on</code>: plain blocks go down several at a time, without stopping between them, even while the bot walks. Blocks that need a careful look or a second click (stairs, doors, redstone and the like) still go one at a time. About three times faster on a build of plain blocks.</li>
+<li><code>.litematica settle &lt;ticks&gt;</code>: how long it waits after each block placed one at a time (default 8). 4 is faster on a good connection.</li>
+<li><code>.litematica reach &lt;blocks&gt;</code>: how far away it places (default 4.5).</li>
+</ul>
+<p>What 2b2t accepts, measured with a bot there:</p>
+<ul>
+<li>Reach is 4.5 blocks to the nearest point of the block. Further than that gets placements refused.</li>
+<li>About 9 placements at once, then about 1 per tick.</li>
+<li>The bot doesn't have to look at the exact side it clicks.</li>
+</ul>
+<p>Fast placing stays inside those limits.</p>
+<p>To measure another server, stand the bot in open air with a few stacks of a block and use <code>.litematica probe reach &lt;item&gt;</code>, <code>probe rate &lt;ticks&gt; &lt;item&gt;</code> or <code>probe multi &lt;n&gt; &lt;item&gt;</code>. <code>probe status</code> shows the result, and <code>probe stop</code> ends it.</p>
+<h2 id="getting-around">Getting around</h2>
+<p>Besides climbing on scaffold, the bot can fly with an elytra and rockets.</p>
+<ul>
+<li><code>.litematica elytra on</code>: needs an elytra and rockets in its inventory. It puts the elytra on and climbs above anything in its path. Then it flies over, glides down slowly onto the spot and puts its chestplate back on.</li>
+<li><code>.litematica elytra distance &lt;blocks&gt;</code>: fly when the spot is at least this far away (default 24).</li>
+<li><code>.litematica elytra rise &lt;blocks&gt;</code>: also fly when the spot is at least this far up (default 5).</li>
+<li><code>.litematica elytra swapback off</code>: keep the elytra on after landing.</li>
+<li>Over a floating build it places a scaffold block under the spot and lands on that.</li>
+</ul>
+<p>For builds that stand on the ground, flying only pays off for long trips. Use <code>elytra distance 200</code> and <code>elytra rise 64</code>. In our tests short hops cost more time than they saved: a 10-bot castle went from about 4 to almost 8 blocks a second once flying was kept for long trips.</p>
+<h2 id="materials">Materials</h2>
+<p>The bot restocks itself from chests and shulkers near the build.</p>
+<ul>
+<li><code>.litematica restock chests on/off</code>, <code>restock shulkers on/off</code>, <code>restock radius &lt;blocks&gt;</code></li>
+<li><code>.litematica storage &lt;x1&gt; &lt;y1&gt; &lt;z1&gt; &lt;x2&gt; &lt;y2&gt; &lt;z2&gt;</code>: only use chests in this area (<code>storage clear</code> = every chest within the radius).</li>
+<li><code>.litematica empties &lt;x&gt; &lt;y&gt; &lt;z&gt;</code>: where empty shulkers go (default: back where they came from).</li>
+<li><code>.litematica carry &lt;n&gt;</code>: shulkers carried per trip (0 = as many as fit). 6 works well.</li>
+</ul>
+<p>How it uses the storage:</p>
+<ul>
+<li>A trip plans for everything the bot still needs, not just the next few blocks.</li>
+<li><code>.litematica kit on/off</code> (on): when it needs only a little from a shulker, it opens the shulker right at the storage, takes that and puts it back. The shulker stays where other bots can use it.</li>
+<li><code>.litematica handback on/off</code> (on): on each trip it opens the shulkers it carries but needs less than half of, keeps what it needs and puts them back.</li>
+<li><code>.litematica craft on/off</code> (off): when something runs out, it crafts it from what it carries: planks from logs, and slabs, stairs, doors, trapdoors and fences from planks. It needs a crafting table in its inventory, plus a stonecutter for stone stairs, slabs and walls. With crafting on, the storage can hold logs instead of planks, which take a quarter of the space. The bot does build slower that way: about 15–20% slower in our tests.</li>
+<li><code>.litematica echest on/off</code> (off) and <code>echest shulkers &lt;n&gt;</code> (12): each trip brings extra whole shulkers and keeps them in the bot's ender chest. The bot needs an ender chest and a silk-touch pickaxe. On a 10-bot castle it saved trips but didn't make the build faster.</li>
+<li><code>.litematica check</code>: compares what's left to build with what's in the storage (and, with several bots, what they carry). It lists anything short and how much of it could be crafted from spare stock.</li>
+</ul>
+<p>When a material runs out:</p>
+<ul>
+<li><code>.litematica missing pause</code> (default): it stops and alerts you.</li>
+<li><code>.litematica missing continue</code>: it skips those blocks and keeps going.</li>
+<li>While paused, <code>.litematica skip &lt;n&gt;</code> or <code>.litematica skip all</code> skips the missing blocks.</li>
+</ul>
+<h2 id="big-builds-with-several-bots">Big builds with several bots</h2>
+<ol>
+<li>Split the schematic into parts: <code>.litematica split &lt;file&gt; --blocks=6000</code>. The parts go in a folder named after it (<code>&lt;name&gt;-parts</code>).
+<ul>
+<li><code>--terrain</code> leaves out natural ground saved with the build.</li>
+<li><code>--exclude=grass_block,stone</code> leaves out the blocks you list.</li>
+<li><code>--area=x0,z0,x1,z1</code> splits only part of it.</li>
+</ul>
+</li>
+<li>Give every bot the same schematics folder (<code>.litematica folder &lt;path&gt;</code>) and a name (<code>.litematica fleet name &lt;name&gt;</code>).</li>
+<li>On every bot: <code>.litematica series &lt;name&gt;-parts</code>. On one bot, set the shared corner with <code>.litematica origin &lt;x&gt; &lt;y&gt; &lt;z&gt;</code>.</li>
+<li>Set the same storage area on every bot, then <code>.litematica start</code> on each one, a few seconds apart.</li>
+</ol>
+<p>Each bot takes a free part, builds it, brings back what's left over and takes the next. Two bots never work right next to each other, and lower parts go first. The bots share what they've seen in the storage chests, so a chest one bot has looked in doesn't need to be opened again by the others. <code>.litematica series status</code> shows who builds what. <code>series materials</code> writes out everything the whole build needs, and <code>series reset</code> makes every part free again.</p>
+<h3 id="what-to-expect">What to expect</h3>
+<p>What makes a big build slow isn't its size. It's the number of different blocks. Every new block type means a trip to the storage or opening a shulker, and the bots share the same shulkers.</p>
+<div class="hlp-tw"><table>
+<thead>
+<tr>
+<th>Build</th>
+<th>10 bots placed</th>
+<th>Each bot</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>A huge sign, 1 block type</td>
+<td>about 25 blocks a second</td>
+<td>about 2.5</td>
+</tr>
+<tr>
+<td>A detailed castle, 64,000 blocks of 122 types</td>
+<td>about 5–8 blocks a second</td>
+<td>about 0.6</td>
+</tr>
+</tbody>
+</table></div>
+<p>The castle takes about 3 hours with 10 bots. A single bot with everything in its inventory places about 4 blocks a second on plain blocks. On a detailed build with many bots, most of a bot's time goes to fetching materials, not placing.</p>
+<ul>
+<li><strong>Small or medium builds, however detailed:</strong> one bot.</li>
+<li><strong>Big, simple builds</strong> (floors, walls, signs, pixel art): several bots work very well.</li>
+<li><strong>Big, detailed builds:</strong> they work but take hours. Expect to finish a few blocks by hand at the end: rare blocks that ran out, and spots no bot could get to.</li>
+</ul>
+<p>For a big, detailed build:</p>
+<ul>
+<li>Put the storage right next to the build.</li>
+<li>Stock about one and a half times the common blocks. With 10 bots, a material with only a few shulkers runs out while bots still hold half-used ones.</li>
+<li>Spread rare items over several shulkers so bots don't wait on the same one.</li>
+<li>Run <code>.litematica check</code> before starting.</li>
+<li>Keep parts at about 3,000–6,000 blocks, and use about one bot per two or three parts.</li>
+<li>Turn on <code>fast</code>, <code>kit</code> and <code>handback</code>. Set <code>carry 6</code>, and fly only for long trips (<code>elytra distance 200</code>).</li>
+</ul>

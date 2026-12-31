@@ -1,0 +1,12 @@
+<p>Counts the kits in your stash for the <a href="#" data-help="ap-OrderSystem">Order System</a>. It walks your chests, reads every shulker inside without placing it, works out which kit it is, and saves the count to the database. It never breaks, places or takes anything.</p>
+<p>Command: <code>.ss</code>. Needs the stash database: see <a href="#" data-help="ap-OrderSystem#set-it-up">Order System</a>.</p>
+<blockquote>
+<p>🖥 <strong>Easier from your browser:</strong> in <a href="#" data-help="abm-Home">Aquarius Bot Manager</a>, open the bot's <a href="#" data-help="abm-Control-Surface">Control Surface</a> and pick <strong>Stash Manager</strong> to turn it on and change its settings with switches and fields.</p>
+</blockquote>
+<h2 id="use-it">Use it</h2>
+<ol>
+<li>Point it at the stash: <code>.ss region &lt;x&gt; &lt;y&gt; &lt;z&gt; &lt;radius&gt;</code> (<code>0 0 0</code> uses where the bot stands).</li>
+<li>Scan: <code>.ss scan</code></li>
+<li>The first time, it doesn't know your kits yet. Run <code>.ss dump</code> to list the shulkers it didn't recognise, name them in a <code>kits.json</code> file, load it with <code>.ss seed kits.json</code> and scan again. (<code>.ss seed</code> alone loads an example list.)</li>
+</ol>
+<p>The latest complete scan becomes the stock customers can order. Chests it can't reach are skipped and listed in the report.</p>

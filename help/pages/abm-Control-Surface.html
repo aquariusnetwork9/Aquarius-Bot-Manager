@@ -1,0 +1,140 @@
+<p>The Control Surface is a live control panel for one bot: every module with an on/off switch, its settings, the bot's health and position, a command box and a map you can click to fly to.</p>
+<p><img src="/help/img/control-v1-mission-control.webp" alt="Control Surface" width="924" height="905" loading="lazy" /></p>
+<h2 id="opening-it">Opening it</h2>
+<p>Click <strong>👁</strong> on a bot's card, go to the <strong>Control</strong> tab and click <strong>⛶ Open full control surface</strong>.</p>
+<p>Pick one of three looks from the dropdown at the top: <strong>Mission Control</strong> (the default), <strong>Aurora Glass</strong> or <strong>Console Pro</strong>. Your choice is remembered.</p>
+<h2 id="what-you-can-do">What you can do</h2>
+<ul>
+<li><strong>Turn modules on and off</strong>, and see which are running.</li>
+<li><strong>Change a module's settings.</strong> Open a module and use its <strong>⚙ Live configuration</strong> panel. Changes apply to the bot right away. In a module's overview, rows marked with a green <strong>●</strong> show the bot's real values and change them too; the Kit Builder's are all live.</li>
+<li><strong>Link straight to a module</strong>: add <code>&amp;m=&lt;module&gt;</code> to the address, for example <code>&amp;m=kitmaker</code>.</li>
+<li><strong>Edit lists</strong>: villager trades and trade groups, saved elytra trips, pearl stasis spots, kit templates, and item lists (Auto Eat foods, Auto Drop, Auto Miner ores and so on). The <strong>📍</strong> button fills in the coordinates of the block the bot is looking at.</li>
+<li><strong>Run any console command</strong> and see the result.</li>
+<li><strong>Watch the bot</strong>: health, food, position, dimension and speed, live.</li>
+</ul>
+<h2 id="villager-roller">Villager Roller</h2>
+<p>Rolls new villagers until they sell the books you want. Open <strong>🎲 Villager Roller</strong> in the module list. The bot needs an AquariusProxy version that has the module; if it doesn't, the panel says so.</p>
+<ol>
+<li>Put unemployed villagers or librarians that have never traded next to a lectern each, and stand the bot within reach of the lecterns. A villager that can't walk away works best.</li>
+<li>Give the bot an axe, one or two spare lecterns, loose emeralds and a few books.</li>
+<li>Under <strong>Wanted</strong>, add the books. Set the level, the highest price and how many villagers should sell each one.</li>
+<li><strong>⟳ Look for villagers</strong> shows which villagers it would roll, without breaking anything.</li>
+<li><strong>▶ Start rolling</strong>.</li>
+</ol>
+<p>For every villager the bot reads the offers first. If nothing on the list is there, it breaks the lectern, waits until the villager has lost its job, puts the lectern back and reads the new offers. When it finds something, it buys it once, because a villager that has traded keeps its offers for good. Then it goes on to the next one, and stops when the list is complete or there are no villagers left.</p>
+<ul>
+<li><strong>Villagers that are safe</strong>: any that have traded, any that already sell something on your list, and any that sell a book at its highest level. <strong>Roll anyway</strong> on such a villager overrides the last one.</li>
+<li><strong>Only some villagers</strong>: look at a lectern with the bot and click <strong>📍 Only roll the workstation the bot looks at</strong>. Add as many as you like.</li>
+<li><strong>Trade not bought</strong>: without enough loose emeralds or a book, a find is marked <strong>not locked</strong>. Give the bot what's missing and start it again, and it buys the trade. Don't break that lectern before then.</li>
+<li><strong>Silent villagers</strong>: 2b2t sometimes doesn't answer a click on a villager. The bot clicks again after 15 ticks, up to 20 times, and then rolls again. Both numbers are under <strong>When the server is slow</strong>.</li>
+<li><strong>Villager Trader</strong>: the roller waits while the Villager Trader is on.</li>
+</ul>
+<h2 id="sorter">Sorter</h2>
+<p>Puts what the bot carries into the chests around it, each thing where it belongs. Open <strong>🗃️ Sorter</strong> in the module list. The bot needs an AquariusProxy version that has the module; if it doesn't, the panel says so.</p>
+<p><img src="/help/img/sorter.webp" alt="Sorter" width="1200" height="985" loading="lazy" /></p>
+<ol>
+<li>Put signs or item frames on your chests: <code>oak logs</code>, <code>diamonds, emeralds</code>, <code>ores</code>, <code>food</code>, <code>everything else</code>. No signs? Type it into the box next to the chest in the panel instead.</li>
+<li>Stand the bot in the storage room. The panel lists every chest in range and what it's for.</li>
+<li><strong>▶ Put things away</strong>.</li>
+</ol>
+<ul>
+<li><strong>Chests without a sign</strong> get what is already in them. If nothing fits, the bot starts an empty chest. Both can be switched off.</li>
+<li><strong>Unsorted</strong> on a sign marks a drop-off chest: the bot empties it and puts everything away.</li>
+<li><strong>Private</strong> keeps the bot out of a chest.</li>
+<li><strong>The bot keeps</strong> its tools, weapons, armor, totems, rockets, ender chests and one stack of food. Add other items it should hold on to, with a number. <code>0</code> puts an item away even if it's gear.</li>
+<li><strong>Pick up items on the floor within</strong> collects what lies around first.</li>
+<li>If something has no place, the bot keeps it and the report says what and how many.</li>
+</ul>
+<h3 id="pack-into-shulkers">Pack into shulkers</h3>
+<p><strong>📦 Put away and pack</strong> also packs loose items into shulkers, one kind of item to a shulker. It takes them out of the chests and out of the bot's inventory. Put empty shulkers in a chest or give the bot some.</p>
+<ul>
+<li>By default it only makes full shulkers: 27 stacks of the same item. A lower <strong>Smallest number of stacks</strong> packs less.</li>
+<li>It finishes a shulker that is already partly full of the same item first. Shulkers with a name or with different items are left alone.</li>
+<li><strong>Leave loose of every item</strong> keeps some stacks out, for example for crafting.</li>
+<li>Under <strong>Packing</strong> you can list the only items it may pack. Things that don't stack, such as potions, are only packed when you list them.</li>
+<li>Full shulkers go to a chest marked <code>Full shulkers</code> or <code>Shulkers</code>, or back to where the items came from.</li>
+<li>The bot sets the shulker on the floor next to it to fill it. If it is interrupted, it picks that shulker up at the next start.</li>
+</ul>
+<p>What you can write on a sign, and how the bot chooses: <a href="#" data-help="ap-Sorter">Sorter in the AquariusProxy wiki</a>. To sort after a mining trip or a crafting run, use <strong>Put things away</strong> or <strong>Put away and pack</strong> as a step in a <a href="#" data-help="abm-Usage#routines">routine</a>.</p>
+<h2 id="the-map">The map</h2>
+<p>The map is centred on the bot and shows nearby players (blue), mobs (red), animals (green) and items (amber). <strong>Click anywhere</strong> to set an elytra destination, then <strong>▶ Send to Elytra</strong>.</p>
+<p><strong>⛶ Fullscreen</strong> opens a big map of the 2b2t spawn region built from 2b2t.place images, with switches for a grid, the nether highways, obsidian and the bot's own freshly loaded chunks. It follows the bot and changes dimension with it.</p>
+<p><img src="/help/img/control-fullscreen-map.webp" alt="Fullscreen map" width="1200" height="750" loading="lazy" /></p>
+<h2 id="turning-it-on-for-a-bot">Turning it on for a bot</h2>
+<p><strong>AquariusProxy</strong> has it built in. If the viewer says it is offline, click <strong>⚡ Enable viewer + control plane</strong> in the viewer window. <strong>⏻ Disable viewer</strong> turns it off again.</p>
+<p><strong>ZenithProxy</strong> needs the free <a href="https://github.com/aquariusnetwork9/zenith-abm-bridge/releases" target="_blank" rel="noopener">ABM bridge plugin</a>. Put the jar in the bot's <code>plugins</code> folder, restart the bot, then type <code>abmBridge on</code> and <code>abmBridge control on</code> in its console.</p>
+<h2 id="safety">Safety</h2>
+<ul>
+<li>Passwords and tokens are never shown.</li>
+<li><strong>🙈 Mask coordinates</strong> hides every coordinate on every page, for streaming or screenshots. See <a href="#" data-help="abm-Control-Surface#masking-coordinates">Masking coordinates</a>.</li>
+<li>Users only see and change what their permissions allow.</li>
+<li>Movement and combat modules (e-bounce, Combat Assist, Spawn Patrol) can get an account flagged on anarchy servers. Try them somewhere safe first.</li>
+</ul>
+<h2 id="masking-coordinates">Masking coordinates</h2>
+<p>Click <strong>🙈 Mask coordinates</strong> on any page. The button is in the dashboard header, the bot's console window, the live viewer, the Control Surface, the live map, the 3D view and the Cam Wall. <strong>👁 Reveal coordinates</strong> shows them again.</p>
+<ul>
+<li>It covers all pages and tabs in your browser at once and stays on until you turn it off, also after a reload.</li>
+<li>Hidden: the bot's position, coordinates in the console, chat, routines and timers, saved trips, pearls, trades and chests, and coordinate boxes in every form.</li>
+<li>A coordinate box shows dots while you type in it.</li>
+<li>Config and file editors are blurred completely when they contain coordinates.</li>
+<li>The live map hides the world map, grid and highways, because they show where the bot is. The bot's own surroundings stay visible.</li>
+<li>Numbers that only look like coordinates can get covered too.</li>
+</ul>
+<p>It changes what your screen shows. Other users and share links still see coordinates, and so do names you typed yourself that give a place away.</p>
+<h2 id="modules-to-be-careful-with">Modules to be careful with</h2>
+<div class="hlp-tw"><table>
+<thead>
+<tr>
+<th>Module</th>
+<th>Watch out for</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>Elytra Autopilot</strong></td>
+<td>Carry spare elytras, totems and fireworks. A worn elytra breaks e-bounce.</td>
+</tr>
+<tr>
+<td><strong>Auto Miner</strong></td>
+<td>Uses the ender chest to store what it mines. Don't carry full shulkers while mining.</td>
+</tr>
+<tr>
+<td><strong>Highway Builder</strong></td>
+<td>Clears every block in its path.</td>
+</tr>
+<tr>
+<td><strong>Auto Drop</strong></td>
+<td>Throws items away. Check the list.</td>
+</tr>
+<tr>
+<td><strong>Auto Armor</strong></td>
+<td>Can swap out your elytra mid-flight.</td>
+</tr>
+<tr>
+<td><strong>Active Hours</strong></td>
+<td>Disconnects the bot outside its hours.</td>
+</tr>
+<tr>
+<td><strong>Coordinate Privacy</strong></td>
+<td>Can confuse modules that need real coordinates.</td>
+</tr>
+<tr>
+<td><strong>Whisper Control</strong></td>
+<td>Anyone on its list can move and command the bot. Keep the list short.</td>
+</tr>
+<tr>
+<td><strong>Chat Broadcaster / Auto Reply</strong></td>
+<td>Can get the account muted, or loop with other bots.</td>
+</tr>
+<tr>
+<td><strong>Packet Sniffer / Replay Recorder</strong></td>
+<td>Fill the disk quickly. Leave off unless you need them.</td>
+</tr>
+<tr>
+<td><strong>Combat Assist / Auto Bow / Spawn Patrol</strong></td>
+<td>Anti-cheat risk.</td>
+</tr>
+</tbody>
+</table></div>
+<p>The full list of modules and what they do is in the <a href="#" data-help="ap-Home">AquariusProxy wiki</a>.</p>
+<p>The AutoCrafter, the schematic builder, the Renamer and the BundleMaker have their own tabs next to <strong>Control</strong>. See <a href="#" data-help="abm-AutoCrafter">AutoCrafter</a>, <a href="#" data-help="abm-Builder">Builder</a> and <a href="#" data-help="abm-Rename-and-Bundles">Rename and Bundles</a>.</p>
