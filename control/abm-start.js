@@ -43,4 +43,5 @@
   window.firstStepsOpen=()=>{ save(true); showView('dashboard'); };
   const ov=window.openViewer;
   if(ov) window.openViewer=function(){ if(!seen){ seen=true; try{ localStorage.setItem('abmFirstView','1'); }catch(e){} firstSteps(); } return ov.apply(this,arguments); };
+  firstSteps();      // over a slow line the dashboard has drawn itself before this file arrives
 })();
