@@ -131,6 +131,7 @@ A quick map of the surface — each links to its wiki page for the full guide.
 - **Database** — a private PostgreSQL database of what your bots see on 2b2t (chat, joins, deaths, queue and play times). ABM sets it up, you pick the login and which bots record. [Database →](https://github.com/aquariusnetwork9/Aquarius-Bot-Manager/wiki/Database)
 - **2b2t Stats** — what the database holds: queue and player count over time, player lookup, chat search, deaths, who is online. [2b2t Stats →](https://github.com/aquariusnetwork9/Aquarius-Bot-Manager/wiki/2b2t-Stats)
 - **Jobs** — each card shows what its bot is working on and how the last job ended: finished, or stopped early and why, with phone alerts. [Usage →](https://github.com/aquariusnetwork9/Aquarius-Bot-Manager/wiki/Usage#jobs)
+- **Routines** — chains of jobs per bot (craft, travel, pack, trade, mine and more), each step waiting for the last one. [Usage →](https://github.com/aquariusnetwork9/Aquarius-Bot-Manager/wiki/Usage#routines)
 - **Timers & crash restart** — per bot: restart after a crash, a restart schedule that waits until the bot is offline, commands on a timer and online times. [Usage →](https://github.com/aquariusnetwork9/Aquarius-Bot-Manager/wiki/Usage#timers-and-crash-restart)
 - **Appearance** — themes, a custom background image, density, selectable fonts, and a selectable sidebar (icon rail / full / command center, left or right) with dedicated Fleet, History and per-bot Telemetry pages and a ⌘K command palette.
 - **Self-update & backup** — in-place `git pull` self-update (bots untouched) with an "update available" badge and an optional daily timer; portable config backup/restore.
@@ -205,7 +206,7 @@ abm serve --host 127.0.0.1 --port 8765   # run the web UI
 - `schematic_io.py` — reads .litematic / .nbt / .schem, converts to .nbt, counts materials (Builder tab)
 - `schema.py` — curated AquariusProxy/ZenithProxy config schema for the structured editor
 - `abm` — short CLI wrapper (`abm restart bot1`)
-- `control/` — the Live Control Surface, 3D view, Crafter tab (`abm-crafter.js`), Builder tab (`abm-builder.js`) and Timers tab (`abm-timers.js`), History page (`abm-history.js`), Database page (`abm-database.js`) and 2b2t Stats page (`abm-stats.js`) served by the manager
+- `control/` — the Live Control Surface, 3D view, Crafter tab (`abm-crafter.js`), Builder tab (`abm-builder.js`), Routines tab (`abm-routines.js`) and Timers tab (`abm-timers.js`), History page (`abm-history.js`), Database page (`abm-database.js`) and 2b2t Stats page (`abm-stats.js`) served by the manager
 - `fleet.py` — **experimental** multi-droplet fleet controller (DigitalOcean); `abmfleet` is its wrapper
 - `install.sh` / `cloud-init.yaml` — fresh-VPS installer + first-boot provisioning template
 - `aquarius-bot-manager*.service` — systemd units (web UI + boot autostart, Linux)

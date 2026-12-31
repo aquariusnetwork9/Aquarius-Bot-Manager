@@ -11036,7 +11036,7 @@ class Handler(BaseHTTPRequestHandler):
                       "index.html", "v2.html", "v3.html",
                       "control-v4-spatial-map.html",
                       "leaflet.js", "leaflet.css", "view3d.html", "view3d.js", "camwall.html", "camwall.js", "abm-crafter.js", "abm-builder.js", "abm-stations.js",
-                      "abm-timers.js", "abm-history.js", "abm-database.js", "abm-stats.js"}
+                      "abm-timers.js", "abm-routines.js", "abm-history.js", "abm-database.js", "abm-stats.js"}
     MCASSET_FILES = {"models.json", "textures.json"}
     # browser tab / home-screen icons (files in control/icons/), served at the usual root paths
     ICON_FILES = {
@@ -11636,7 +11636,7 @@ class Handler(BaseHTTPRequestHandler):
         Same per-bot port resolution + cross-box behaviour as the viewer relay. The bot 403s `command` unless its
         `server.viewer.control` flag is on — that status is forwarded through."""
         parts = path.split("/")  # ['', 'api', 'instances', '<name>', 'control', 'state'|'commands'|'command'|'config'|'lookingat']
-        if len(parts) < 6 or parts[4] != "control" or parts[5] not in ("state", "commands", "command", "config", "lookingat"):
+        if len(parts) < 6 or parts[4] != "control" or parts[5] not in ("state", "commands", "command", "config", "lookingat", "routines"):
             return self._json({"error": "not found"}, 404)
         sub = parts[5]
         name = urllib.parse.unquote(parts[3])
@@ -16322,6 +16322,7 @@ body.tf-client #abmNodeBar{display:none}
   <div class="tabs">
     <div class="tab active" id="tabLogsBtn" onclick="showTab('logs')">Console</div>
     <div class="tab" id="tabCfgBtn" onclick="showTab('cfg')">Config</div>
+    <div class="tab" id="tabRtnBtn" onclick="showTab('rtn')">Routines</div>
     <div class="tab" id="tabTimBtn" onclick="showTab('tim')">Timers</div>
     <div class="tab owner-only" id="tabHisBtn" onclick="showTab('his')">History</div>
     <div class="tab" id="tabLimBtn" onclick="showTab('lim')">Limits</div>
@@ -16341,6 +16342,7 @@ body.tf-client #abmNodeBar{display:none}
         <button class="go" onclick="sendCmd()">Send</button>
       </div>
     </div>
+    <div id="tabRtn" style="display:none"></div>
     <div id="tabTim" style="display:none"></div>
     <div id="tabHis" style="display:none"></div>
     <div id="tabLim" style="display:none">
@@ -18894,6 +18896,8 @@ function showTab(t){
   $('tabLimBtn').classList.toggle('active',t==='lim');
   $('tabTimBtn').classList.toggle('active',t==='tim');
   $('tabTim').style.display=t==='tim'?'':'none';
+  $('tabRtnBtn').classList.toggle('active',t==='rtn');
+  $('tabRtn').style.display=t==='rtn'?'':'none';
   $('tabHisBtn').classList.toggle('active',t==='his');
   $('tabHis').style.display=t==='his'?'':'none';
   $('tabLogs').style.display=t==='logs'?'':'none';
@@ -18907,6 +18911,7 @@ function showTab(t){
   else if(t==='cfg'){loadCfg();}
   else if(t==='lim'){renderLimits();}
   else if(t==='tim'){timOpen(CUR);}
+  else if(t==='rtn'){rtnOpen(CUR);}
   else if(t==='his'){hisOpen(CUR);}
 }
 function renderPresetBar(){
@@ -22084,6 +22089,7 @@ window.addEventListener('focus',()=>refresh());
 <script src="/control/abm-item-catalog.js"></script>
 <script src="/control/abm-stations.js"></script>
 <script src="/control/abm-timers.js"></script>
+<script src="/control/abm-routines.js"></script>
 <script src="/control/abm-history.js"></script>
 <script src="/control/abm-database.js"></script>
 <script src="/control/abm-stats.js"></script>

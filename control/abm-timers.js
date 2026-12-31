@@ -92,9 +92,9 @@ async function timRestartSave(on){
 }
 
 /* ---- the bot's own timers ---- */
-async function timSend(cmd){
+async function timSend(cmd,bot){
   try{
-    const r=await fetch(timUrl('/control/command'),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({command:cmd})});
+    const r=await fetch('/api/instances/'+encodeURIComponent(bot||TIM.bot)+'/control/command',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({command:cmd})});
     let d; try{ d=await r.json(); }catch(e){ d={error:'HTTP '+r.status}; }
     if(d.offline) d.error='the bot didn\'t answer';
     if(r.status===403) d.error=d.error==='control disabled'?'control is off on this bot':'your role may not send commands to this bot';
