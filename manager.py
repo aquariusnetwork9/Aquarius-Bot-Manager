@@ -5930,6 +5930,7 @@ def get_settings(cfg):
         "user_default_taken": (s.get("user_default_appearance") or {}).get("taken")
         if isinstance(s.get("user_default_appearance"), dict) else None,
         "box_name": s.get("box_name") or "Controller",
+        "first_steps": bool(s.get("first_steps")),
         "system_actions_enabled": bool(s.get("system_actions_enabled", False)),
         # Master override for boot()'s per-instance autostart pass (each
         # instance keeps its own autostart flag; this can disable the whole
@@ -6122,8 +6123,10 @@ def save_my_appearance(cfg, princ, theme=None, reset=False, ui=None):
 
 def save_settings(cfg, theme=None, system_actions_enabled=None, console_presets=None,
                   thresholds=None, ui=None, schedules=None, box_name=None, notifications=None,
-                  bots_autostart_enabled=None, snapshot_user_default=None):
+                  bots_autostart_enabled=None, snapshot_user_default=None, first_steps=None):
     s = cfg["raw"].setdefault("settings", {})
+    if first_steps is not None:
+        s["first_steps"] = bool(first_steps)
     if box_name is not None:
         s["box_name"] = clean_box_label(box_name, default="Controller")
     if theme is not None:
@@ -6488,6 +6491,13 @@ def set_password(cfg, username, password):
     cfg["raw"]["settings"]["session_epoch"] = session_epoch(cfg) + 1
     save_config(cfg)
     _SESSIONS.clear()
+
+
+def first_steps_open(cfg):
+    """A fresh install (setup just finished, no bots yet) opens with the first steps on the dashboard (control/abm-start.js)."""
+    if not cfg["raw"].get("instances"):
+        cfg["raw"].setdefault("settings", {})["first_steps"] = True
+        save_config(cfg)
 
 
 def auth_configured(cfg):
@@ -11043,7 +11053,7 @@ class Handler(BaseHTTPRequestHandler):
                       "control-v4-spatial-map.html",
                       "leaflet.js", "leaflet.css", "view3d.html", "view3d.js", "camwall.html", "camwall.js", "abm-crafter.js", "abm-builder.js", "abm-stations.js",
                       "abm-privacy.js", "abm-timers.js", "abm-routines.js", "abm-history.js", "abm-database.js", "abm-stats.js",
-                      "abm-help.js"}
+                      "abm-help.js", "abm-start.js"}
     MCASSET_FILES = {"models.json", "textures.json"}
     # browser tab / home-screen icons (files in control/icons/), served at the usual root paths
     ICON_FILES = {
@@ -12292,6 +12302,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json({"error": str(e)}, 400)
             # log the new admin straight in
             cfg = self._cfg()
+            first_steps_open(cfg)
             return self._json({"ok": True}, cookie=_new_session(session_epoch(cfg)))
 
         # First-run "skip" — run open on localhost, remember the choice so the
@@ -12301,6 +12312,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json({"ok": True})
             cfg["raw"].setdefault("settings", {})["setup_skipped"] = True
             save_config(cfg)
+            first_steps_open(cfg)
             return self._json({"ok": True})
 
         # login is the one POST reachable without a session
@@ -12705,7 +12717,8 @@ class Handler(BaseHTTPRequestHandler):
                                     box_name=p.get("box_name"),
                                     notifications=p.get("notifications"),
                                     bots_autostart_enabled=p.get("bots_autostart_enabled"),
-                                    snapshot_user_default=bool(p.get("snapshot_user_default")))
+                                    snapshot_user_default=bool(p.get("snapshot_user_default")),
+                                    first_steps=p.get("first_steps"))
                 if p.get("theme") is not None or p.get("ui") is not None:
                     propagate_appearance(out.get("theme"), out.get("ui"))
                 return self._json({"ok": True, "settings": out})
@@ -15412,6 +15425,7 @@ body.tf-client #abmNodeBar{display:none}
       <button class="mini" id="bfClear" onclick="bfReset()" style="display:none">✕ Clear</button>
     </div>
     </div>
+    <div id="fstBox" class="owner-only"></div>
     <div class="grid" id="grid"></div>
   </div>
   <div id="viewFleet" style="display:none"></div>
@@ -17985,6 +17999,7 @@ function renderGrid(){
   const list=all.filter(i=>bfMatch(i,q)).sort((a,b)=>bsCmp(a,b,k)||(k!=='status'?bsCmp(a,b,'status'):0)||(k!=='queue'?bsCmp(a,b,'queue'):0)||(a.name||'').localeCompare(b.name||'',undefined,{numeric:true}));
   $('metaText').textContent=(active?`showing ${list.length} of `:'')+`${all.length} instances · ${run} running`+(cr?` · ${cr} crashed`:'');
   $('botbar').style.display=all.length?'':'none';
+  if(window.firstSteps) firstSteps();
   if(!all.length){g.innerHTML='<div class="empty">No bots yet. Click “➕ Add Bot” to create one.</div>';return;}
   if(!list.length){g.innerHTML='<div class="empty">No bots match these filters. <button class="mini" onclick="bfReset()">✕ Clear filters</button></div>';updateSidebarLive();return;}
   // Patch, don't rebuild: each card is kept (by bot name) and only the text, attributes and nodes that changed are
@@ -19499,6 +19514,7 @@ async function loadSettings(){
   SETTINGS=d;
   applyTheme(SETTINGS);
   renderSidebar();
+  if(window.firstSteps) firstSteps();
   return SETTINGS;
 }
 
@@ -22147,6 +22163,7 @@ window.addEventListener('focus',()=>refresh());
 <script src="/control/abm-history.js"></script>
 <script src="/control/abm-database.js"></script>
 <script src="/control/abm-stats.js"></script>
+<script src="/control/abm-start.js"></script>
 </body>
 </html>
 """
