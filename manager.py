@@ -1907,6 +1907,8 @@ def proxy_error_lines(text, pats):
             hits = []
             continue
         msg = _PROGRAM_NAME_RE.sub("", _LOG_PREFIX_RE.sub("", ln))
+        if "connection proxy refused the bot" in msg or msg.startswith("Probably:"):      # the bot's comment on the line above
+            continue
         if any(p.search(msg) for p in pats):
             hits.append(ln.strip())
     return hits

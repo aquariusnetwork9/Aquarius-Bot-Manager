@@ -102,6 +102,7 @@ Point at the line for details. **Filter → Job** finds every bot that's working
 The timeline below keeps 30 days:
 
 - **Connection**: each disconnect with its reason, how long the bot was gone and how often it tried, and how long it waited in the queue. When many bots drop together, they're one line. Click **show** to open it.
+- **The small line below a disconnect** says what probably caused it, and whether other bots dropped within the same 20 seconds. If they did, it's the server or your internet. If only one bot dropped, it's more likely its proxy. It's a best guess, because 2b2t doesn't give the real reason. Up-to-date AquariusProxy bots tell the most. See [what the messages mean](https://github.com/aquariusnetwork9/AquariusProxy/wiki/Disconnects).
 - **Deaths & crashes**: also restarts and failed logins.
 - **Jobs**: finished, or stopped early and why. See [Jobs](#jobs).
 - **Proxies**: replaced proxies and new proxy logins.

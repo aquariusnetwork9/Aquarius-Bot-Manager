@@ -19,6 +19,7 @@
 .his .ev .when{width:54px}
 .his .ev .tag{cursor:pointer}
 .his .ev small{color:var(--dim)}
+.his .prob{color:var(--dim);font-size:.78rem;margin-top:.1rem;overflow-wrap:anywhere}
 .his details>summary{cursor:pointer;list-style:none}
 .his details>summary::-webkit-details-marker{display:none}
 .his details>summary .more{color:var(--acc);font-size:.75rem;margin-left:.4rem}
@@ -43,10 +44,20 @@ function hisDay(t){
   return diff===0?'Today':diff===1?'Yesterday':d.toLocaleDateString([],{weekday:'long',month:'long',day:'numeric'});
 }
 function hisLow(s){ return s?s.charAt(0).toLowerCase()+s.slice(1):s; }
-function hisText(e){
+/* The bot's guess as it reads behind "Probably". For a proxy the headline already says what's wrong, so only the advice. */
+function hisGuess(p,why){ return !p?'':why==='proxy'?p.replace(/^[^.]*\.\s*/,''):'Probably '+hisLow(p); }
+/* Below a disconnect: the likely cause, and whether it was only this bot. */
+function hisProb(e,grouped){
+  const g=e.extra.probably||'', n=grouped||e.extra.why==='server'?null:e.others, more=n?`${n} other ${n===1?'bot':'bots'} dropped too.`:'';
+  let t;
+  if(n!=null&&/^the line (was cut|went dead)\./.test(g)) t=n?'Probably the server or the internet here: '+more:/its proxy/.test(g)?'Only this bot dropped, so it\'s probably its proxy.':'Only this bot dropped.';
+  else t=[hisGuess(g,e.extra.why),more||(n===0&&!g&&/^(net|other)$/.test(e.extra.why)?'Only this bot dropped.':'')].filter(Boolean).join(' ');
+  return t?`<div class="prob">${esc(t)}</div>`:'';
+}
+function hisText(e,grouped){
   if(e.kind==='outage'){
     const tries=e.n?` <small>· ${e.n} failed ${e.n===1?'try':'tries'}</small>`:'', q=e.extra.was==='queue'?' <small>· was in the queue</small>':'';
-    return (e.until?`Offline for ${hisSpan(e.until-e.t)}`:`Offline since then, ${hisSpan(Date.now()/1000-e.t)}`)+': '+esc(e.text)+q+tries;
+    return (e.until?`Offline for ${hisSpan(e.until-e.t)}`:`Offline since then, ${hisSpan(Date.now()/1000-e.t)}`)+': '+esc(e.text)+q+tries+hisProb(e,grouped);
   }
   if(e.type==='people') return `<b>${esc(e.who)}</b> ${esc(hisLow(e.text))}${e.n>1?` <small>· ${e.n} times</small>`:''}`;
   return esc(e.text);
@@ -71,7 +82,7 @@ function hisGroupRow(st,g){
   const why=server?'the server restarted':Object.keys(counts).sort((a,b)=>counts[b]-counts[a])[0], out=g.filter(e=>!e.until).length;
   return `<div class="ev ${out&&!server?'crit':server?'info':'warn'}"><div class="when">${hisTime(g[0].t)}</div><div class="edot"></div><div class="eb"><div class="m">
     <details ${st.open.has(key)?'open':''} ontoggle="HIS.${st===HIS.tab?'tab':'page'}.open[this.open?'add':'delete'](${key})"><summary><b>${bots} bots</b> lost their connection: ${esc(why)}${out?` <small>· ${out} still offline</small>`:' <small>· all back</small>'}<span class="more">show</span></summary>
-    <div class="in">${g.slice().sort((a,b)=>a.bot.localeCompare(b.bot)).map(e=>`<div><b>${esc(e.bot)}</b> ${hisText(e)}</div>`).join('')}</div></details></div></div></div>`;
+    <div class="in">${g.slice().sort((a,b)=>a.bot.localeCompare(b.bot)).map(e=>`<div><b>${esc(e.bot)}</b> ${hisText(e,true)}</div>`).join('')}</div></details></div></div></div>`;
 }
 function hisList(st){
   const d=st.data; if(!d) return '<div class="hint">loading…</div>';
@@ -97,7 +108,7 @@ function hisFilters(st){
 function hisNeeds(d){
   const rows=[], list=Object.values((typeof INSTMAP!=='undefined'&&INSTMAP)||{});
   list.filter(i=>i.status==='crashed').forEach(i=>rows.push([i.name,'Crashed','',`<button class="go" onclick="act('${jsq(i.name)}','start')">▶ Start</button><button onclick="openDrawer('${jsq(i.name)}')">Console</button>`]));
-  (d.problems||[]).forEach(p=>rows.push([p.bot,p.text,(p.since?'for '+hisSpan(d.now-p.since):'')+(p.tries?` · ${p.tries} tries`:''),
+  (d.problems||[]).forEach(p=>rows.push([p.bot,p.text+(p.probably?'. '+hisGuess(p.probably,p.kind):''),(p.since?'for '+hisSpan(d.now-p.since):'')+(p.tries?` · ${p.tries} tries`:''),
     p.kind==='proxy'?'<button onclick="openProxies()">Proxies</button>':`<button onclick="openDrawer('${jsq(p.bot)}')">Console</button>`]));
   list.forEach(i=>jobsShown(i).filter(j=>j.state==='failed').forEach(j=>rows.push([i.name,j.title+(j.reason?': '+j.reason:''),jobAgo(j.endedAt)==='now'?'just now':jobAgo(j.endedAt)+' ago',
     `<button onclick="openDrawer('${jsq(i.name)}')">Console</button><button title="Done, take it off the list" onclick="jobClose('${jsq(i.name)}',${j.endedAt});hisDraw(HIS.page)">✕</button>`])));

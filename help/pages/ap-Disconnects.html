@@ -1,5 +1,6 @@
 <p>Why the bot got disconnected, and why someone can't join it. When the bot drops out, its Discord message has a <strong>Why?</strong> link that opens the right part of this page.</p>
 <p>The bot logs back in by itself after 5 seconds, so most of these need nothing from you. <a href="#" data-help="ap-Commands-Modules#autoreconnect">autoReconnect</a> sets how long it waits and how often it tries.</p>
+<p>Under the reason, the message often has a <strong>Probably</strong> line, such as &quot;Did nothing for 20 minutes, and 2b2t kicks for that.&quot; Servers don't say why they drop someone, so the bot works it out from what happened just before: how long it was online, its place in the queue, lag, fast clicking, being moved back by the anti-cheat, and the exact error from its proxy. It's a best guess. When nothing points anywhere, the line is missing. The console and phone alerts show it too.</p>
 <div class="hlp-tw"><table>
 <thead>
 <tr>
@@ -88,7 +89,7 @@
 <td>Try the same account from another address. If it gets in there, the address is the problem</td>
 </tr>
 <tr>
-<td>20 to 21 minutes after connecting</td>
+<td>20 to 21 minutes after connecting, or after the bot last moved or swung</td>
 <td>2b2t kicks accounts that do nothing for 20 minutes</td>
 <td><code>antiAFK on</code>, with walking or swinging left on (<a href="#" data-help="ap-Commands-Modules#antiafk">antiAFK</a>)</td>
 </tr>
@@ -206,7 +207,7 @@
 </tr>
 </tbody>
 </table></div>
-<p>The bot keeps trying even when the plan has run out, so fix this one yourself.</p>
+<p>With <code>402</code>, <code>407</code> or <code>authStatus</code>, trying again changes nothing until you fix the plan or the login. After 5 of those in a row the bot mentions you in Discord once and then only tries every 5 minutes. As soon as you change the proxy, or type <code>connect</code>, it tries right away.</p>
 <p>To see whether the proxy is the problem, connect once with <code>clientConnection proxy off</code>. The server sees your own address while it's off.</p>
 <h3 id="authentication-failure">Authentication failure</h3>
 <blockquote>

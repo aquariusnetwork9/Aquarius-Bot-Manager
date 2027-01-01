@@ -40,6 +40,17 @@ p=H.problems(M.load_config(0)); ck('proxy trouble needs attention',len(p)==1 and
 w(em(7000,'Login Failed','','Error: status: 400 Bad Request, error: invalid_grant, The user must sign in again.')); H.tick(); p=H.problems(M.load_config(0)); ck('login problem',p[0]['kind']=='login' and 'sign in again' in p[0]['text'],p)
 w(ln(7010,'Auth','Logged in as x [y].')+em(7020,'Online','x')+em(7030,'Client Connected','','Username','steve')); H.tick(); ck('all fine again',H.problems(M.load_config(0))==[],H.problems(M.load_config(0))); ck('who took control',ev()[0]['who']=='steve')
 ck('filters',{e['type'] for e in ev(types=['people'])}=={'people'} and not ev(bot='zz') and len(ev(start=T+5000,end=T+5001))==1,ev(start=T+5000,end=T+5001))
+# the likely cause
+prob=lambda s,x: ln(s,'Client','Probably: '+x)
+w(down(7100,'You have lost connection to the server')+prob(7100,'the anti-cheat.')+con(7106)+down(7107,SOCK.replace('status: FAILURE(1)','status: 402 Payment Required'))+prob(7107,'its proxy plan ran out of data.')+ln(7107,'Chat','<bob> Probably: fake')); H.tick(); o=out()[0]
+ck('guess of the first disconnect is kept',o['extra'].get('probably')=='the anti-cheat.' and o['n']==1,o); ck('402 in plain words',H._bots['b1']['lastWhy']==['its proxy plan ran out','proxy'],H._bots['b1'])
+H._bots['b1'].update(tries=9,lastTry=now-400); p=H.problems(M.load_config(0)); ck('retries every 5 minutes still need attention, with the cause',p and p[0]['kind']=='proxy' and p[0]['probably']=='its proxy plan ran out of data.',p); ck('one bot: nothing about others','others' not in o,o)
+s2={'ts':0,'pos':0,'ino':0,'up':'queue'}; H._bots['b9']=s2; H._up('b9',s2,T+100,'game'); H._down('b9',s2,T+100+1215,'You have lost connection to the server'); H.db.execute("INSERT INTO bots VALUES('b9','{}')")
+o=ev(bot='b9')[0]; ck('20 minute kick without the bot saying so','20 minutes' in o['extra'].get('probably',''),o); ck('only this bot',o['others']==0,o)
+for b,t in (('b7',T+1320),('b8',T+1330),('b8',T+1331),('b6',T+1380)): H.add('connection','outage','warn','x',bot=b,t=t,extra={'why':'net'})
+H.add('connection','outage','info','x',bot='b5',t=T+1316,extra={'why':'hand'}); ck('2 others dropped too',ev(bot='b9')[0]['others']==2,ev(bot='b9')[0])
+s2={'ts':0,'pos':0,'ino':0,'up':'queue'}; H._up('b9',s2,T+2000,'game'); H._down('b9',s2,T+2900,'You have lost connection to the server'); ck('15 minutes: no guess','probably' not in ev(bot='b9')[0]['extra'])
+H.db.execute("DELETE FROM events WHERE bot IN ('b5','b6','b7','b8','b9')"); H.db.execute("DELETE FROM bots WHERE bot='b9'"); H._bots.pop('b9'); w(em(7120,'Online','x')); H.tick()
 # people
 h.H=H; h.did('Owner','/api/instances/b1/command',b'{"command":"disconnect"}'); [h.did('Owner','/api/instances/b1/control/command',b'{"command":"discord token SECRET"}') for _ in range(5)]; h.did('Ann','/api/instances/b1/control/config',b'{"password":"SECRET"}'); h.did('Owner','/api/instances/b1/map/record',b'{}')
 e=ev()[:3]; ck('people: 3 entries, merged, nothing typed is kept',[x['text'] for x in e]==['Changed settings','Sent commands','Disconnected the bot'] and e[1]['n']==5 and b'SECRET' not in open(H.path,'rb').read(),e)
@@ -55,5 +66,6 @@ D='[2026/12/29 07:25:28] '; F=D+'[Client] [INFO] Disconnected: '+SOCK
 ck('update check is no proxy error',pl('> '+D+'[Proxy] [ERROR] Failed to check for updates: request timed out',D+'[Proxy] [ERROR] Request failed to: https://api.2b2t.vc/queue - timed out')==[])
 ck('real proxy errors stay',len(pl(F,D+'[Client] [INFO] Connected to /9.9.9.9:1081!',F))==2 and pl('failed to connect to proxy 1.2.3.4')!=[] and pl(D+'[Client] [ERROR] proxy connection timed out')!=[])
 ck('chat is no proxy error',pl(D+'[Chat] [INFO] <bob> my proxy timed out')==[]); ck('over once it got in',pl(F,D+'[Client] [INFO] Server teleport 1 to: 0.5, 64.0, 0.5')==[] and pl(F,'Online','')==[] and pl(F,'Started Queuing')==[])
+ck('the bot\'s comments are no errors of their own',pl(F,D+'[Client] [INFO] Probably: its proxy connection failed',D+'[Module] [INFO] [AutoReconnect] The connection proxy refused the bot 5 times in a row')==[F])
 ck('program name is no proxy',pl(D+'[Server] [INFO] AquariusProxy update failed')==[])
 print('ALL CHECKS PASSED' if not bad else f'{bad} FAILED'); sys.exit(bool(bad))

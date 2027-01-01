@@ -113,6 +113,7 @@ Downloads are on the [Releases page](https://github.com/aquariusnetwork9/Aquariu
 **History page** ([guide](Usage#history)) — replaces the Activity page
 - **Needs attention**: crashed bots, jobs that stopped early, bots that can't log in or keep failing to get back in, and proxy problems, each with a button to deal with it.
 - **Timeline** of the last 30 days: every disconnect with its reason and how long the bot was gone, queue times, deaths, crashes, restarts, jobs, proxy changes, and who started, stopped or changed a bot. Many bots dropping together, for example when the server restarts, are one line.
+- Each disconnect says what probably caused it, such as doing nothing for 20 minutes or a proxy plan that ran out, and whether other bots dropped at the same moment. The next AquariusProxy release tells the most.
 - Filter by bot, type and day. Each bot's drawer has the same list in **⋯ → History**.
 - It fills itself from the bots' logs the first time, so the last 30 days are there right away.
 

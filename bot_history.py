@@ -20,6 +20,8 @@ KEEP_DAYS = 30
 INTERVAL = 10
 SAME_OUTAGE = 60          # a bot that drops again this soon after coming back never really came back
 MIN_QUEUE = 60            # a shorter wait isn't worth an entry
+TOGETHER = 20             # other bots that dropped this close to one: it wasn't only that bot
+OWN = ("hand", "stop", "safety", "login", "retry")      # disconnects that say nothing about the other bots
 MERGE_USE = 600           # console commands / setting changes by one person on one bot: one entry per 10 minutes
 TYPES = ("connection", "trouble", "jobs", "proxies", "people")
 
@@ -44,9 +46,11 @@ def _to_epoch(m, _cache={}):
 
 # ---- a disconnect reason in plain words ----
 _REASONS = [
+    (r"proxyconnectexception.*status: 402", "its proxy plan ran out", "proxy"),
     (r"proxyconnectexception.*(auth|407)", "its proxy refused the login", "proxy"),
     (r"proxyconnectexception.*time", "its proxy didn't answer", "proxy"),
     (r"proxyconnectexception|proxy.*(refused|unreachable)", "its proxy couldn't reach the server", "proxy"),
+    (r"connection verified", "2b2t checked the connection", "retry"),
     (r"unknownhost", "the server's address couldn't be looked up", "net"),
     (r"manual disconnect", "disconnected by hand", "hand"),
     (r"proxy shutting down|server closed|server restart|server is restarting", "the server restarted", "server"),
@@ -161,9 +165,14 @@ class History:
         sql = "SELECT * FROM events" + (" WHERE " + " AND ".join(where) if where else "") + " ORDER BY t DESC, id DESC LIMIT ? OFFSET ?"
         with self.lock:
             rows = [dict(r) for r in self.db.execute(sql, (*args, limit + 1, offset))]
+            fleet = self.db.execute("SELECT COUNT(*) FROM bots").fetchone()[0] > 1
             first = self.db.execute("SELECT MIN(t) FROM events").fetchone()[0]
-        for r in rows:
-            r["extra"] = json.loads(r["extra"] or "{}")
+            for r in rows:
+                r["extra"] = json.loads(r["extra"] or "{}")
+                if fleet and r["kind"] == "outage" and r["extra"].get("why") not in OWN:
+                    near = self.db.execute("SELECT bot,extra FROM events WHERE kind='outage' AND t BETWEEN ? AND ? AND bot<>?",
+                                           (r["t"] - TOGETHER, r["t"] + TOGETHER, r["bot"]))
+                    r["others"] = len({x[0] for x in near if json.loads(x[1] or "{}").get("why") not in OWN})
         return {"events": rows[:limit], "more": len(rows) > limit, "first": first}
 
     # ---- following the log files ----
@@ -287,6 +296,8 @@ class History:
         if tag == b"Client":
             if text.startswith("Disconnected:"):
                 self._down(bot, s, ts, text[13:].strip())
+            elif text.startswith("Probably:"):
+                self._probably(s, text[9:].strip())
             elif "Connected to" not in text:
                 return
         elif tag == b"Terminal":
@@ -345,6 +356,21 @@ class History:
                                json.dumps({"why": kind, "was": s.get("up") if s.get("up") in ("queue", "game") else ""})))
         s["out"], s["outT"], s["tries"], s["lastTry"], s["lastWhy"] = cur.lastrowid, ts, 0, ts, [text, kind]
 
+    def _probably(self, s, text):
+        """The bot's own guess at why it dropped (AquariusProxy), printed right below the reason. An entry shows the one
+        for its first disconnect; the one for the newest failed try says what keeps the bot out."""
+        if not s.get("out"):
+            return
+        if s.get("tries"):
+            s["lastProb"] = text[:300]
+        else:
+            self._guess(s, text)
+
+    def _guess(self, s, text):
+        row = self.db.execute("SELECT extra FROM events WHERE id=?", (s["out"],)).fetchone()
+        if row:
+            self._set(s["out"], extra=json.dumps({**json.loads(row[0] or "{}"), "probably": text[:300]}))
+
     def _down(self, bot, s, ts, raw):
         text, kind = plain_reason(raw)
         if ts - s.get("shut", 0) <= 30 and kind in ("hand", "server", "other", "net"):
@@ -362,7 +388,10 @@ class History:
             self._set(s["out"], until=None, n=s["tries"])
         else:
             self._open_outage(bot, s, ts, text, kind)
-        s["up"], s["q"] = None, None
+            # bots that don't print a guess of their own: 2b2t's kick for doing nothing comes 20 minutes after they got in
+            if "lost connection to the server" in raw and s.get("up") == "game" and 1170 <= ts - s.get("inT", 0) <= 1290:
+                self._guess(s, "did nothing for 20 minutes, and 2b2t kicks for that. Turn on AntiAFK.")
+        s["up"], s["q"], s["lastProb"] = None, None, None
 
     def _up(self, bot, s, ts, how):
         if s.get("out"):
@@ -375,6 +404,8 @@ class History:
                 self.db.execute("INSERT INTO events(t,until,bot,type,kind,sev,text) VALUES(?,?,?,?,?,?,?)",
                                 (ts, ts, bot, "connection", "queue", "ok", f"In game after {span(ts - s['q'])} in the queue"))
             s["q"] = None
+        if how == "game" and s.get("up") != "game":
+            s["inT"] = ts
         s["up"], s["login"] = how, None
 
     # ---- what needs somebody right now ----
@@ -393,7 +424,7 @@ class History:
             elif s.get("out") and s.get("tries", 0) >= 5 and now - s.get("lastTry", 0) < 900:
                 text, kind = s.get("lastWhy") or ["", ""]
                 out[name] = {"bot": name, "kind": "proxy" if kind == "proxy" else "stuck", "since": s["outT"],
-                             "tries": s["tries"], "text": f"Can't get back in: {text}"}
+                             "tries": s["tries"], "text": f"Can't get back in: {text}", "probably": s.get("lastProb") or ""}
         try:
             for r in self.M.detect_proxy_issues(cfg):
                 if r["errored"] and r["name"] not in out:
