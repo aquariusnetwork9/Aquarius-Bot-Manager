@@ -12,6 +12,14 @@ Downloads are on the [Releases page](https://github.com/aquariusnetwork9/Aquariu
 - Behind a Cloudflare tunnel, the wrong-password lockout counts each visitor separately, and the login cookie is only sent over HTTPS.
 - The dashboard can't be shown inside another website's frame.
 
+**Updating on Windows**
+- **Update manager now** restarts the manager, so the new version is really running afterwards. Before, it downloaded the update and kept running the old version without saying so. Your bots stay online during the restart.
+- Updating also works when the manager's folder belongs to another Windows user than the one it runs as.
+- The page reloads by itself once the manager is back, and says so if something went wrong.
+- Unzipped the new version over the old one? Opening `Start Aquarius Bot Manager.bat` now switches a running manager to it.
+
+Coming from an older version on Windows: after the update, open `Start Aquarius Bot Manager.bat` once. That's only needed this time.
+
 **Help inside the dashboard** ([guide](Usage#help))
 - New **❔ Help** page with every guide from this wiki and the AquariusProxy wiki, with pictures and a search. It works without internet, because the guides come with the manager.
 - A small **?** on every page, window, bot tab and Control Surface module opens the matching guide beside what you're doing.

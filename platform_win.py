@@ -874,6 +874,36 @@ def boot_task_state():
     return "disabled" if out.strip().lower() == "disabled" else "enabled"
 
 
+_RESTART = """
+import json, subprocess, sys, time
+import psutil
+a = json.loads(sys.argv[1])
+time.sleep(1.5)
+p = psutil.Process(a["pid"])
+p.kill(); p.wait(20)
+for _ in range(10):
+    if not a["task"]:
+        subprocess.Popen(a["cmd"], cwd=a["cwd"], creationflags=a["flags"], stdin=subprocess.DEVNULL,
+                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        break
+    if subprocess.run(["schtasks", "/Run", "/TN", a["task"]], capture_output=True, creationflags=0x08000000).returncode == 0:
+        break
+    time.sleep(1)
+"""
+
+
+def restart_self():
+    """End this manager in a moment and start it again the way it was started. The bots run in helpers of their own
+    and stay up. Under the startup task it has to come back through the task, or Windows loses track of it."""
+    me = psutil.Process()
+    parent = me.parent()
+    flags = CREATE_NEW_PROCESS_GROUP | DETACHED_PROCESS
+    info = {"pid": me.pid, "cmd": me.cmdline(), "cwd": me.cwd(), "flags": flags,
+            "task": BOOT_TASK_NAME if parent and parent.name().lower() == "svchost.exe" else ""}
+    subprocess.Popen([sys.executable, "-c", _RESTART, json.dumps(info)], cwd=me.cwd(), creationflags=flags,
+                     stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+
 def set_boot_task(enabled, config_path, host="127.0.0.1", port=8765):
     """Create/refresh (enabled=True) or remove (False) the start-at-boot task. Returns (ok, message)."""
     if not enabled:

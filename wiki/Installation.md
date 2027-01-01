@@ -41,4 +41,4 @@ The dashboard then shows the [first steps](Usage#first-steps): add a bot, sign i
 ## Updating
 
 - **Linux:** Settings → System → **Update manager now** in the dashboard. An "update available" badge shows when there's a new version. Running the installer again works too.
-- **Windows:** download the new ZIP and unzip it over the old folder. Your bots, login and settings are kept. Then double-click the start file again.
+- **Windows:** download the new ZIP and unzip it over the old folder. Your bots, login and settings are kept. Then double-click the start file again: it restarts the manager on the new version, and your bots stay online. If you got the manager with Git, **Update manager now** works too.

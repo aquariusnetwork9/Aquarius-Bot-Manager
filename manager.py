@@ -3723,7 +3723,25 @@ UPDATE_TIMER = "aquarius-bot-manager-update.timer"
 
 
 def _git(args, cwd=MANAGER_DIR, timeout=60):
-    return subprocess.run(["git", "-C", cwd] + args, capture_output=True, text=True, timeout=timeout)
+    # the Windows startup task runs as SYSTEM, and git refuses a folder that belongs to somebody else
+    own = ["-c", "safe.directory=" + cwd.replace("\\", "/")] if IS_WINDOWS else []
+    return subprocess.run(["git"] + own + ["-C", cwd] + args, capture_output=True, text=True, timeout=timeout)
+
+
+_SERVING = False     # True in the process that runs the dashboard
+
+
+def _code_files():
+    """SHA-256 of every .py file beside this one, sorted: tells two builds of one version apart."""
+    out = []
+    for n in os.listdir(MANAGER_DIR):
+        if n.lower().endswith(".py"):
+            with open(os.path.join(MANAGER_DIR, n), "rb") as f:
+                out.append(hashlib.sha256(f.read()).hexdigest())
+    return sorted(out)
+
+
+_CODE_FILES = _code_files() if IS_WINDOWS else []     # taken at start, before an update can change them
 
 
 def self_update(do_restart=True, service=SERVICE_NAME):
@@ -3736,6 +3754,8 @@ def self_update(do_restart=True, service=SERVICE_NAME):
     if not os.path.isdir(os.path.join(MANAGER_DIR, ".git")):
         raise ValueError(f"{MANAGER_DIR} is not a git checkout — was the manager installed "
                          "from the installer/clone? (manual installs can't self-update)")
+    if not shutil.which("git"):
+        raise ValueError("git isn't installed on this machine, and the update is downloaded with it")
     before = _git(["rev-parse", "--short", "HEAD"])
     old = before.stdout.strip() if before.returncode == 0 else "?"
     _git(["fetch", "--quiet"])
@@ -3747,7 +3767,16 @@ def self_update(do_restart=True, service=SERVICE_NAME):
                          + (pull.stderr.strip() or pull.stdout.strip()))
     out = {"old": old, "new": new, "updated": old != new,
            "message": pull.stdout.strip() or pull.stderr.strip()}
-    if do_restart:
+    if do_restart and IS_WINDOWS:
+        out["restarted"] = _SERVING
+        if _SERVING:
+            try:
+                platform_win.restart_self()
+            except Exception as e:  # noqa: BLE001 — report, don't crash the update
+                out.update(restarted=False, restart_error=str(e))
+        else:
+            out["restart_error"] = "update from the dashboard instead, or restart this PC to load the new version"
+    elif do_restart:
         # Restart the service so the new manager.py loads — but only AFTER this
         # response has had a chance to flush. A synchronous `systemctl restart`
         # SIGTERMs us mid-request, so the caller (or a controller proxying to us)
@@ -3841,6 +3870,8 @@ def autoupdate_set(enable, schedule="daily"):
 
     Writes a oneshot service that runs `abm selfupdate` and a timer firing on `schedule`
     (a systemd OnCalendar value, default 'daily'). Needs sudo. Returns a status dict."""
+    if IS_WINDOWS:
+        raise ValueError("daily auto-update isn't available on Windows yet, use Update manager now")
     abm = os.path.join(MANAGER_DIR, "abm")
     svc = "aquarius-bot-manager-update.service"
     if enable:
@@ -13523,6 +13554,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json({"ok": True, **self_update(do_restart=p.get("restart", True))})
             except ValueError as e:
                 return self._json({"error": str(e)}, 400)
+            except Exception as e:  # noqa: BLE001 — a dropped reply would look like a restart
+                return self._json({"error": f"update failed: {e}"}, 500)
 
         # enable/disable the periodic self-update timer
         if path == "/api/autoupdate":
@@ -13807,6 +13840,14 @@ def serve(cfg_path, host, port):
         print(f"public sharing: resuming '{SHARE.active_id(cfg)}' provider…")
         threading.Thread(target=lambda: SHARE.reconcile(cfg, port), daemon=True).start()
     try:
+        global _SERVING
+        _SERVING = True
+        if IS_WINDOWS:           # bootstrap_win.ps1 compares it, to restart a manager that still runs older files
+            try:
+                with open(os.path.join(platform_win._state_dir(), "running-files"), "w") as f:
+                    f.write(",".join(_CODE_FILES))
+            except OSError:
+                pass
         httpd.serve_forever()
     except KeyboardInterrupt:
         print("\nbye")
@@ -14346,7 +14387,7 @@ def main():
         if not args.no_restart:
             print("restarted manager service" if res.get("restarted")
                   else f"NOT restarted: {res.get('restart_error', 'unknown')} "
-                       f"(run: sudo systemctl restart {SERVICE_NAME})")
+                       + ("" if IS_WINDOWS else f"(run: sudo systemctl restart {SERVICE_NAME})"))
     elif args.cmd == "autoupdate":
         if args.action == "status":
             st = autoupdate_status()
@@ -21583,9 +21624,10 @@ async function selfUpdate(btn){
   btn.disabled=false; btn.textContent=orig;
   if(d&&d.error){ $('updMsg').style.color='var(--crash)'; $('updMsg').textContent='✗ '+d.error; return; }
   $('updMsg').style.color='var(--dim)';
-  if(!d){ $('updMsg').textContent='✓ update triggered · the box is restarting — reload in a few seconds'; }
-  else if(d.updated){ $('updMsg').textContent='✓ '+d.old+' → '+d.new+(d.restarted?' · restarting…':' · restart manually'); }
-  else { $('updMsg').textContent='✓ already up to date ('+d.new+')'; }
+  if(d&&!d.restarted){ $('updMsg').style.color='var(--crash)'; $('updMsg').textContent=(d.updated?'Downloaded '+d.new:'Already downloaded ('+d.new+')')+', but not restarted: '+(d.restart_error||'restart it yourself'); return; }
+  $('updMsg').textContent=!d?'restarting…':d.updated?'✓ '+d.old+' → '+d.new+' · restarting…':'✓ already up to date ('+d.new+') · restarting…';
+  for(let i=0;i<40;i++){ await new Promise(r=>setTimeout(r,i?1500:5000)); try{ if((await fetch('/',{cache:'no-store'})).ok){ location.reload(); return; } }catch(e){} }
+  $('updMsg').style.color='var(--crash)'; $('updMsg').textContent='The manager hasn\'t come back yet. Reload this page in a minute.';
 }
 async function toggleAutoupdate(cb){
   const enable=cb.checked; cb.disabled=true;

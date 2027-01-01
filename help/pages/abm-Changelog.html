@@ -9,6 +9,14 @@
 <li>Behind a Cloudflare tunnel, the wrong-password lockout counts each visitor separately, and the login cookie is only sent over HTTPS.</li>
 <li>The dashboard can't be shown inside another website's frame.</li>
 </ul>
+<p><strong>Updating on Windows</strong></p>
+<ul>
+<li><strong>Update manager now</strong> restarts the manager, so the new version is really running afterwards. Before, it downloaded the update and kept running the old version without saying so. Your bots stay online during the restart.</li>
+<li>Updating also works when the manager's folder belongs to another Windows user than the one it runs as.</li>
+<li>The page reloads by itself once the manager is back, and says so if something went wrong.</li>
+<li>Unzipped the new version over the old one? Opening <code>Start Aquarius Bot Manager.bat</code> now switches a running manager to it.</li>
+</ul>
+<p>Coming from an older version on Windows: after the update, open <code>Start Aquarius Bot Manager.bat</code> once. That's only needed this time.</p>
 <p><strong>Help inside the dashboard</strong> (<a href="#" data-help="abm-Usage#help">guide</a>)</p>
 <ul>
 <li>New <strong>❔ Help</strong> page with every guide from this wiki and the AquariusProxy wiki, with pictures and a search. It works without internet, because the guides come with the manager.</li>
