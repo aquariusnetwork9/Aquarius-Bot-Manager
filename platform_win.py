@@ -1101,7 +1101,7 @@ def _run_helper(name, config_path, mem_limit_bytes):
                 parts = line.split(maxsplit=1)
                 n = int(parts[1]) if len(parts) > 1 and parts[1].isdigit() else 300
                 conn.sendall(srv.logs(n).encode("utf-8", errors="replace"))
-            elif line.startswith("SEND "):
+            elif line == "SEND" or line.startswith("SEND "):     # "SEND" alone: just Enter
                 conn.sendall(srv.send(line[5:]).encode())
             elif line.startswith("STOP"):
                 parts = line.split(maxsplit=1)

@@ -21,11 +21,11 @@
 
   function steps(){
     const l=LASTLIST||[], on=l.filter(i=>i.status==='running'), acc=l.filter(i=>i.mc_user), up=on.filter(i=>i.conn&&['online','in-queue'].includes(i.conn.state));
-    const run=on.length||acc.length, bot=first(on)||first(l), ready=on.find(i=>i.mc_user);
+    const run=on.length||acc.length, bot=first(on)||first(l), asks=on.length&&on[0].conn&&on[0].conn.state==='waiting', ready=on.find(i=>i.mc_user);
     return [
       {ok:l.length,t:'Add your first bot',d:'Give it a name and pick AquariusProxy. Everything it needs is downloaded for you.',b:'Add a bot',go:"openDeploy()"},
-      {ok:acc.length,t:'Start it and sign in to Minecraft',d:run?'Its console shows a Microsoft link and a code. Open the link, enter the code and sign in.':'Press Start, then open the link from its console and enter the code.',
-        b:run?'Open its console':'Start it',go:run?`openDrawer('${jsq(bot)}')`:`act('${jsq(bot)}','start');openDrawer('${jsq(bot)}')`},
+      {ok:acc.length,t:'Start it and sign in to Minecraft',d:run?'You get a code for Microsoft\'s own sign-in page. A new bot is ready for it after a minute or two.':'Start the bot. Once it is up, its card has a Sign in button.',
+        b:run?(asks?'Answer its question':'Sign in'):'Start it',go:run?(asks?`openDrawer('${jsq(bot)}')`:`openSignIn('${jsq(bot)}')`):`act('${jsq(bot)}','start');openDrawer('${jsq(bot)}')`},
       {ok:up.length,t:'Connect it to the server',d:'Press C on its card if it doesn\'t connect by itself. On 2b2t it waits in the queue for you.',b:ready?'Connect':'Start it',go:ready?`sendConnect('${jsq(ready.name)}',false)`:`act('${jsq(first(acc)||bot)}','start')`},
       {ok:seen,t:'Look through its eyes',d:'The 👁 button on its card opens a live 3D view, a map and all its modules.',b:'Open the viewer',go:`openViewer('${jsq(first(up)||bot)}')`}];
   }

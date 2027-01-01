@@ -20,14 +20,14 @@ import sys
 import threading
 import time
 
+import bot_setup
+
 _LOCK = threading.RLock()
 _FWD_HEADERS = ("x-forwarded-for", "x-real-ip", "forwarded", "cf-connecting-ip", "cf-ray", "cf-visitor")
 _NAME_RE = re.compile(r"^[a-z0-9][a-z0-9-]{1,23}$")
 _COMMANDS = ("connect", "disconnect", "status")   # console commands the bot may send
 _TYPES = ("aquarius", "zenith")
 _INSTANCE_RE = re.compile(r"^/api/bot/instance/([a-z0-9-]+)(?:/(start|stop|restart|command|proxy|login))?$")
-_LOGIN_RE = re.compile(r"Login Here:\s*(https://www\.microsoft\.com/link\?otc=([A-Za-z0-9]+))")
-_TS_RE = re.compile(r"\[(\d{4})/(\d{2})/(\d{2}) (\d{2}):(\d{2}):(\d{2})\]")
 
 
 def _conf(cfg):
@@ -435,22 +435,8 @@ def assign_proxy(mgr, cfg, name, fetch=None, probe=None, list_plans=None):
 
 def sign_in_info(mgr, inst):
     """The newest Microsoft device-login link a bot printed in its console, with its age."""
-    text = mgr.logs(inst, 400) or ""
-    last = None
-    for line in text.splitlines():
-        m = _LOGIN_RE.search(line)
-        if m:
-            last = (m.group(1), m.group(2), _TS_RE.search(line))
-    if not last:
-        return {"found": False}
-    age = None
-    if last[2]:
-        try:
-            y, mo, d, h, mi, s = (int(x) for x in last[2].groups())
-            age = max(0, int(time.time() - time.mktime((y, mo, d, h, mi, s, 0, 0, -1))))
-        except (ValueError, OverflowError):
-            age = None
-    return {"found": True, "url": last[0], "code": last[1], "age_seconds": age}
+    s = bot_setup.sign_in(mgr.logs(inst, 400), open_only=False)
+    return {"found": True, "url": s["url"], "code": s["code"], "age_seconds": s["age"]} if s else {"found": False}
 
 
 def _instance_info(cfg, name):

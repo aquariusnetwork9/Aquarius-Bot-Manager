@@ -205,7 +205,8 @@ abm serve --host 127.0.0.1 --port 8765   # run the web UI
 - `mcassets_build.py` — bakes block/item textures for the 3D view from a Minecraft client jar
 - `mcassets_fetch.py` — downloads a version's game files from Mojang and builds its textures, from the Builder tab
 - `schematic_io.py` — reads .litematic / .nbt / .schem, converts to .nbt, counts materials (Builder tab)
-- `schema.py` — curated AquariusProxy/ZenithProxy config schema for the structured editor
+- `schema.py` — the named settings of the Config tab, with their real place in a bot's `config.json`
+- `bot_setup.py` — bot setup without questions: ZenithProxy versions and launcher settings, its live view plugin, the Microsoft sign-in and saving settings without losing the bot's own
 - `abm` — short CLI wrapper (`abm restart bot1`)
 - `control/` — the Live Control Surface, 3D view, Crafter tab (`abm-crafter.js`), Builder tab (`abm-builder.js`), Routines tab (`abm-routines.js`) and Timers tab (`abm-timers.js`), History page (`abm-history.js`), Database page (`abm-database.js`) and 2b2t Stats page (`abm-stats.js`), Help (`abm-help.js`), First steps (`abm-start.js`) and the tooltips (`abm-tips.js`) served by the manager
 - `help/` — the guides the Help page shows, built from both wikis by `help_build.py` (rerun it when a wiki changes; needs `markdown-it-py` and `pillow`)
@@ -231,7 +232,7 @@ By default the manager binds **`127.0.0.1`** and is reached over an SSH tunnel. 
 ```bash
 python3 manager.py serve --host 127.0.0.1 --port 8765   # run the web UI locally
 python3 -m py_compile manager.py                        # syntax check
-python3 test_proxyfix.py . && python3 test_route_rank.py . && python3 test_history.py .   # proxy fixer, route ping, history
+python3 test_proxyfix.py . && python3 test_route_rank.py . && python3 test_history.py . && python3 test_bot_setup.py .   # proxy fixer, route ping, history, bot setup
 ```
 
 The VPSes track `main` and update via `abm selfupdate` (`git pull --ff-only` + a `KillMode=process` restart, so bots survive). Tagged **[Releases](https://github.com/aquariusnetwork9/Aquarius-Bot-Manager/releases)** are cut for downloaders.

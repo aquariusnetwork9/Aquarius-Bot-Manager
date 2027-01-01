@@ -79,6 +79,8 @@ import bot_history   # History page: outages, crashes, jobs, proxy changes and w
 import bot_database   # the bots' own PostgreSQL database: setup, login, which bots record (sidebar → Database)
 import bot_stats      # 2b2t Stats page: reads what the bots recorded into that database
 import discord_board   # Discord status board: one live embed per channel listing every bot (sidebar → Discord)
+import bot_setup      # new bots that ask nothing, sign-in links, setup questions, saving settings so the bot keeps them
+from schema import SCHEMA as ZENITH_SCHEMA   # the settings the Config tab shows by name
 
 # ---------------------------------------------------------------------------
 # Config
@@ -283,11 +285,21 @@ def stop(inst):
     return platform_win.win_stop(inst) if IS_WINDOWS else stop_linux(inst)
 
 
-def restart(inst):
+def restart(inst, between=None):
+    """Stop and start a bot; one that was connected reconnects. `between` runs while it is down (a bot writes its config
+    file when it stops, so that is the only time a change to the file survives). If it fails, the bot still starts."""
     was_connected = bot_link(inst) is True
     stop(inst)
     time.sleep(0.5)
-    result = start(inst)
+    try:
+        if between:
+            for _ in range(20):
+                if instance_status(inst) != "running":
+                    break
+                time.sleep(0.5)
+            between()
+    finally:
+        result = start(inst)
     if was_connected:
         reconnect_after_boot(inst)
     return result
@@ -580,6 +592,19 @@ def _next_free_viewer_port(cfg, exclude=None, base=2998):
     return pick_port(cfg, "viewer", exclude=exclude)
 
 
+def set_zenith_viewer(inst, cfg, on=True, control=True, plugin=None):
+    """set_viewer for a ZenithProxy bot: its feed comes from the zenith-abm-bridge plugin (`plugin`: name, bytes)."""
+    if not on:
+        bot_setup.set_bridge(inst["dir"], False)
+        return None
+    bot_setup.place_bridge(inst["dir"], *plugin)
+    cur = _port_int((bot_setup.bridge_config(inst["dir"]) or {}).get("port"))
+    if not cur or cur < 1024 or cur in port_claims(cfg, exclude=inst.get("name")) or _port_off_limits(cur) or cur in _listeners():
+        cur = _next_free_viewer_port(cfg, exclude=inst.get("name"))
+    bot_setup.set_bridge(inst["dir"], True, cur, control)
+    return cur
+
+
 def set_viewer(inst, cfg, on=True, control=True):
     """Enable/disable a bot's diagnostic viewer in its config.json. On enable, keeps the bot's current port
     if it's already unique, else assigns the next free one (co-located bots can't share a port). Backs up the
@@ -827,7 +852,8 @@ def proxy_info(directory):
         first = meta.split(".", 1)[0].lower()
         if first in ("java", "linux", "windows"):
             platform = first.capitalize()
-    info = {"fork": fork, "version": core, "platform": platform, "version_full": ver}
+    info = {"fork": fork, "version": core, "platform": platform, "version_full": ver,
+            "channel": str(lc.get("release_channel") or "")}
     _PROXY_CACHE[path] = (mtime, info)
     return info
 
@@ -835,7 +861,8 @@ def proxy_info(directory):
 def bot_mc_version(inst):
     """The Minecraft version a bot's proxy is built for, from its launcher version ("3.8.4+java.26.4.1" -> "26.4.1").
     "1.21.4" when it can't tell: AquariusProxy only ships 1.21.4."""
-    meta = ((proxy_info(inst.get("dir") or "") or {}).get("version_full") or "").partition("+")[2]
+    info = proxy_info(inst.get("dir") or "") or {}
+    meta = info.get("version_full", "").partition("+")[2] or info.get("channel", "")     # channel: before its first start
     m = re.match(r"^(?:java|linux|windows)\.(\d+\.\d+(?:\.\d+)?)", meta)
     return m.group(1) if m else "1.21.4"
 
@@ -1129,9 +1156,16 @@ def motd_queue(inst, now=None, ping_fn=None):
     return res
 
 
+def _safe_logs(inst, lines):
+    try:
+        return logs(inst, lines=lines) or ""
+    except Exception:
+        return ""
+
+
 def connection_state(inst, status=None):
     """In-game connection state of a bot: offline | reconnecting | in-queue (+position) | online |
-    restarting | updating. Distinct from the OS-process status the badge shows. Whether it is
+    restarting | updating | waiting (its launcher asked a setup question). Distinct from the OS-process status the badge shows. Whether it is
     connected at all comes from bot_link(); the log only tells queue from in-game, and stands in
     where the socket check isn't available. 'restarting' is a brief, manager-tracked transient
     (set when we (re)start a bot, cleared the moment it connects or the window lapses) so it never sticks."""
@@ -1141,6 +1175,13 @@ def connection_state(inst, status=None):
     if status != "running":
         _RESTART_FLAG.pop(name, None)
         return {"state": "offline", "queue": None}
+    px = proxy_info(inst.get("dir") or "")
+    if px is None or px["version"] == "0.0.0":     # never got as far as the proxy itself: its launcher is at work
+        q = bot_setup.question(_safe_logs(inst, 60), IS_WINDOWS)
+        if q:
+            return {"state": "waiting", "queue": None, "ask": q}
+        if px:
+            return {"state": "updating", "queue": None, "first": True}
     st = _log_connection(inst)
     link = bot_link(inst)
     if st["state"] == "in-queue" and (st.get("src") == "status" or st.get("queue") is None) and link is not False:
@@ -1218,6 +1259,46 @@ def write_instance_config(inst, text):
         json.loads(text)
     _atomic_write_text(path, text)
     return path
+
+
+def save_instance_config(inst, text, base=None, do_restart=False, owner=True):
+    """Save the Config tab. `base` is the text the page was filled from: only what differs from it is applied, to the
+    file as it is at that moment. A running bot gets the changes through its control port, or is restarted around the
+    write; otherwise it would put its own settings back. Returns what the page tells the user."""
+    path = os.path.join(inst["dir"], inst["config_file"])
+    running = instance_status(inst) == "running"
+    if not path.endswith(".json"):
+        if not owner:
+            raise PermissionError("only the owner can edit this config")
+        write = lambda: write_instance_config(inst, text)
+        chs = [((), None)]
+    else:
+        new = json.loads(text)
+        stored = read_instance_config(inst)[0]
+        chs = bot_setup.changes(json.loads((base if base is not None else stored) or "{}"), new)
+
+        def write(check=False):
+            cur = json.loads(read_instance_config(inst)[0] or "{}")
+            merged = bot_setup.apply_changes(json.loads(json.dumps(cur)), chs)
+            if not owner:
+                keep_secrets(cur, merged)
+            if not check:
+                _atomic_write_text(path, json.dumps(merged, indent=2))
+        write(check=True)                          # refuse before the bot is touched
+    if not chs:
+        return {"ok": True, "path": path, "changed": 0}
+    out = {"ok": True, "path": path, "changed": len(chs)}
+    if running and do_restart:
+        restart(inst, between=write)
+        return dict(out, restarted=True, status=instance_status(inst))
+    if running and path.endswith(".json"):
+        port = viewer_port_for(inst)
+        if port and viewer_port_foreign(inst, port):
+            port = None
+        took, rest = bot_setup.apply_live(port, chs) if port else ([], [".".join(map(str, p)) for p, _ in chs])
+        return dict(out, live=took, needs_restart=rest)
+    write()
+    return out
 
 
 # ---------------------------------------------------------------------------
@@ -4919,8 +5000,15 @@ def _launcher_asset(repo, osname, arch, log):
     log(f"querying {api}")
     req = urllib.request.Request(api, headers={"User-Agent": "aquarius-bot-manager",
                                                "Accept": "application/vnd.github+json"})
-    with urllib.request.urlopen(req, timeout=20) as r:
-        data = json.loads(r.read().decode())
+    try:
+        with urllib.request.urlopen(req, timeout=20) as r:
+            data = json.loads(r.read().decode())
+    except urllib.error.HTTPError as e:            # 403/429: out of API calls for this hour. Our own sources have fixed names
+        if e.code not in (403, 429) or repo not in DEPLOY_SOURCES.values() or osname not in ("windows-python", "linux"):
+            raise
+        name = f"{repo.split('/')[1]}-launcher-{osname}-{arch}.zip"
+        log(f"GitHub's lookup limit is reached, downloading {name} directly")
+        return name, f"https://github.com/{repo}/releases/download/launcher-v3/{name}"
     assets = data.get("assets", [])
     suffixes = (f"-launcher-{osname}-{arch}.zip",) if osname == "windows-python" else (
         f"-launcher-{osname}-{arch}.zip", f"-launcher-linux-{arch}.zip")
@@ -5144,7 +5232,7 @@ def seed_viewer_config(directory, cfg, log, control=True):
 
 
 def deploy_proxy(cfg_path, name, directory, source, owner_repo=None, limits=None,
-                 autostart=True, viewer=True, native=False):
+                 autostart=True, viewer=True, native=False, mc=None):
     """Start a background deploy: download the fork's launcher, unzip into `directory`,
     register the instance. Returns immediately; poll DEPLOY_JOB for progress.
     autostart defaults True so a VPS reboot relaunches the bot via the boot unit.
@@ -5160,6 +5248,18 @@ def deploy_proxy(cfg_path, name, directory, source, owner_repo=None, limits=None
     directory = os.path.abspath(os.path.expanduser(
         directory.strip() if directory and directory.strip() else os.path.join(_base_dir(cfg), name)))
     clean_lim = _clean_limits(limits)
+    is_zenith = repo == DEPLOY_SOURCES["zenith"]
+    mc = (mc or bot_setup.DEFAULT_MC).strip() if is_zenith else None
+    if is_zenith:
+        vs = bot_setup.zenith_versions(GITHUB_API)
+        have = vs["linux" if native else "java"]
+        if vs["sure"] and mc not in have:
+            raise ValueError(f"ZenithProxy isn't out for Minecraft {mc}. Available: {', '.join(have)}")
+        if native and IS_WINDOWS:
+            raise ValueError("ZenithProxy has no native build for Windows, pick Java")
+        why = bot_setup.native_problem() if native else ""
+        if why:
+            raise ValueError(f"{why}, pick Java")
 
     def target(log):
         import urllib.request, zipfile
@@ -5197,6 +5297,27 @@ def deploy_proxy(cfg_path, name, directory, source, owner_repo=None, limits=None
         # AquariusProxy's launcher can't auto-fetch our fork (mirror is rfresh2-only), so place the
         # jar + pin the config here; otherwise the bot dies on first start with "jar not found".
         is_aquarius = (repo == DEPLOY_SOURCES["aquarius"])
+        view = False
+        try:
+            bot_setup.seed_no_browser(directory)
+        except (OSError, ValueError) as e:
+            log(f"[warn] the bot may open a browser on this machine to sign in ({e})")
+        if is_zenith:
+            # without this file the launcher asks its setup questions in the console and waits
+            ch = bot_setup.seed_zenith_launcher(directory, mc, native)
+            log(f"launcher set up for {ch}, it won't ask anything" if ch else "kept the folder's own launch_config.json")
+            if viewer and not native:
+                try:
+                    jar, data = bot_setup.fetch_bridge(mc)
+                    bot_setup.place_bridge(directory, jar, data)
+                    port = _next_free_viewer_port(fresh)
+                    bot_setup.set_bridge(directory, True, port)
+                    view = True
+                    log(f"live view on: {jar}, 127.0.0.1:{port}")
+                except Exception as e:
+                    log(f"[warn] no live view yet ({e}); turn it on later from the bot's live viewer")
+            elif viewer:
+                log("no live view: the native build can't load the plugin it needs")
         if is_aquarius:
             try:
                 place_aquarius(directory, log, native)
@@ -5222,7 +5343,10 @@ def deploy_proxy(cfg_path, name, directory, source, owner_repo=None, limits=None
         if is_aquarius:
             log(f"✓ deploy complete — {'native build' if native else 'jar'} pinned"
                 + (" + viewer/control plane on" if viewer else "")
-                + "; start it from the dashboard, then `connect` to log in the account.")
+                + "; start it from the dashboard, then sign in to Minecraft on its card.")
+        elif is_zenith:
+            log("✓ deploy complete" + (" + live view on" if view else "") + "; start it from the dashboard (the first start "
+                "downloads ZenithProxy, about a minute), then sign in to Minecraft on its card.")
         else:
             log("✓ deploy complete — start it from the dashboard "
                 "(the launcher fetches Java + the proxy jar on first run).")
@@ -5783,29 +5907,31 @@ def _preinstall_backups(directory):
 
 
 def reinstall_instance(inst):
-    """Back up config.json (timestamped, recoverable) and remove it, then restart the bot so its
-    launcher/proxy first-run setup wizard runs again — for when the initial setup got answered wrong
-    or was interrupted. mc_auth_cache.json (the Minecraft account), launch_config.json, and the jar
-    are left untouched; only the bot's own runtime config is reset."""
+    """"Reset settings": back up config.json and put the bot's settings back to default, except who it is, how it is
+    reached and who may use it (bot_setup.KEEP). The launcher, the jar and the Minecraft login are left alone."""
     directory = inst["dir"]
-    cpath = os.path.join(directory, "config.json")
-    was_running = instance_status(inst) == "running"
-    if was_running:
-        stop(inst)
-        for _ in range(30):
-            if instance_status(inst) != "running":
-                break
-            time.sleep(0.5)
-    bak = None
-    if os.path.isfile(cpath):
-        ts = time.strftime("%Y%m%d-%H%M%S")
-        bakdir = os.path.join(directory, "preinstall-" + ts)
+    cpath = os.path.join(directory, inst.get("config_file") or "config.json")
+    bak = []
+
+    def reset():
+        if not os.path.isfile(cpath):
+            return
+        bakdir = os.path.join(directory, "preinstall-" + time.strftime("%Y%m%d-%H%M%S"))
         os.makedirs(bakdir, exist_ok=True)
         shutil.copy2(cpath, os.path.join(bakdir, "config.json"))
-        os.remove(cpath)
-        bak = os.path.basename(bakdir)
-    start(inst)
-    return {"ok": True, "backup": bak, "status": instance_status(inst)}
+        bak.append(os.path.basename(bakdir))
+        with open(cpath, encoding="utf-8") as f:
+            try:
+                old = json.load(f)
+            except ValueError:                     # a broken file is a reason to reset: nothing to keep
+                old = {}
+        _atomic_write_text(cpath, json.dumps(bot_setup.defaults_keeping(old), indent=2))
+
+    if instance_status(inst) == "running":
+        restart(inst, between=reset)
+    else:
+        reset()
+    return {"ok": True, "backup": bak[0] if bak else None, "status": instance_status(inst)}
 
 
 def rollback_reinstall(inst):
@@ -5817,25 +5943,17 @@ def rollback_reinstall(inst):
     src = os.path.join(directory, baks[-1], "config.json")
     if not os.path.isfile(src):
         raise ValueError("backup is missing config.json")
-    was_running = instance_status(inst) == "running"
-    if was_running:
-        stop(inst)
-        for _ in range(30):
-            if instance_status(inst) != "running":
-                break
-            time.sleep(0.5)
-    shutil.copy2(src, os.path.join(directory, "config.json"))
-    start(inst)
+    put = lambda: shutil.copy2(src, os.path.join(directory, inst.get("config_file") or "config.json"))
+    if instance_status(inst) == "running":
+        restart(inst, between=put)
+    else:
+        put()
     return {"ok": True, "restored_from": baks[-1], "status": instance_status(inst)}
 
 
 # ---------------------------------------------------------------------------
 # settings
 # ---------------------------------------------------------------------------
-
-# AquariusProxy / ZenithProxy config schema (baseline for the hybrid editor; see schema.py source)
-ZENITH_SCHEMA = {'Connection': {'client.connection': {'_label': 'Client Connection', 'autoConnect': {'type': 'bool'}, 'proxy.enabled': {'type': 'bool', 'label': 'Proxy enabled'}, 'proxy.type': {'type': 'enum', 'options': ['SOCKS5', 'SOCKS4', 'HTTP']}, 'proxy.host': {'type': 'string'}, 'proxy.port': {'type': 'int', 'min': 0, 'max': 65535}, 'proxy.user': {'type': 'string'}, 'proxy.password': {'type': 'string', 'secret': True}, 'timeout': {'type': 'int', 'unit': 's'}}, 'server': {'_label': 'Destination Server', 'address': {'type': 'string'}, 'port': {'type': 'int', 'min': 0, 'max': 65535}}}, 'Core Modules': {'autoReconnect': {'enabled': {'type': 'bool'}, 'delay': {'type': 'int', 'unit': 's', 'min': 0, 'max': 300}, 'maxAttempts': {'type': 'int', 'min': 0, 'max': 999}}, 'autoEat': {'enabled': {'type': 'bool'}, 'health': {'type': 'int', 'min': 0, 'max': 20}, 'hunger': {'type': 'int', 'min': 0, 'max': 20}, 'warning': {'type': 'bool'}, 'allowUnsafeFood': {'type': 'bool'}, 'mode': {'type': 'enum', 'options': ['all', 'whitelist', 'blacklist']}}, 'autoTotem': {'enabled': {'type': 'bool'}, 'inGame': {'type': 'bool'}, 'health': {'type': 'int', 'min': 0, 'max': 20}, 'popAlert': {'type': 'bool'}, 'noTotemsAlert': {'type': 'bool'}}, 'autoRespawn': {'enabled': {'type': 'bool'}, 'delay': {'type': 'int', 'unit': 'ms', 'min': 0, 'max': 10000}}, 'autoArmor': {'enabled': {'type': 'bool'}}, 'autoMend': {'enabled': {'type': 'bool'}}}, 'AFK & Anti-Kick': {'antiAFK': {'enabled': {'type': 'bool'}, 'rotate': {'type': 'bool'}, 'swing': {'type': 'bool'}, 'walk': {'type': 'bool'}, 'safeWalk': {'type': 'bool'}, 'jump': {'type': 'bool'}, 'sneak': {'type': 'bool'}, 'walkDistance': {'type': 'int', 'unit': 'ticks', 'min': 0, 'max': 100}}, 'antiKick': {'enabled': {'type': 'bool'}, 'playerInactivityKickMins': {'type': 'int', 'unit': 'min', 'min': 0, 'max': 120}, 'minWalkDistance': {'type': 'int', 'unit': 'blocks', 'min': 0, 'max': 50}}, 'sessionTimeLimit': {'enabled': {'type': 'bool'}}}, 'Combat': {'killAura': {'enabled': {'type': 'bool'}, 'attackDelay': {'type': 'int', 'unit': 'ticks', 'min': 0, 'max': 100}, 'tpsSync': {'type': 'bool'}, 'targetPlayers': {'type': 'bool'}, 'targetHostileMobs': {'type': 'bool'}, 'targetNeutralMobs': {'type': 'bool'}, 'targetCustom': {'type': 'bool'}, 'weaponSwitch': {'type': 'bool'}, 'weaponType': {'type': 'enum', 'options': ['any', 'sword', 'axe']}, 'weaponMaterial': {'type': 'enum', 'options': ['any', 'diamond', 'netherite']}, 'raycast': {'type': 'bool'}, 'priority': {'type': 'enum', 'options': ['none', 'nearest']}}, 'spawnPatrol': {'enabled': {'type': 'bool'}, 'maxPatrolRange': {'type': 'int', 'unit': 'blocks', 'min': 0, 'max': 5000}, 'targetOnlyNakeds': {'type': 'bool'}, 'targetAttackers': {'type': 'bool'}, 'nether': {'type': 'bool'}}, 'spook': {'enabled': {'type': 'bool'}, 'mode': {'type': 'enum', 'options': ['visualRange', 'nearest']}}}, 'Auto Disconnect': {'autoDisconnect': {'enabled': {'type': 'bool'}, 'health': {'type': 'int', 'min': 0, 'max': 20}, 'thunder': {'type': 'bool'}, 'unknownPlayer': {'type': 'bool'}, 'totemPop': {'type': 'bool'}, 'whilePlayerConnected': {'type': 'bool'}, 'autoClientDisconnect': {'type': 'bool'}, 'cancelAutoReconnect': {'type': 'bool'}}}, 'Chat & Spam': {'spammer': {'enabled': {'type': 'bool'}, 'whisper': {'type': 'bool'}, 'whilePlayerConnected': {'type': 'bool'}, 'delayTicks': {'type': 'int', 'unit': 'ticks', 'min': 0, 'max': 2000}, 'randomOrder': {'type': 'bool'}, 'appendRandom': {'type': 'bool'}, 'messages': {'type': 'list'}}, 'autoReply': {'enabled': {'type': 'bool'}, 'cooldown': {'type': 'int', 'unit': 's', 'min': 0, 'max': 600}, 'message': {'type': 'string'}}, 'extraChat': {'enabled': {'type': 'bool'}, 'hideChat': {'type': 'bool'}, 'hideWhispers': {'type': 'bool'}, 'hideDeathMessages': {'type': 'bool'}, 'insertClickableLinks': {'type': 'bool'}}, 'chatRelay': {'enabled': {'type': 'bool'}, 'channel': {'type': 'string', 'label': 'Channel ID'}, 'connectionMessages': {'type': 'bool'}, 'whispers': {'type': 'bool'}, 'publicChat': {'type': 'bool'}, 'deathMessages': {'type': 'bool'}, 'whisperMentions': {'type': 'bool'}, 'nameMentions': {'type': 'bool'}, 'sendMessages': {'type': 'bool'}}}, 'Visual Range': {'visualRange': {'enabled': {'type': 'bool'}, 'enter': {'type': 'bool'}, 'leave': {'type': 'bool'}, 'logout': {'type': 'bool'}, 'ignoreFriends': {'type': 'bool'}, 'replayRecording': {'type': 'bool'}}, 'stalk': {'enabled': {'type': 'bool'}}}, 'Discord': {'discord': {'enabled': {'type': 'bool'}, 'channel': {'type': 'string', 'label': 'Channel ID'}, 'token': {'type': 'string', 'secret': True}, 'role': {'type': 'string', 'label': 'Role ID'}, 'manageProfileImage': {'type': 'bool'}, 'manageNickname': {'type': 'bool'}, 'manageDescription': {'type': 'bool'}, 'managePresence': {'type': 'bool'}, 'ignoreOtherBots': {'type': 'bool'}}}, 'Advanced': {'tickRate': {'rate': {'type': 'float', 'min': 0.1, 'max': 5.0, 'step': 0.1}}, 'actionLimiter': {'enabled': {'type': 'bool'}, 'allowMovement': {'type': 'bool'}, 'movementDistance': {'type': 'int', 'unit': 'blocks', 'min': 0, 'max': 1000}, 'allowInventory': {'type': 'bool'}, 'allowBlockBreaking': {'type': 'bool'}, 'allowChat': {'type': 'bool'}}, 'rateLimiter': {'login': {'type': 'bool'}, 'packet': {'type': 'bool'}}}}
-
 
 THEME_PRESETS = {
     "midnight":  {"bg": "#0a0e12", "panel": "#11171e", "accent": "#3ddc97"},
@@ -11053,7 +11171,7 @@ class Handler(BaseHTTPRequestHandler):
                       "control-v4-spatial-map.html",
                       "leaflet.js", "leaflet.css", "view3d.html", "view3d.js", "camwall.html", "camwall.js", "abm-crafter.js", "abm-builder.js", "abm-stations.js",
                       "abm-privacy.js", "abm-timers.js", "abm-routines.js", "abm-history.js", "abm-database.js", "abm-stats.js",
-                      "abm-help.js", "abm-start.js", "abm-tips.js"}
+                      "abm-help.js", "abm-start.js", "abm-tips.js", "abm-setup.js"}
     MCASSET_FILES = {"models.json", "textures.json"}
     # browser tab / home-screen icons (files in control/icons/), served at the usual root paths
     ICON_FILES = {
@@ -11969,6 +12087,10 @@ class Handler(BaseHTTPRequestHandler):
             except ValueError as e:
                 return self._json({"error": str(e)}, 400)
 
+        if path == "/api/deploy/versions":         # the Minecraft versions Add Bot can offer for ZenithProxy
+            native = not IS_WINDOWS and _detect_platform() == ("linux", "amd64")
+            why = bot_setup.native_problem() if native else ""
+            return self._json(dict(bot_setup.zenith_versions(GITHUB_API), native=native and not why, why=why))
         if path == "/api/schema":
             return self._json({"schema": ZENITH_SCHEMA})
 
@@ -12174,6 +12296,9 @@ class Handler(BaseHTTPRequestHandler):
                     "route": route_rank.bot_route(sys.modules[__name__], cfg, i),   # measured ping to 2b2t
                 }
                 if st == "running":
+                    if row["conn"]["state"] not in ("online", "in-queue", "waiting"):
+                        s = bot_setup.sign_in(_safe_logs(i, 200))                  # Microsoft link + code it waits on
+                        row["signin"] = s and {k: s[k] for k in ("url", "code", "until")}
                     try:
                         row["stats"] = instance_stats(i)
                     except Exception:
@@ -12206,6 +12331,8 @@ class Handler(BaseHTTPRequestHandler):
                     except Exception:
                         pass
                 info = _sysinfo()
+                out = [r if self._cap_ok(princ, "operate", r.get("name")) else {k: v for k, v in r.items() if k != "signin"}
+                       for r in out]
                 return self._json({"instances": [_scoped_stats(r, info) if not r.get("node") else _scoped_stats(r, {}) for r in out]})
 
             return self._json({"instances": instance_rows_parallel(_row, insts)})
@@ -13053,7 +13180,7 @@ class Handler(BaseHTTPRequestHandler):
                                                limits=p.get("limits"),
                                                autostart=p.get("autostart", True),
                                                viewer=p.get("viewer", True),
-                                               native=bool(p.get("native"))))
+                                               native=bool(p.get("native")), mc=p.get("mc")))
             except ValueError as e:
                 return self._json({"error": str(e)}, 400)
             except json.JSONDecodeError as e:
@@ -13201,8 +13328,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._json({"result": action(inst), "status": instance_status(inst)})
 
         # enable/disable a bot's native viewer + control plane (config.json server.viewer), then
-        # restart so it takes effect. {"enable":bool, "control":bool}. AquariusProxy native — for
-        # ZenithProxy the feed comes from the zenith-abm-bridge plugin instead.
+        # restart so it takes effect. {"enable":bool, "control":bool}. A ZenithProxy bot gets the
+        # zenith-abm-bridge plugin for it.
         m = re.match(r"^/api/instances/([^/]+)/viewer$", path)
         if m:
             inst = self._find(cfg, m.group(1))
@@ -13214,13 +13341,22 @@ class Handler(BaseHTTPRequestHandler):
                 p = {}
             on = bool(p.get("enable", True))
             control = bool(p.get("control", True))
+            zenith = (proxy_info(inst["dir"]) or {}).get("fork") == "ZenithProxy"
+            plugin = None
+            if zenith and on:                        # fetched before the bot is touched: it may not be available
+                if is_native(inst["dir"]):
+                    return self._json({"error": "this bot runs the native build, which can't load the live view plugin"}, 400)
+                try:
+                    plugin = bot_setup.fetch_bridge(bot_mc_version(inst))
+                except ValueError as e:
+                    return self._json({"error": str(e)}, 400)
             was_running = instance_status(inst) == "running"
             if was_running:                          # stop first so the bot can't rewrite config.json on exit
                 stop(inst)
                 time.sleep(0.5)
             try:
-                port = set_viewer(inst, cfg, on=on, control=control)
-            except ValueError as e:
+                port = set_zenith_viewer(inst, cfg, on, control, plugin) if zenith else set_viewer(inst, cfg, on=on, control=control)
+            except (ValueError, OSError) as e:
                 if was_running:
                     start(inst)
                 return self._json({"error": str(e)}, 400)
@@ -13498,13 +13634,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json({"error": "no such instance"}, 404)
             try:
                 payload = json.loads(self._read_body() or b"{}")
-                text = payload.get("config", "")
-                if not self._is_owner(princ):
-                    if not inst["config_file"].endswith(".json"):
-                        return self._json({"error": "only the owner can edit this config"}, 403)
-                    text = merge_config_text_for_nonowner(read_instance_config(inst)[0], text)
-                p = write_instance_config(inst, text)
-                return self._json({"ok": True, "path": p})
+                return self._json(save_instance_config(inst, payload.get("config", ""), payload.get("base"),
+                                                       bool(payload.get("restart")), self._is_owner(princ)))
             except PermissionError as e:
                 return self._json({"error": str(e)}, 403)
             except json.JSONDecodeError as e:
@@ -13923,9 +14054,10 @@ def main():
     p.add_argument("--cpu", default=None, help="optional CPU cap, percent of one core")
     p.add_argument("--no-autostart", dest="no_autostart", action="store_true",
                    help="don't relaunch this bot on VPS reboot (autostart is on by default)")
-    p.add_argument("--native", action="store_true", help="AquariusProxy: use the native build instead of Java (no plugin jars)")
+    p.add_argument("--native", action="store_true", help="use the native build instead of Java (no plugin jars)")
+    p.add_argument("--mc", default=None, help="ZenithProxy: Minecraft version, e.g. 1.21.4 (the default)")
     p.add_argument("--no-viewer", dest="no_viewer", action="store_true",
-                   help="don't enable the live map / control plane by default (AquariusProxy only)")
+                   help="don't turn on the live map / control plane (ZenithProxy gets it from a plugin)")
 
     p = sub.add_parser("adopt")
     p.add_argument("session", help="existing tmux session name (Linux) or PID (Windows)")
@@ -14313,7 +14445,7 @@ def main():
         try:
             deploy_proxy(args.config, args.name, args.dir, args.source,
                          owner_repo=args.repo, limits=lim, autostart=not args.no_autostart,
-                         viewer=not args.no_viewer, native=args.native)
+                         viewer=not args.no_viewer, native=args.native, mc=args.mc)
         except ValueError as e:
             die(str(e))
         seen = 0                       # stream the background job's log to stdout
@@ -14844,7 +14976,8 @@ body.guest #hostStrip .gauge:nth-child(n+3){display:none}
 .cstate.s-updating{color:#64d2ff}     /* light blue */
 .cstate.s-restarting{color:#d18aff}   /* light purple */
 .cstate.s-reconnecting{color:#ff9f0a} /* orange */
-.cstate.s-updating::before,.cstate.s-restarting::before,.cstate.s-reconnecting::before{animation:cpulse 1.1s ease-in-out infinite}
+.cstate.s-waiting{color:#ffd60a}
+.cstate.s-waiting::before,.cstate.s-updating::before,.cstate.s-restarting::before,.cstate.s-reconnecting::before{animation:cpulse 1.1s ease-in-out infinite}
 @keyframes cpulse{0%,100%{opacity:1}50%{opacity:.3}}
 /* what the bot works on, and how its last job ended */
 .cjob{display:flex;align-items:center;gap:.4rem;font-size:.74rem;color:var(--dim);margin:.3rem 0 .5rem;min-width:0}
@@ -15902,7 +16035,7 @@ body.tf-client #abmNodeBar{display:none}
 <div class="scrim" id="deployScrim" onclick="closeDeploy(event)">
   <div class="modal" onclick="event.stopPropagation()">
     <div class="mhead">Add a bot</div>
-    <div class="hint" style="margin:-.3rem 0 .4rem">Creates a new folder for the bot, downloads the chosen fork's launcher into it, and registers it. The launcher fetches Java + the jar on first start.</div>
+    <div class="hint" style="margin:-.3rem 0 .4rem">Creates a new folder for the bot, downloads the chosen fork's launcher into it, and registers it. What is still missing is downloaded on the first start.</div>
     <label>Source
       <div id="depSrc" style="display:flex;gap:.5rem;flex-wrap:wrap;margin-top:.25rem">
         <div class="chip sel" data-s="aquarius" title="Everything ZenithProxy does, plus the crafter, builder, miner, sorter and more" onclick="pickSrc('aquarius',this)">AquariusProxy</div>
@@ -15915,6 +16048,10 @@ body.tf-client #abmNodeBar{display:none}
         <div class="chip sel" data-b="java" onclick="pickBuild('java',this)">Java</div>
         <div class="chip" data-b="native" onclick="pickBuild('native',this)">Native</div>
       </div>
+    </label>
+    <label id="depMcWrap" style="display:none">Minecraft version <span class="hint">the one the server runs. 2b2t: 1.21.4</span>
+      <div id="depMc" style="display:flex;gap:.5rem;flex-wrap:wrap;margin-top:.25rem"></div>
+      <div class="hint" id="depMcNote"></div>
     </label>
     <label id="depRepoWrap" style="display:none">Custom repo <span class="hint">owner/repo on GitHub — must publish a launcher-v3 release</span>
       <input id="dep_repo" placeholder="youruser/YourProxyFork" autocomplete="off"></label>
@@ -16397,6 +16534,7 @@ body.tf-client #abmNodeBar{display:none}
         <pre class="log" id="logBox" onscroll="onLogScroll()">…</pre>
         <button id="logPill" class="logpill" style="display:none" onclick="jumpLogBottom()">↓ Jump to latest</button>
       </div>
+      <div id="askBox" class="cap-operate"></div>
       <div id="presetBar" style="display:flex;gap:.4rem;flex-wrap:wrap;margin-top:.6rem"></div>
       <div class="cmdbar">
         <span class="prompt">&gt;</span>
@@ -17325,6 +17463,8 @@ function jobClose(bot,ended){ JOB_OK[bot]=ended; try{ localStorage.setItem('abmJ
 function connLabel(c){
   if(!c) return 'Offline';
   if(c.state==='in-queue') return 'In queue'+(c.queue!=null?(' · #'+c.queue):'');
+  if(c.state==='waiting') return 'Waiting for your answer';
+  if(c.first) return 'First start, downloading…';
   const label=({offline:'Offline',online:'Online',updating:'Updating…',restarting:'Restarting…',reconnecting:'Reconnecting…'})[c.state]||c.state;
   return label+(c.detail?(' · '+c.detail):'');
 }
@@ -17732,7 +17872,7 @@ function cardAcc(i){
   if(i.status!=='running' || !i.mc_user) return 'acc-idle';
   const c=(i.conn&&i.conn.state)||'offline';
   if(c==='online') return 'acc-on';
-  if(c==='in-queue'||c==='restarting'||c==='updating') return 'acc-q';
+  if(c==='in-queue'||c==='restarting'||c==='updating'||c==='waiting') return 'acc-q';
   if(c==='reconnecting') return 'acc-rc';
   return 'acc-off';
 }
@@ -17743,7 +17883,7 @@ const BF_GROUPS=[
   {k:'status',t:'Status',o:[['running','Running'],['stopped','Stopped'],['crashed','Crashed']],
    m:(i,v)=>i.status===v},
   {k:'conn',t:'Connection',o:[['online','In game'],['in-queue','In queue'],['reconnecting','Reconnecting'],['restarting','Restarting / updating'],['offline','Offline']],
-   m:(i,v)=>{const c=(i.conn&&i.conn.state)||'offline'; return v==='restarting'?(c==='restarting'||c==='updating'):c===v;}},
+   m:(i,v)=>{const c=(i.conn&&i.conn.state)||'offline'; return v==='restarting'?(c==='restarting'||c==='updating'||c==='waiting'):c===v;}},
   {k:'fork',t:'Software',o:[['AquariusProxy','AquariusProxy'],['ZenithProxy','ZenithProxy'],['other','Other']],
    m:(i,v)=>{const f=i.proxy&&i.proxy.fork; return v==='other'?(f!=='AquariusProxy'&&f!=='ZenithProxy'):f===v;}},
   {k:'route',t:'Route to 2b2t',o:[['direct','Direct'],['proxy','Through a proxy'],['bad','Failing or flaky'],['none','Not measured']],
@@ -17787,7 +17927,7 @@ function bfMatch(i,q,skip){
   return BF_GROUPS.every(g=>g.k===skip||!BF[g.k].length||BF[g.k].some(v=>g.m(i,v)));
 }
 // status order: what needs attention first, then busiest → idle
-const BS_RANK={crashed:0,online:1,'in-queue':2,reconnecting:3,restarting:3,updating:3,offline:4};
+const BS_RANK={crashed:0,waiting:0.5,online:1,'in-queue':2,reconnecting:3,restarting:3,updating:3,offline:4};
 function bsVal(i,k){
   const c=(i.conn&&i.conn.state)||'offline', s=i.stats||{};
   switch(k){
@@ -17888,7 +18028,7 @@ function skinHydrate(list){
 // short fork chip: "Aquarius 5.14.1" / "Zenith 3.8.3" / "Aquarius 5.13.2-dev" (full tag in the tooltip)
 function ptagText(px){
   const brand=({AquariusProxy:'Aquarius',ZenithProxy:'Zenith'})[px.fork]||px.fork||'';
-  let v=px.version||''; const k=v.indexOf('.dev'); if(k>0) v=v.slice(0,k)+'-dev';
+  let v=px.version==='0.0.0'?'':px.version||''; const k=v.indexOf('.dev'); if(k>0) v=v.slice(0,k)+'-dev';
   return brand+(v?' '+v:'')+(px.platform==='Windows'||px.platform==='Linux'?' · native':'');
 }
 function prioIcon(p){
@@ -17949,6 +18089,7 @@ function cardHTML(i){
         ${i.proxy?`<div class="ptag ${i.proxy.fork==='AquariusProxy'?'aqua':(i.proxy.fork==='ZenithProxy'?'zenith':'')}" title="${esc(i.proxy.version_full||i.proxy.fork)}"><span class="pdot"></span>${esc(ptagText(i.proxy))}${i.proxy.fork==='ZenithProxy'?`<span class="mig owner-only" title="Move this bot from ZenithProxy to AquariusProxy. Settings and account stay, and you can roll back" onclick="openMigrate('${jsq(i.name)}')">⇪ Aquarius</span>`:''}${i.proxy.fork==='AquariusProxy'&&i.proxy.platform?`<span class="mig owner-only" title="${i.proxy.platform==='Java'?'Switch to the native build: no Java and less memory, but no plugin jars':'Switch to the Java build, which can load plugin jars'}. Settings and account stay" onclick="openBuild('${jsq(i.name)}',${i.proxy.platform==='Java'})">⇄ ${i.proxy.platform==='Java'?'Native':'Java'}</span>`:''}</div>`:''}
         <div class="cstate s-${i.conn?i.conn.state:'offline'}" title="${esc(connTip(i))}">${connLabel(i.conn)}${routeTag(i.route)}</div>
       </div>
+      ${window.setupLine?setupLine(i):''}
       ${jobLines(i)}
       ${i.status==='running'&&i.stats?statBars(i.stats,i.limits):''}
       <div class="row">
@@ -18116,11 +18257,11 @@ function vwSetupOffline(name){
   const fork=inst&&inst.proxy?inst.proxy.fork:null;
   const msg=$('vwOffMsg'), btn=$('vwEnableBtn');
   if(!msg||!btn) return;
-  if(fork==='ZenithProxy'){
-    msg.innerHTML='Viewer offline.<br>ZenithProxy: install the <code>zenith-abm-bridge</code> plugin, then <code>abmBridge on</code>.';
+  if(fork==='ZenithProxy'&&inst.proxy.platform==='Linux'){
+    msg.innerHTML='ZenithProxy\'s native build can\'t show a live view: it can\'t load the plugin for it.<br>Add the bot again with the Java build, or move it to AquariusProxy.';
     btn.style.display='none';
   } else {
-    msg.innerHTML='Viewer &amp; control plane are <b>off</b> for this bot.';
+    msg.innerHTML='Viewer &amp; control plane are <b>off</b> for this bot.'+(fork==='ZenithProxy'?'<br>Turning it on also installs the small plugin ZenithProxy needs for it.':'');
     btn.disabled=false; btn.innerHTML='⚡ Enable viewer + control plane'; btn.style.display='';
   }
 }
@@ -18998,7 +19139,7 @@ function renderPresetBar(){
   const bar=$('presetBar'); if(!bar)return;
   const presets=(SETTINGS&&SETTINGS.console_presets)||[];
   const chips=presets.map((p,i)=>`<button class="chip" title="sends: ${esc(p.command)}" onclick="sendPreset(${i})">${esc(p.label)}</button>`).join('');
-  const reinstall=`<button class="chip warn owner-only" title="Asks the setup questions again and resets the bot's settings. The old ones are backed up, the Minecraft login stays" onclick="reinstallBot(this)">⟲ Re-run installer</button>`;
+  const reinstall=`<button class="chip warn owner-only" title="Puts the bot's settings back to default. It keeps its Minecraft login, server, proxy, port and Discord, and you can undo it" onclick="reinstallBot(this)">⟲ Reset settings</button>`;
   const addPlugin=`<button class="chip owner-only" title="Download a plugin jar onto this bot and restart it" onclick="openAddPlugin()">🧩 Add Plugin</button>`;
   bar.innerHTML=chips+reinstall+addPlugin;
   updateLogStyleHint();
@@ -19021,14 +19162,22 @@ async function sendPreset(i){
 }
 async function reinstallBot(btn){
   if(!CUR)return;
-  if(!confirm('Back up '+CUR+'’s config.json and restart it so the first-run setup wizard runs again?\n\nA timestamped backup is kept in the bot’s folder (preinstall-…) — the Minecraft account and jar are untouched.'))return;
-  btn.disabled=true;
-  const d=await api(`/api/instances/${encodeURIComponent(CUR)}/reinstall`,'POST',{});
+  const bot=CUR, i=INSTMAP[bot], on=i&&i.status==='running';
+  if(!confirm('Put all settings of '+bot+' back to default?\n\nIt keeps its Minecraft login, server, proxy, port, whitelist, Discord and database. Everything else is reset: modules, friends, pearls, waypoints, trades and so on.\n\nThe old settings are backed up, and you can undo this.'+(on?'\n\nThe bot restarts'+(losesPlace(i)?' and loses its place in the queue':'')+'.':''))) return;
+  btn.disabled=true; const msg=$('drawerMsg'); msg.textContent='resetting…';
+  const d=await api(`/api/instances/${encodeURIComponent(bot)}/reinstall`,'POST',{});
   btn.disabled=false;
-  const msg=$('drawerMsg');
   if(d.error){ msg.textContent='✗ '+d.error; return; }
-  msg.textContent=d.backup?('✓ backed up config → '+d.backup+', restarting…'):'✓ restarting…';
+  if(!d.backup){ msg.textContent='This bot has no settings yet, nothing to reset'; return; }
+  msg.innerHTML='✓ settings are back to default <a style="cursor:pointer;color:var(--acc)" onclick="undoReset(\''+esc(jsq(bot))+'\')">Undo</a>';
   setTimeout(loadLogs,600); setTimeout(loadLogs,1500); setTimeout(loadLogs,3000);
+}
+async function undoReset(bot){
+  const i=INSTMAP[bot], msg=$('drawerMsg');
+  if(!confirm('Bring back the settings '+bot+' had before the reset?'+(i&&i.status==='running'?' The bot restarts.':''))) return;
+  msg.textContent='bringing them back…';
+  const d=await api(`/api/instances/${encodeURIComponent(bot)}/reinstall/rollback`,'POST',{});
+  msg.textContent=d.error?('✗ '+d.error):'✓ the old settings are back';
 }
 // follow-tail / scroll-pause state for the console
 let logPinned=true, lastLogText=null, lastSeenLines=0;
@@ -19220,12 +19369,13 @@ async function ensureSchema(){
   if(SCHEMA)return SCHEMA;
   const d=await api('/api/schema'); SCHEMA=d.schema||{}; return SCHEMA;
 }
+let CFGBASE='';        // the file as the page got it: only what differs from it is saved
 async function loadCfg(){
   if(!CUR)return;
   $('drawerMsg').textContent='loading…';
   await ensureSchema();
   const d=await api(`/api/instances/${encodeURIComponent(CUR)}/config`);
-  $('cfgBox').value=d.config||'';
+  $('cfgBox').value=CFGBASE=d.config||'';
   $('drawerMsg').textContent=d.exists?d.path:'(file will be created on save) '+d.path;
   try{ CFGOBJ = d.config && d.config.trim() ? JSON.parse(d.config) : {}; CFGPARSE_OK=true; }
   catch(e){ CFGOBJ=null; CFGPARSE_OK=false; }
@@ -19252,79 +19402,71 @@ function dset(obj,path,val){ let o=obj; for(let i=0;i<path.length-1;i++){ if(typ
 function dhas(obj,path){ return dget(obj,path)!==undefined; }
 const isScalar=v=> v===null||['string','number','boolean'].includes(typeof v);
 
+const CFG_SECRET=/(password|passwd|pwd|token|secret|key)$/i;
+const cfgWords=k=>{ const s=k.replace(/([a-z0-9])([A-Z])/g,'$1 $2').toLowerCase(); return s.charAt(0).toUpperCase()+s.slice(1); };
 function renderForm(){
   if(CFGRAW||CFGOBJ===null) return;
-  const filt=($('cfgFilter').value||'').trim().toLowerCase();
-  const root=$('cfgForm'); root.innerHTML='';
-  const usedModulePaths=new Set();
-  let shown=0;
-  // 1) schema-driven categories
+  const filt=($('cfgFilter').value||'').trim().toLowerCase(), has=(...w)=>!filt||w.some(x=>String(x).toLowerCase().includes(filt));
+  const root=$('cfgForm'), open=new Set([...root.querySelectorAll('.modcard.open')].map(c=>c.dataset.k)); root.innerHTML='';
+  const group=title=>{ const g=document.createElement('div'); g.className='cfggroup'; const h=document.createElement('div'); h.className='gh'; h.textContent=title; g.appendChild(h); root.appendChild(g); return g; };
+  const known=new Set(); let shown=0;
+  // 1) the settings we have names for. Only those in the bot's own file: a field it doesn't have would save to nowhere
   for(const [cat,mods] of Object.entries(SCHEMA)){
-    const modCards=[];
+    let grp=null;
     for(const [modKey,fields] of Object.entries(mods)){
-      const modPath=modKey.split('.');
-      usedModulePaths.add(modKey);
-      const label=fields._label||modKey;
-      const fieldEntries=Object.entries(fields).filter(([k])=>!k.startsWith('_'));
-      // filter: match category, module label, or any field key
-      const fieldMatches=fieldEntries.filter(([fk])=> !filt || cat.toLowerCase().includes(filt) || label.toLowerCase().includes(filt) || fk.toLowerCase().includes(filt));
-      if(!fieldMatches.length) continue;
-      const card=buildModuleCard(label,modPath,fieldMatches);
-      modCards.push(card); shown+=fieldMatches.length;
+      const modPath=modKey.split('.'), label=fields._label||modKey, on='_on' in fields?fields._on:'enabled';
+      const mine=Object.entries(fields).filter(([k])=>!k.startsWith('_')&&dhas(CFGOBJ,modPath.concat(k.split('.'))));
+      mine.forEach(([k])=>known.add(modKey+'.'+k));
+      const whole=has(cat,label), rows=mine.filter(([k,s])=>whole||has(s.label||'',modKey+'.'+k));
+      if(!rows.length) continue;
+      if(!grp) grp=group(cat);
+      grp.appendChild(buildModuleCard(label,modPath,rows,mine.some(([k])=>k===on)?on:'',modKey)); shown+=rows.length;
     }
-    if(!modCards.length) continue;
-    const grp=document.createElement('div'); grp.className='cfggroup';
-    const gh=document.createElement('div'); gh.className='gh'; gh.textContent=cat;
-    grp.appendChild(gh);
-    modCards.forEach(c=>grp.appendChild(c));
-    root.appendChild(grp);
   }
-  // 2) leftover keys present in file but not in schema -> "Other (from file)"
-  const leftovers=collectLeftovers(CFGOBJ, usedModulePaths, filt);
-  if(leftovers.length){
-    const grp=document.createElement('div'); grp.className='cfggroup';
-    const gh=document.createElement('div'); gh.className='gh'; gh.textContent='Other (from your config)';
-    grp.appendChild(gh);
-    const card=document.createElement('div'); card.className='modcard open';
-    const body=document.createElement('div'); body.className='mbody';
-    leftovers.forEach(({label,path,val})=> body.appendChild(buildAutoRow(label,path,val)) );
-    card.appendChild(body); grp.appendChild(card); root.appendChild(grp);
-    shown+=leftovers.length;
-  }
+  // 2) everything else the file holds, as it is nested there
+  const rest=document.createElement('div'), skip=new Set(['warning','discord.isUpdating']);
+  const walk=(obj,path,into)=>{ let n=0;
+    for(const k of Object.keys(obj)){
+      const p=path.concat(k), dot=p.join('.'), v=obj[k];
+      if(known.has(dot)||skip.has(dot)) continue;
+      if(v&&typeof v==='object'&&!Array.isArray(v)&&Object.keys(v).length){
+        if(filt){ n+=walk(v,p,into); continue; }
+        const c=document.createElement('div'); c.className='modcard'; c.dataset.k=dot;
+        c.innerHTML='<div class="mhd"><span class="caret">▶</span><span class="mtitle">'+esc(cfgWords(k))+'</span></div><div class="mbody"></div>';
+        c.firstChild.onclick=()=>c.classList.toggle('open');
+        const m=walk(v,p,c.lastChild); if(m){ into.appendChild(c); n+=m; }
+      }else if(has(dot,cfgWords(k))){ into.appendChild(buildAutoRow(p,v,!!filt)); n++; }
+    }
+    return n; };
+  const more=walk(CFGOBJ,[],rest);
+  if(more){ const g=group('All other settings'); if(!filt) g.append(...rest.childNodes); else { const c=document.createElement('div'); c.className='modcard open'; const b=document.createElement('div'); b.className='mbody'; b.append(...rest.childNodes); c.appendChild(b); g.appendChild(c); } shown+=more; }
+  root.querySelectorAll('.modcard').forEach(c=>{ if(c.dataset.k&&(filt||open.has(c.dataset.k))) c.classList.add('open'); });
   if(!shown) root.innerHTML='<div class="hint">No settings match "'+esc(filt)+'".</div>';
+  else if(!dhas(CFGOBJ,['client','extra'])&&!filt) root.insertAdjacentHTML('afterbegin','<div class="hint" style="margin-bottom:.6rem">This bot hasn\'t been started yet. Start it once and all its settings show up here.</div>');
 }
 
-function buildModuleCard(label,modPath,fieldEntries){
-  const card=document.createElement('div'); card.className='modcard';
-  // is there an 'enabled' field? show its toggle in the header
-  const enEntry=fieldEntries.find(([k])=>k==='enabled');
+function buildModuleCard(label,modPath,rows,on,key){
+  const card=document.createElement('div'); card.className='modcard'; card.dataset.k=key;
   const head=document.createElement('div'); head.className='mhd';
-  const caret=document.createElement('span'); caret.className='caret'; caret.textContent='▶';
-  const title=document.createElement('span'); title.className='mtitle'; title.textContent=label;
-  head.appendChild(caret); head.appendChild(title);
-  if(enEntry){
-    const ep=modPath.concat('enabled');
-    const on=!!dget(CFGOBJ,ep);
-    const t=document.createElement('div'); t.className='tgl'+(on?' on':''); t.title='enabled';
-    t.onclick=(e)=>{ e.stopPropagation(); const nv=!t.classList.contains('on'); t.classList.toggle('on',nv); dset(CFGOBJ,ep,nv); card.classList.toggle('active',nv); };
-    head.appendChild(t);
-    if(on)card.classList.add('active');
+  head.innerHTML='<span class="caret">▶</span><span class="mtitle">'+esc(label)+'</span>';
+  if(on){
+    const ep=modPath.concat(on.split('.')), is=dget(CFGOBJ,ep)===true;
+    const t=document.createElement('div'); t.className='tgl'+(is?' on':''); t.title=is?'On':'Off';
+    t.onclick=(e)=>{ e.stopPropagation(); const nv=!t.classList.contains('on'); t.classList.toggle('on',nv); t.title=nv?'On':'Off'; dset(CFGOBJ,ep,nv); card.classList.toggle('active',nv); };
+    head.appendChild(t); card.classList.toggle('active',is);
   }
   const body=document.createElement('div'); body.className='mbody';
-  head.onclick=()=>card.classList.toggle('open');
-  for(const [fk,spec] of fieldEntries){
-    if(fk==='enabled') continue; // shown in header
-    body.appendChild(buildField(modPath.concat(fk.split('.')), fk, spec));
-  }
+  for(const [fk,spec] of rows) if(fk!==on) body.appendChild(buildField(modPath.concat(fk.split('.')),spec.label||cfgWords(fk.split('.').pop()),spec));
+  if(body.children.length) head.onclick=()=>card.classList.toggle('open'); else head.firstChild.style.visibility='hidden';
   card.appendChild(head); card.appendChild(body);
   return card;
 }
 
-function buildField(path,key,spec){
-  const row=document.createElement('div'); row.className='frow';
+function buildField(path,label,spec){
+  const row=document.createElement('div'); row.className='frow'; row.dataset.p=path.join('.');
   const lbl=document.createElement('div'); lbl.className='flabel';
-  const nm=key.split('.').pop();
-  lbl.innerHTML=esc(nm)+(spec.unit?` <span class="unit">${esc(spec.unit)}</span>`:'');
+  if(spec.help) lbl.title=spec.help;
+  lbl.innerHTML=esc(label)+(spec.unit?` <span class="unit">${esc(spec.unit)}</span>`:'');
   row.appendChild(lbl);
   const cur=dget(CFGOBJ,path);
   const ctrl=document.createElement('div'); ctrl.className='fctrl';
@@ -19336,12 +19478,13 @@ function buildField(path,key,spec){
     ctrl.appendChild(t);
   } else if(spec.type==='enum'){
     const sel=document.createElement('select');
-    spec.options.forEach(o=>{ const op=document.createElement('option'); op.value=o; op.textContent=o; if(cur===o)op.selected=true; sel.appendChild(op); });
+    spec.options.forEach(o=>{ const op=document.createElement('option'); op.value=o; op.textContent=/^[A-Z_]+$/.test(o)&&!/SOCKS/.test(o)&&o!=='HTTP'?cfgWords(o.toLowerCase().replace(/_/g,' ')):o; if(cur===o)op.selected=true; sel.appendChild(op); });
+    if(!spec.options.includes(cur)&&cur!==undefined){ const op=document.createElement('option'); op.value=op.textContent=cur; op.selected=true; sel.appendChild(op); }
     if(cur===undefined){ const op=document.createElement('option'); op.value=''; op.textContent='(default)'; op.selected=true; sel.insertBefore(op,sel.firstChild); }
     sel.onchange=()=>dset(CFGOBJ,path,sel.value);
     ctrl.appendChild(sel);
   } else if(spec.type==='int'||spec.type==='float'){
-    const hasRange = spec.min!==undefined && spec.max!==undefined;
+    const hasRange = spec.min!==undefined && spec.max!==undefined && spec.max-spec.min<=100;
     const def = cur!==undefined?cur:(spec.min!==undefined?spec.min:0);
     if(hasRange){
       const sl=document.createElement('input'); sl.type='range'; sl.min=spec.min; sl.max=spec.max;
@@ -19352,8 +19495,9 @@ function buildField(path,key,spec){
       sl.oninput=()=>commit(sl.value); num.oninput=()=>commit(num.value);
       ctrl.appendChild(sl); ctrl.appendChild(num);
     } else {
-      const num=document.createElement('input'); num.type='number'; num.value=def; num.className='snum wide'; num.step=spec.step||(spec.type==='float'?0.1:1);
-      num.oninput=()=>{ const n=spec.type==='float'?parseFloat(num.value):parseInt(num.value,10); if(!Number.isNaN(n))dset(CFGOBJ,path,n); };
+      const num=document.createElement('input'); num.type='number'; num.value=def; num.className='snum wide'; num.step=spec.step||(spec.type==='float'?'any':1);
+      const was=cur, ok=n=>!Number.isNaN(n)&&(spec.min===undefined||n>=spec.min)&&(spec.max===undefined||n<=spec.max);
+      num.oninput=()=>{ const n=spec.type==='float'?parseFloat(num.value):parseInt(num.value,10), g=ok(n); num.style.borderColor=g?'':'var(--crash)'; dset(CFGOBJ,path,g?n:was); };
       ctrl.appendChild(num);
     }
   } else if(spec.type==='list'){
@@ -19368,36 +19512,21 @@ function buildField(path,key,spec){
   return row;
 }
 
-// auto-typed row for leftover/file-only values
-function buildAutoRow(label,path,val){
-  const spec = typeof val==='boolean'?{type:'bool'}
-    : typeof val==='number'?{type:(Number.isInteger(val)?'int':'float')}
-    : (Array.isArray(val)&&val.every(isScalar))?{type:'list'}
-    : {type:'string'};
-  if(val&&typeof val==='object'&&!Array.isArray(val)){
-    // nested object leftover -> recurse into a mini card
-    const card=document.createElement('div'); card.className='modcard';
-    const head=document.createElement('div'); head.className='mhd';
-    head.innerHTML='<span class="caret">▶</span><span class="mtitle">'+esc(label)+'</span>';
-    const body=document.createElement('div'); body.className='mbody';
-    head.onclick=()=>card.classList.toggle('open');
-    for(const k of Object.keys(val)) body.appendChild(buildAutoRow(k, path.concat(k), val[k]));
-    card.appendChild(head); card.appendChild(body); return card;
-  }
-  return buildField(path, label, spec);
-}
-function collectLeftovers(obj, usedModulePaths, filt, base){
-  base=base||[]; const out=[];
-  for(const k of Object.keys(obj)){
-    const full=base.concat(k); const dotted=full.join('.');
-    // skip if this exact path (or a parent) is covered by schema modules
-    let covered=false;
-    for(const mp of usedModulePaths){ if(mp===dotted||mp.startsWith(dotted+'.')||dotted.startsWith(mp+'.')||dotted===mp){ covered=true; break; } }
-    if(covered) continue;
-    if(filt && !dotted.toLowerCase().includes(filt)) continue;
-    out.push({label:dotted, path:full, val:obj[k]});
-  }
-  return out;
+// a setting we have no name for: editable when its kind is clear from the value, otherwise only shown. A word the bot
+// doesn't know, or text where it expects a player or a place, would make it drop the setting or fail to start.
+function buildAutoRow(path,val,full){
+  const k=path[path.length-1], label=full?path.join('.'):cfgWords(k), secret=CFG_SECRET.test(k);
+  const spec=typeof val==='boolean'?{type:'bool'}:typeof val==='number'?{type:Number.isInteger(val)&&!new RegExp('"'+k.replace(/\W/g,'\\$&')+'"\\s*:\\s*-?\\d+\\.').test(CFGBASE)?'int':'float'}
+    :Array.isArray(val)&&val.length&&val.every(x=>typeof x==='string'||typeof x==='number')?{type:'list'}
+    :typeof val==='string'&&!/^[A-Z][A-Z0-9_]+$/.test(val)?{type:'string',secret}:null;
+  if(spec){ spec.help=path.join('.'); return buildField(path,label,spec); }
+  const row=document.createElement('div'); row.className='frow'; row.dataset.p=path.join('.');
+  const n=Array.isArray(val)?val.length:val&&typeof val==='object'?Object.keys(val).length:null;
+  row.innerHTML='<div class="flabel"></div><div class="fctrl" style="color:var(--dim);font-size:.78rem"></div>';
+  row.firstChild.textContent=label; row.firstChild.title=path.join('.');
+  row.lastChild.textContent=n!==null?(n===0?'empty':n+(n===1?' entry':' entries')):val===null?'not set':String(val);
+  row.lastChild.title='Change this on the bot\'s control page (👁) or in Raw JSON';
+  return row;
 }
 function buildList(path,arr){
   const wrap=document.createElement('div'); wrap.className='arrlist';
@@ -19419,26 +19548,25 @@ function buildList(path,arr){
   }
   draw(); return wrap;
 }
-async function saveCfg(){
-  $('drawerMsg').textContent='saving…';
-  let payload;
-  if(CFGRAW){ payload=$('cfgBox').value; }
-  else{ payload=JSON.stringify(CFGOBJ,null,2); }
-  const d=await api(`/api/instances/${encodeURIComponent(CUR)}/config`,'POST',{config:payload});
-  $('drawerMsg').textContent=d.error?('✗ '+d.error):('✓ saved '+d.path);
-  if(!d.error){ $('cfgBox').value=payload; }
-  return !d.error;
+async function saveCfg(restart){
+  const bot=CUR, msg=$('drawerMsg'), i=INSTMAP[bot]||{};
+  const text=CFGRAW?$('cfgBox').value:JSON.stringify(CFGOBJ,null,2);
+  msg.textContent=restart&&i.status==='running'?'restarting with the new settings…':'saving…';
+  const d=await api(`/api/instances/${encodeURIComponent(bot)}/config`,'POST',{config:text,base:CFGBASE,restart:!!restart}).catch(()=>({error:'no reply from the manager'}));
+  if(CUR!==bot) return;
+  if(d.error){ msg.textContent='✗ '+d.error; return; }
+  const wait=d.needs_restart||[], done=(d.live||[]).some(x=>!wait.includes(x));
+  if(!wait.length) $('cfgBox').value=CFGBASE=text;       // with something left to apply, the next save sends it again
+  if(restart&&!d.restarted){                             // it was stopped (or the other server runs an older version)
+    const r=await api(`/api/instances/${encodeURIComponent(bot)}/restart`,'POST');
+    msg.textContent=r.error?'saved, but it didn\'t start: '+r.error:'✓ saved and started';
+  }else if(restart) msg.textContent='✓ saved and restarted';
+  else if(d.changed===0) msg.textContent='Nothing was changed';
+  else if(wait.length) msg.textContent=done?'✓ saved. '+(wait.length===1?'1 change needs':wait.length+' changes need')+' a restart: press Save & Restart':'Not saved yet, press Save & Restart. This bot only takes '+(wait.length===1?'this':'these changes')+' while it starts';
+  else msg.textContent=i.status==='running'?'✓ saved, the bot uses it now':'✓ saved, used from the next start';
+  refresh(); if(restart) setTimeout(loadLogs,600);
 }
-async function saveAndRestart(){
-  const ok=await saveCfg();
-  if(!ok) return;  // don't restart if the save failed
-  $('drawerMsg').textContent='✓ saved — restarting…';
-  const r=await api(`/api/instances/${encodeURIComponent(CUR)}/restart`,'POST');
-  if(r.error){ $('drawerMsg').textContent='saved, but restart failed: '+r.error; }
-  else{ $('drawerMsg').textContent='✓ saved & restarted ('+r.status+')'; }
-  refresh();           // update card status in the grid
-  setTimeout(loadLogs,600);  // surface fresh boot output if on Console tab
-}
+const saveAndRestart=()=>saveCfg(true);
 
 function renderLimits(){
   const lim=(INSTMAP[CUR]&&INSTMAP[CUR].limits)||{};
@@ -20958,7 +21086,7 @@ function lxSafe(s){ return (s||'').trim().replace(/[^A-Za-z0-9._-]+/g,'-').repla
 function openDeploy(){
   depSrc='aquarius';
   document.querySelectorAll('#depSrc .chip').forEach(c=>c.classList.toggle('sel',c.dataset.s==='aquarius'));
-  $('depRepoWrap').style.display='none';
+  depMc='1.21.4'; $('depRepoWrap').style.display=$('depMcWrap').style.display='none'; depForm();
   ['dep_name','dep_repo','dep_mem','dep_cpu'].forEach(id=>$(id).value='');
   $('dep_path').textContent='';
   $('depLog').style.display='none'; $('depLog').textContent='';
@@ -20966,19 +21094,39 @@ function openDeploy(){
   $('deployScrim').classList.add('open'); setTimeout(()=>$('dep_name').focus(),50);
 }
 function closeDeploy(e){ if(e&&e.target!==$('deployScrim'))return; if(depTimer){clearInterval(depTimer);depTimer=null;} $('deployScrim').classList.remove('open'); }
-function pickSrc(s,el){ depSrc=s; document.querySelectorAll('#depSrc .chip').forEach(c=>c.classList.toggle('sel',c.dataset.s===s)); $('depRepoWrap').style.display=s==='custom'?'':'none'; $('depBuildWrap').style.display=s==='aquarius'?'':'none'; }
+function pickSrc(s,el){
+  depSrc=s; document.querySelectorAll('#depSrc .chip').forEach(c=>c.classList.toggle('sel',c.dataset.s===s));
+  $('depRepoWrap').style.display=s==='custom'?'':'none';
+  $('depMcWrap').style.display=s==='zenith'?'':'none';
+  if(DEPV&&DEPV.sure===false) DEPV=null;                // GitHub didn't answer last time
+  depForm();
+}
+// ZenithProxy comes in several Minecraft versions, and as a native build on Linux only
+let DEPV=null, depMc='1.21.4';
+function depForm(){
+  const z=depSrc==='zenith';
+  if(z&&!DEPV){ DEPV={java:['1.21.4'],linux:['1.21.4'],view:[],native:false}; api('/api/deploy/versions').then(d=>{ if(d&&d.java){ DEPV=d; depForm(); } }).catch(()=>{ DEPV=null; }); }
+  $('depBuildWrap').style.display=depSrc==='aquarius'||(z&&DEPV.native)?'':'none';
+  if(z&&!DEPV.native&&depBuild==='native') pickBuild('java',$('depBuild').querySelector('[data-b=java]'));
+  if(!z) return;
+  const list=DEPV[depBuild==='native'?'linux':'java']; if(!list.includes(depMc)) depMc='1.21.4';
+  $('depMc').innerHTML=list.map(v=>`<div class="chip ${v===depMc?'sel':''}" data-v="${esc(v)}" onclick="depMc=this.dataset.v;depForm()">${esc(v)}</div>`).join('');
+  $('depMcNote').textContent=depBuild==='native'?'No live view with this build: it can\'t load the plugin for it'
+    :[DEPV.view.length&&!DEPV.view.includes(depMc)?'No live view for this version yet.':'',DEPV.why?'Uses the Java build: '+DEPV.why+'.':'',DEPV.sure===false?'GitHub didn\'t answer, so other versions aren\'t listed right now.':''].filter(Boolean).join(' ');
+}
 function depPreview(){
   const base=((SETTINGS&&SETTINGS.base_dir)||'').replace(/[\/\\]+$/,''), n=lxSafe($('dep_name').value);
   $('dep_path').textContent = n ? ('Installs to: '+(base?base+'/':'')+n) : '';
 }
 let depBuild='java';
-function pickBuild(b,el){ depBuild=b; $('depBuild').querySelectorAll('.chip').forEach(c=>c.classList.toggle('sel',c===el)); }
+function pickBuild(b,el){ depBuild=b; $('depBuild').querySelectorAll('.chip').forEach(c=>c.classList.toggle('sel',c===el)); if(depSrc==='zenith'&&DEPV) depForm(); }
 async function startDeploy(){
   const name=lxSafe($('dep_name').value);
   if(!name){ $('depMsg').style.color='var(--crash)'; $('depMsg').textContent='enter a name (letters & digits)'; return; }
   const body={name,source:depSrc,owner_repo:$('dep_repo').value.trim(),
               limits:{memory:$('dep_mem').value.trim(),cpu:$('dep_cpu').value.trim()},
-              autostart:$('dep_autostart').checked, native:depSrc==='aquarius'&&depBuild==='native'};
+              autostart:$('dep_autostart').checked, native:depSrc!=='custom'&&depBuild==='native'};
+  if(depSrc==='zenith') body.mc=depMc;
   $('depMsg').style.color='var(--dim)'; $('depMsg').textContent='starting…'; $('depBtn').disabled=true;
   const d=await api('/api/deploy','POST',body);
   if(d.error){ $('depMsg').style.color='var(--crash)'; $('depMsg').textContent='✗ '+d.error; $('depBtn').disabled=false; return; }
@@ -20993,7 +21141,7 @@ async function pollDeploy(){
   if(j.status==='done'||j.status==='error'){
     clearInterval(depTimer); depTimer=null; $('depBtn').disabled=false;
     $('depMsg').style.color=j.status==='done'?'var(--dim)':'var(--crash)';
-    $('depMsg').textContent=j.status==='done'?'✓ bot added — start it from the dashboard':'✗ could not add bot';
+    $('depMsg').textContent=j.status==='done'?'✓ bot added. Press ▶ on its card, then sign in there':'✗ could not add bot';
     refresh();
   }
 }
@@ -22187,6 +22335,7 @@ window.addEventListener('focus',()=>refresh());
 <script src="/control/abm-history.js"></script>
 <script src="/control/abm-database.js"></script>
 <script src="/control/abm-stats.js"></script>
+<script src="/control/abm-setup.js"></script>
 <script src="/control/abm-start.js"></script>
 </body>
 </html>

@@ -57,8 +57,10 @@ template engine; the dashboard is generated server-side as one big string
 response. When changing dashboard behavior, the HTML/JS you're editing is
 inline inside `manager.py`, not in a `templates/` or `static/` directory.
 
-`schema.py` holds a curated AquariusProxy/ZenithProxy config schema (for
-the structured module editor) — it's about the *bots'* own config.json
+`schema.py` holds the named settings of the Config tab; each key is the full
+path in the bot's config.json. `bot_setup.py` does first setup (ZenithProxy
+launcher settings, bridge plugin), reads the Microsoft sign-in and merges
+settings changes. Both are about the *bots'* own config.json
 shape, unrelated to `instances.json` (the fleet roster) or anything
 Windows-specific.
 
