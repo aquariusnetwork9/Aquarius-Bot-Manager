@@ -11053,7 +11053,7 @@ class Handler(BaseHTTPRequestHandler):
                       "control-v4-spatial-map.html",
                       "leaflet.js", "leaflet.css", "view3d.html", "view3d.js", "camwall.html", "camwall.js", "abm-crafter.js", "abm-builder.js", "abm-stations.js",
                       "abm-privacy.js", "abm-timers.js", "abm-routines.js", "abm-history.js", "abm-database.js", "abm-stats.js",
-                      "abm-help.js", "abm-start.js"}
+                      "abm-help.js", "abm-start.js", "abm-tips.js"}
     MCASSET_FILES = {"models.json", "textures.json"}
     # browser tab / home-screen icons (files in control/icons/), served at the usual root paths
     ICON_FILES = {
@@ -14724,6 +14724,7 @@ PAGE = r"""<!DOCTYPE html>
 <link href="https://fonts.googleapis.com/css2?family=Space+Mono:wght@400;700&family=Sora:wght@400;600;700;800&display=swap" rel="stylesheet">
 <script src="/control/abm-privacy.js"></script>
 <script src="/control/abm-help.js"></script>
+<script src="/control/abm-tips.js"></script>
 <style>
 :root{
   --bg:#0a0e12; --panel:#11171e; --panel-2:#0d1319; --line:#1d2730;
@@ -15394,16 +15395,16 @@ body.tf-client #abmNodeBar{display:none}
     <span id="guestBadge" class="guest-badge" style="display:none"></span>
     <button class="scoped-only" onclick="openMyAppearance()" title="Change how the dashboard looks for you">🎨 Appearance</button>
     <button class="owner-only" onclick="openSettings()">⚙ Settings</button>
-    <button class="owner-only" onclick="openConnection()">🔗 Connect</button>
-    <button class="owner-only" onclick="openBoxes()">🖥 Boxes</button>
+    <button class="owner-only" title="The address of this dashboard, and a shortcut to open it from your PC" onclick="openConnection()">🔗 Connect</button>
+    <button class="owner-only" title="Your other servers. Connect them and run their bots from here" onclick="openBoxes()">🖥 Boxes</button>
     <button class="owner-only" onclick="openFiles()">📁 Files</button>
     <button class="owner-only" onclick="openProxies()">🌐 Proxies</button>
-    <button class="owner-only" onclick="openShares()">👥 Share</button>
-    <button class="owner-only" onclick="openUsers()">👤 Users</button>
-    <button class="owner-only" onclick="openScan()">⟲ Scan existing</button>
+    <button class="owner-only" title="Links that open chosen bots without a login" onclick="openShares()">👥 Share</button>
+    <button class="owner-only" title="Logins for other people, each with their own bots and rights" onclick="openUsers()">👤 Users</button>
+    <button class="owner-only" title="Finds bots that already run on this machine but aren't on the dashboard yet" onclick="openScan()">⟲ Scan existing</button>
     <button class="go owner-only" onclick="openDeploy()">➕ Add Bot</button>
     <button class="go owner-only" onclick="bulk('start')">▶ Start all</button>
-    <button class="warn owner-only" onclick="bulk('restart')">⟳ Restart all</button>
+    <button class="warn owner-only" onclick="bulk('restart')" title="Restarts every bot at once, also the ones in game or in the queue. Stopped bots start too">⟳ Restart all</button>
     <button class="danger owner-only" onclick="bulk('stop')">■ Stop all</button>
     <button class="danger" onclick="location.href='/logout'">⎋ Log out</button>
   </div>
@@ -15681,7 +15682,7 @@ body.tf-client #abmNodeBar{display:none}
             <div class="mhd" onclick="document.getElementById('boxAdvCard').classList.toggle('open')"><span class="caret">▶</span><span class="mtitle">Advanced (optional)</span></div>
             <div class="mbody" style="gap:.55rem">
               <label>SSH key path <span class="hint" style="font-weight:400">on the controller, if not the default</span><input id="boxKey" placeholder="~/.ssh/id_ed25519"></label>
-              <label>Node manager port <input id="boxRemotePort" placeholder="8765"></label>
+              <label title="The port of the dashboard on that server. Leave it empty unless you changed it">Node manager port <input id="boxRemotePort" placeholder="8765"></label>
               <div class="hint">If that box's dashboard has a login, give its username/password so the controller can proxy into it:</div>
               <div style="display:flex;gap:.5rem">
                 <input id="boxBasicUser" placeholder="node username">
@@ -15755,9 +15756,9 @@ body.tf-client #abmNodeBar{display:none}
         </div>
         <div style="display:flex;gap:.9rem;align-items:center;flex-wrap:wrap;font-size:.8rem">
           <span class="hint">Assign</span>
-          <label style="flex-direction:row;align-items:center;gap:.35rem;color:var(--txt);font-weight:400" title="Free IPs no other bot holds, the best measured route to 2b2t first (Route ping card below)"><input type="radio" name="fixmode" value="best" checked style="width:auto"> Best ping</label>
-          <label style="flex-direction:row;align-items:center;gap:.35rem;color:var(--txt);font-weight:400"><input type="radio" name="fixmode" value="random" style="width:auto"> Random</label>
-          <label style="flex-direction:row;align-items:center;gap:.35rem;color:var(--txt);font-weight:400"><input type="radio" name="fixmode" value="roundrobin" style="width:auto"> Round-robin</label>
+          <label style="flex-direction:row;align-items:center;gap:.35rem;color:var(--txt);font-weight:400" title="The fastest free proxy for each bot, and never one that another bot uses. The best choice for 2b2t"><input type="radio" name="fixmode" value="best" checked style="width:auto"> Best ping</label>
+          <label style="flex-direction:row;align-items:center;gap:.35rem;color:var(--txt);font-weight:400" title="Any proxy from the list. Bots share one when there are fewer proxies than bots"><input type="radio" name="fixmode" value="random" style="width:auto"> Random</label>
+          <label style="flex-direction:row;align-items:center;gap:.35rem;color:var(--txt);font-weight:400" title="Goes down the list in order and starts over at the end, so bots can share an IP"><input type="radio" name="fixmode" value="roundrobin" style="width:auto"> Round-robin</label>
           <span class="hint" style="flex-basis:100%;margin:0">Re-import uses the Webshare token + auth below (saved token reused if the field is blank). Restarts the fixed bots so the new IP takes effect.</span>
         </div>
         <div class="mbar"><span class="msg" id="healthMsg" style="color:var(--dim);flex:1"></span>
@@ -15774,13 +15775,13 @@ body.tf-client #abmNodeBar{display:none}
       <div class="mbody" style="gap:.6rem">
         <div class="hint">Watches for dead proxy IPs on its own and swaps in a healthy one from the same Webshare plan type — or from any of your plans, with the one-pool option below (never one another bot already holds), then restarts the bot. Cheap by design: a free console check every few minutes, and one small Webshare list request about once an hour — or sooner, but never more than every 10 minutes, when a bot actually reports a proxy error.</div>
         <label style="flex-direction:row;align-items:center;gap:.5rem;color:var(--txt);font-weight:600"><input type="checkbox" id="fixerOn" style="width:auto" onchange="fixerToggle(this)"> Fix dead proxies automatically</label>
-        <label style="flex-direction:row;align-items:center;gap:.5rem;color:var(--txt);font-weight:400" title="Off: a bot always gets an IP of its own plan type. On: every active Webshare plan is one pool and the best free IP wins, Datacenter or Static Residential — here and in every other place ABM hands out a proxy."><input type="checkbox" id="fixerMix" style="width:auto" onchange="fixerSet(this,'mix_plans')"> Use every Webshare plan as one pool (best IP wins, any plan type)</label>
+        <label style="flex-direction:row;align-items:center;gap:.5rem;color:var(--txt);font-weight:400" title="On: the best free IP from any of your Webshare plans. Off: a bot only gets IPs from the plan type it already uses"><input type="checkbox" id="fixerMix" style="width:auto" onchange="fixerSet(this,'mix_plans')"> Use every Webshare plan as one pool (best IP wins, any plan type)</label>
         <div id="fixerInfo" class="hint" style="line-height:1.55"></div>
         <div id="fixerHist" style="display:flex;flex-direction:column;gap:.2rem;font-size:.76rem"></div>
-        <label style="flex-direction:row;align-items:center;gap:.5rem;color:var(--txt);font-weight:600;margin-top:.4rem"><input type="checkbox" id="prioOn" style="width:auto" onchange="prioToggle(this)"> 2b2t proxy policy: prio direct, everyone else on a proxy</label>
+        <label style="flex-direction:row;align-items:center;gap:.5rem;color:var(--txt);font-weight:600;margin-top:.4rem" title="2b2t limits how many regular accounts can join from one IP, so those get their own proxy. Accounts with priority queue have no limit and connect directly, which is faster"><input type="checkbox" id="prioOn" style="width:auto" onchange="prioToggle(this)"> 2b2t proxy policy: prio direct, everyone else on a proxy</label>
         <div id="prioInfo" class="hint" style="line-height:1.55"></div>
         <div class="mbar"><span class="msg" id="fixerMsg" style="color:var(--dim);flex:1"></span>
-          <button onclick="fixerRun(this,true)">Check now (dry run)</button>
+          <button title="Shows what it would change, and changes nothing" onclick="fixerRun(this,true)">Check now (dry run)</button>
           <button class="go" onclick="fixerRun(this,false)">Check &amp; fix now</button></div>
       </div>
     </div>
@@ -15811,12 +15812,12 @@ body.tf-client #abmNodeBar{display:none}
         <label style="color:var(--dim)">Proxy list <span class="hint">one host:port per line</span>
           <textarea id="bulkList" spellcheck="false" placeholder="1.2.3.4:1080&#10;5.6.7.8:1080" style="min-height:84px;font-size:.76rem"></textarea></label>
         <div style="display:flex;gap:.9rem;align-items:center;flex-wrap:wrap;font-size:.8rem">
-          <label style="flex-direction:row;align-items:center;gap:.35rem;color:var(--txt);font-weight:400"><input type="radio" name="bulkmode" value="roundrobin" checked style="width:auto"> Round-robin</label>
-          <label style="flex-direction:row;align-items:center;gap:.35rem;color:var(--txt);font-weight:400"><input type="radio" name="bulkmode" value="random" style="width:auto"> Random</label>
+          <label style="flex-direction:row;align-items:center;gap:.35rem;color:var(--txt);font-weight:400" title="Goes down the list in order and starts over at the end, so bots can share an IP"><input type="radio" name="bulkmode" value="roundrobin" checked style="width:auto"> Round-robin</label>
+          <label style="flex-direction:row;align-items:center;gap:.35rem;color:var(--txt);font-weight:400" title="Any proxy from the list. Bots share one when there are fewer proxies than bots"><input type="radio" name="bulkmode" value="random" style="width:auto"> Random</label>
           <label style="flex-direction:row;align-items:center;gap:.35rem;color:var(--txt);font-weight:400" title="Each bot gets a distinct IP no other bot holds — never doubles up"><input type="radio" name="bulkmode" value="random_unique" style="width:auto"> Random · unique IP</label>
-          <label style="flex-direction:row;align-items:center;gap:.35rem;color:var(--txt);font-weight:400" title="Distinct IPs no other bot holds, the best measured route to 2b2t first"><input type="radio" name="bulkmode" value="best" style="width:auto"> Best ping · unique IP</label>
-          <label style="flex-direction:row;align-items:center;gap:.35rem;color:var(--txt);font-weight:400"><input type="radio" name="bulkmode" value="same" style="width:auto"> Same to all</label>
-          <label style="flex-direction:row;align-items:center;gap:.35rem;color:var(--txt);font-weight:400;margin-left:auto"><input type="checkbox" id="bulkRestart" style="width:auto"> Restart after</label>
+          <label style="flex-direction:row;align-items:center;gap:.35rem;color:var(--txt);font-weight:400" title="The fastest free proxy for each bot, and never one that another bot uses. The best choice for 2b2t"><input type="radio" name="bulkmode" value="best" style="width:auto"> Best ping · unique IP</label>
+          <label style="flex-direction:row;align-items:center;gap:.35rem;color:var(--txt);font-weight:400" title="Every chosen bot gets the same proxy, so they all share one IP"><input type="radio" name="bulkmode" value="same" style="width:auto"> Same to all</label>
+          <label style="flex-direction:row;align-items:center;gap:.35rem;color:var(--txt);font-weight:400;margin-left:auto" title="A bot uses its new proxy after a restart. Restarting costs a bot its place in the queue"><input type="checkbox" id="bulkRestart" style="width:auto"> Restart after</label>
         </div>
         <div class="hint"><b>Random · unique IP</b> gives every selected bot a fresh IP from the pool that no other bot is using — an IP can never land on two bots. If the free pool is smaller than the bot count, the extras are skipped (never doubled). The pool is remembered between visits.</div>
         <div class="hint">Targets <span id="bulkCount"></span></div>
@@ -15837,8 +15838,8 @@ body.tf-client #abmNodeBar{display:none}
       <div class="mbody" style="gap:.6rem">
         <div class="hint">Webshare accounts can hold more than one plan at once — commonly a large shared <b>Datacenter</b> pool plus a smaller <b>Static Residential</b> one. A bare proxy fetch silently returns the datacenter pool with no warning, and datacenter-range IPs are exactly what anti-bot systems on game servers flag. Pick which plan to pull from before importing.</div>
         <div style="display:flex;gap:.9rem;align-items:center;flex-wrap:wrap;font-size:.8rem">
-          <label style="flex-direction:row;align-items:center;gap:.35rem;color:var(--txt);font-weight:400"><input type="radio" name="wsplantype" value="isp" checked style="width:auto" onchange="wsPlanTypeChanged()"> Static Residential</label>
-          <label style="flex-direction:row;align-items:center;gap:.35rem;color:var(--txt);font-weight:400"><input type="radio" name="wsplantype" value="default" style="width:auto" onchange="wsPlanTypeChanged()"> Datacenter</label>
+          <label style="flex-direction:row;align-items:center;gap:.35rem;color:var(--txt);font-weight:400" title="Looks like a home connection and gets flagged less"><input type="radio" name="wsplantype" value="isp" checked style="width:auto" onchange="wsPlanTypeChanged()"> Static Residential</label>
+          <label style="flex-direction:row;align-items:center;gap:.35rem;color:var(--txt);font-weight:400" title="Cheaper, but servers flag these addresses more often"><input type="radio" name="wsplantype" value="default" style="width:auto" onchange="wsPlanTypeChanged()"> Datacenter</label>
           <label style="flex-direction:row;align-items:center;gap:.35rem;color:var(--txt);font-weight:400"><input type="radio" name="wsplantype" value="custom" style="width:auto" onchange="wsPlanTypeChanged()"> Custom plan ID</label>
         </div>
         <div id="wsPlanCustomWrap" style="display:none">
@@ -15865,16 +15866,16 @@ body.tf-client #abmNodeBar{display:none}
           <span class="hint" style="flex-basis:100%;margin:0">IP mode writes host:port only — whitelist this VPS's IP in your Webshare dashboard first.</span>
         </div>
         <div style="display:flex;gap:.9rem;align-items:center;flex-wrap:wrap;font-size:.8rem">
-          <label style="flex-direction:row;align-items:center;gap:.35rem;color:var(--txt);font-weight:400" title="Free IPs no other bot holds, the best measured route to 2b2t first"><input type="radio" name="wsmode" value="best" checked style="width:auto"> Best ping</label>
-          <label style="flex-direction:row;align-items:center;gap:.35rem;color:var(--txt);font-weight:400"><input type="radio" name="wsmode" value="roundrobin" style="width:auto"> Round-robin</label>
-          <label style="flex-direction:row;align-items:center;gap:.35rem;color:var(--txt);font-weight:400"><input type="radio" name="wsmode" value="random" style="width:auto"> Random</label>
-          <label style="flex-direction:row;align-items:center;gap:.35rem;color:var(--txt);font-weight:400"><input type="radio" name="wsmode" value="same" style="width:auto"> Same to all</label>
-          <label style="flex-direction:row;align-items:center;gap:.35rem;color:var(--txt);font-weight:400"><input type="checkbox" id="wsValid" checked style="width:auto"> Valid only</label>
+          <label style="flex-direction:row;align-items:center;gap:.35rem;color:var(--txt);font-weight:400" title="The fastest free proxy for each bot, and never one that another bot uses. The best choice for 2b2t"><input type="radio" name="wsmode" value="best" checked style="width:auto"> Best ping</label>
+          <label style="flex-direction:row;align-items:center;gap:.35rem;color:var(--txt);font-weight:400" title="Goes down the list in order and starts over at the end, so bots can share an IP"><input type="radio" name="wsmode" value="roundrobin" style="width:auto"> Round-robin</label>
+          <label style="flex-direction:row;align-items:center;gap:.35rem;color:var(--txt);font-weight:400" title="Any proxy from the list. Bots share one when there are fewer proxies than bots"><input type="radio" name="wsmode" value="random" style="width:auto"> Random</label>
+          <label style="flex-direction:row;align-items:center;gap:.35rem;color:var(--txt);font-weight:400" title="Every chosen bot gets the same proxy, so they all share one IP"><input type="radio" name="wsmode" value="same" style="width:auto"> Same to all</label>
+          <label style="flex-direction:row;align-items:center;gap:.35rem;color:var(--txt);font-weight:400" title="Leaves out proxies that Webshare reports as not working"><input type="checkbox" id="wsValid" checked style="width:auto"> Valid only</label>
         </div>
         <div style="display:flex;gap:.9rem;align-items:center;flex-wrap:wrap;font-size:.8rem">
           <label style="flex-direction:row;align-items:center;gap:.35rem;color:var(--dim);font-weight:400">Countries <input id="wsCountries" placeholder="US,CA (optional)" style="width:9rem;font-family:var(--mono);font-size:.72rem;background:#06090c;color:#cdd9e2;border:1px solid var(--line);border-radius:7px;padding:.3rem .4rem"></label>
           <label style="flex-direction:row;align-items:center;gap:.35rem;color:var(--txt);font-weight:400"><input type="checkbox" id="wsSave" style="width:auto"> Save token</label>
-          <label style="flex-direction:row;align-items:center;gap:.35rem;color:var(--txt);font-weight:400;margin-left:auto"><input type="checkbox" id="wsRestart" style="width:auto"> Restart after</label>
+          <label style="flex-direction:row;align-items:center;gap:.35rem;color:var(--txt);font-weight:400;margin-left:auto" title="A bot uses its new proxy after a restart. Restarting costs a bot its place in the queue"><input type="checkbox" id="wsRestart" style="width:auto"> Restart after</label>
         </div>
         <div class="hint">Targets <span id="wsCount"></span> <span style="opacity:.7">— shared with the bulk panel</span></div>
         <div id="wsTargets" style="display:flex;gap:.4rem;flex-wrap:wrap"></div>
@@ -15904,8 +15905,8 @@ body.tf-client #abmNodeBar{display:none}
     <div class="hint" style="margin:-.3rem 0 .4rem">Creates a new folder for the bot, downloads the chosen fork's launcher into it, and registers it. The launcher fetches Java + the jar on first start.</div>
     <label>Source
       <div id="depSrc" style="display:flex;gap:.5rem;flex-wrap:wrap;margin-top:.25rem">
-        <div class="chip sel" data-s="aquarius" onclick="pickSrc('aquarius',this)">AquariusProxy</div>
-        <div class="chip" data-s="zenith" onclick="pickSrc('zenith',this)">ZenithProxy</div>
+        <div class="chip sel" data-s="aquarius" title="Everything ZenithProxy does, plus the crafter, builder, miner, sorter and more" onclick="pickSrc('aquarius',this)">AquariusProxy</div>
+        <div class="chip" data-s="zenith" title="The original. Many parts of this dashboard, such as the Crafter and Builder tabs, need AquariusProxy" onclick="pickSrc('zenith',this)">ZenithProxy</div>
         <div class="chip" data-s="custom" onclick="pickSrc('custom',this)">Custom fork</div>
       </div>
     </label>
@@ -17294,7 +17295,7 @@ async function api(path,method='GET',body){
   const r=await fetch(path,o);
   return r.json();
 }
-function badge(s){return `<span class="badge ${s}">${s}</span>`;}
+function badge(s,tip){return `<span class="badge ${s}"${tip?` title="${esc(tip)}"`:''}>${s}</span>`;}
 // measured route ping to 2b2t: median of the recent checks (Proxies → Route ping to 2b2t)
 function rpClass(ms,state){ if(state==='failing') return 'r-bad'; if(ms==null) return ''; return ms<70?'r-good':(ms<120?'r-ok':'r-bad'); }
 function routeTag(r){
@@ -17892,17 +17893,26 @@ function ptagText(px){
 }
 function prioIcon(p){
   if(p==null) return '';                         // not a 2b2t bot: no queue, no badge
-  return p?'<span class="prio yes" title="Priority queue"></span>'
-    :'<span class="prio no" title="No priority queue"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><circle cx="8" cy="8" r="6.4"/><path d="M8 4.4V8l2.4 1.6"/></svg></span>';
+  return p?'<span class="prio yes" title="This account has 2b2t priority queue"></span>'
+    :'<span class="prio no" title="No priority queue: this account waits in the regular 2b2t queue"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><circle cx="8" cy="8" r="6.4"/><path d="M8 4.4V8l2.4 1.6"/></svg></span>';
 }
 // one button that follows the bot: D (red outline) while it's in queue or in game, C (green outline) otherwise
 function botLinked(i){ const c=i.conn&&i.conn.state; return i.status==='running'&&(c==='online'||c==='in-queue'); }
+function losesPlace(i){ return i.status==='running'&&i.conn&&i.conn.state==='in-queue'?'. The bot loses its place in the queue':''; }
+// the connection line of a card: what it means, and the colour of the bar on the left
+function connTip(i){
+  if(i.status!=='running'||!i.mc_user) return '';
+  const c=(i.conn&&i.conn.state)||'offline';
+  return ({online:'Green bar: in game','in-queue':'Yellow bar: waiting in the queue',reconnecting:'Orange bar: it was dropped and is trying to get back in',
+    offline:'Red bar: the bot is running, but not on the server. Press C to connect it'})[c]||'';
+}
+const BADGE_TIP={running:'The bot\'s program is running. Below you see if it is in game',crashed:'The program ended by itself. Its console (⋯) shows why'};
 function connBtn(i){
   const bz=CARD_BUSY[i.name]&&CARD_BUSY[i.name].action;
   if(i.status!=='running'&&bz!=='connect'&&bz!=='disconnect')    // greyed (not disabled, so the tooltip still shows)
-    return `<button class="cbtn ico off cap-operate" title="Start to connect" aria-disabled="true" onclick="return false"><i class="ic">C</i></button>`;
+    return `<button class="cbtn ico off cap-operate" title="Start the bot first, then connect it" aria-disabled="true" onclick="return false"><i class="ic">C</i></button>`;
   const on=botLinked(i);
-  return `<button class="cbtn ico ${on?'danger':'go'} cap-operate" title="${on?'Disconnect':'Connect to server'}" ${bz?'disabled':''} onclick="sendConnect('${jsq(i.name)}',${on})"><i class="ic">${bz==='connect'||bz==='disconnect'?SPIN:(on?'D':'C')}</i></button>`;
+  return `<button class="cbtn ico ${on?'danger':'go'} cap-operate" title="${on?'Disconnect from the server'+losesPlace(i):'Connect to the server'}" ${bz?'disabled':''} onclick="sendConnect('${jsq(i.name)}',${on})"><i class="ic">${bz==='connect'||bz==='disconnect'?SPIN:(on?'D':'C')}</i></button>`;
 }
 async function sendConnect(name,on){
   const i=INSTMAP[name];
@@ -17932,25 +17942,25 @@ function cardHTML(i){
           :`<div class="name">${esc(i.name)}</div>${i.proxy?'<div class="mcuser none" title="This bot has not signed in to a Minecraft account yet">⛏ no account signed in</div>':''}`}
         </div>
         <div class="tr">
-          <span class="crsw cap-config ${i.crash_restart&&i.crash_restart.enabled?'on':''}" title="${i.crash_restart&&i.crash_restart.enabled?'Restarts by itself after a crash':'Stays down after a crash. Click to restart it by itself'}" onclick="toggleCrash('${jsq(i.name)}',${!(i.crash_restart&&i.crash_restart.enabled)})">${CRASH_ICON}</span>
-          <span class="star cap-config ${i.autostart?'on':''}" title="${i.autostart?'Autostart on — launches on boot':'Autostart off'}" onclick="toggleAuto('${jsq(i.name)}',${!i.autostart})">${i.autostart?'★':'☆'}</span>
-          ${badge(i.status)}
+          <span class="crsw cap-config ${i.crash_restart&&i.crash_restart.enabled?'on':''}" title="${i.crash_restart&&i.crash_restart.enabled?'Restarts by itself after a crash. Click to turn off':'Stays down after a crash. Click to let it restart by itself'}" onclick="toggleCrash('${jsq(i.name)}',${!(i.crash_restart&&i.crash_restart.enabled)})">${CRASH_ICON}</span>
+          <span class="star cap-config ${i.autostart?'on':''}" title="${i.autostart?'Starts by itself when this machine boots. Click to turn off':'Stays off when this machine boots. Click to let it start by itself'}" onclick="toggleAuto('${jsq(i.name)}',${!i.autostart})">${i.autostart?'★':'☆'}</span>
+          ${badge(i.status,BADGE_TIP[i.status])}
         </div>
-        ${i.proxy?`<div class="ptag ${i.proxy.fork==='AquariusProxy'?'aqua':(i.proxy.fork==='ZenithProxy'?'zenith':'')}" title="${esc(i.proxy.version_full||i.proxy.fork)}"><span class="pdot"></span>${esc(ptagText(i.proxy))}${i.proxy.fork==='ZenithProxy'?`<span class="mig owner-only" title="Migrate to AquariusProxy (keeps config + account)" onclick="openMigrate('${jsq(i.name)}')">⇪ Aquarius</span>`:''}${i.proxy.fork==='AquariusProxy'&&i.proxy.platform?`<span class="mig owner-only" title="Switch build (keeps config + account)" onclick="openBuild('${jsq(i.name)}',${i.proxy.platform==='Java'})">⇄ ${i.proxy.platform==='Java'?'Native':'Java'}</span>`:''}</div>`:''}
-        <div class="cstate s-${i.conn?i.conn.state:'offline'}">${connLabel(i.conn)}${routeTag(i.route)}</div>
+        ${i.proxy?`<div class="ptag ${i.proxy.fork==='AquariusProxy'?'aqua':(i.proxy.fork==='ZenithProxy'?'zenith':'')}" title="${esc(i.proxy.version_full||i.proxy.fork)}"><span class="pdot"></span>${esc(ptagText(i.proxy))}${i.proxy.fork==='ZenithProxy'?`<span class="mig owner-only" title="Move this bot from ZenithProxy to AquariusProxy. Settings and account stay, and you can roll back" onclick="openMigrate('${jsq(i.name)}')">⇪ Aquarius</span>`:''}${i.proxy.fork==='AquariusProxy'&&i.proxy.platform?`<span class="mig owner-only" title="${i.proxy.platform==='Java'?'Switch to the native build: no Java and less memory, but no plugin jars':'Switch to the Java build, which can load plugin jars'}. Settings and account stay" onclick="openBuild('${jsq(i.name)}',${i.proxy.platform==='Java'})">⇄ ${i.proxy.platform==='Java'?'Native':'Java'}</span>`:''}</div>`:''}
+        <div class="cstate s-${i.conn?i.conn.state:'offline'}" title="${esc(connTip(i))}">${connLabel(i.conn)}${routeTag(i.route)}</div>
       </div>
       ${jobLines(i)}
       ${i.status==='running'&&i.stats?statBars(i.stats,i.limits):''}
       <div class="row">
         <button class="go ico cap-operate" title="Start" ${bz?'disabled':''} onclick="act('${jsq(i.name)}','start')"><i class="ic">${bz==='start'?SPIN:'▶'}</i></button>
-        <button class="warn ico cap-operate" title="Restart" ${bz?'disabled':''} onclick="act('${jsq(i.name)}','restart')"><i class="ic">${bz==='restart'?SPIN:'⟳'}</i></button>
-        <button class="danger ico cap-operate" title="Stop" ${bz?'disabled':''} onclick="act('${jsq(i.name)}','stop')"><i class="ic">${bz==='stop'?SPIN:'■'}</i></button>
+        <button class="warn ico cap-operate" title="Restart${losesPlace(i)}" ${bz?'disabled':''} onclick="act('${jsq(i.name)}','restart')"><i class="ic">${bz==='restart'?SPIN:'⟳'}</i></button>
+        <button class="danger ico cap-operate" title="Stop${losesPlace(i)}" ${bz?'disabled':''} onclick="act('${jsq(i.name)}','stop')"><i class="ic">${bz==='stop'?SPIN:'■'}</i></button>
         ${connBtn(i)}
         <span class="gap"></span>
-        <button class="mini" title="More" onclick="openDrawer('${jsq(i.name)}')">⋯</button>
-        <button class="mini" title="Live viewer" onclick="openViewer('${jsq(i.name)}')">👁</button>
+        <button class="mini" title="Console, settings and more" onclick="openDrawer('${jsq(i.name)}')">⋯</button>
+        <button class="mini" title="Live viewer: 3D view, map, inventory and all modules" onclick="openViewer('${jsq(i.name)}')">👁</button>
         <button class="mini owner-only" title="Rename bot" onclick="renameBot('${jsq(i.name)}')">✎</button>
-        <button class="mini danger owner-only" title="Delete instance" onclick="del('${jsq(i.name)}','${i.status}')">🗑</button>
+        <button class="mini danger owner-only" title="Take this bot off the dashboard. Its files stay on the disk" onclick="del('${jsq(i.name)}','${i.status}')">🗑</button>
       </div>
     </div>`;
 }
@@ -18981,7 +18991,7 @@ function renderPresetBar(){
   const bar=$('presetBar'); if(!bar)return;
   const presets=(SETTINGS&&SETTINGS.console_presets)||[];
   const chips=presets.map((p,i)=>`<button class="chip" title="sends: ${esc(p.command)}" onclick="sendPreset(${i})">${esc(p.label)}</button>`).join('');
-  const reinstall=`<button class="chip warn owner-only" title="Back up config.json and restart so this bot's first-run setup wizard runs again" onclick="reinstallBot(this)">⟲ Re-run installer</button>`;
+  const reinstall=`<button class="chip warn owner-only" title="Asks the setup questions again and resets the bot's settings. The old ones are backed up, the Minecraft login stays" onclick="reinstallBot(this)">⟲ Re-run installer</button>`;
   const addPlugin=`<button class="chip owner-only" title="Download a plugin jar onto this bot and restart it" onclick="openAddPlugin()">🧩 Add Plugin</button>`;
   bar.innerHTML=chips+reinstall+addPlugin;
   updateLogStyleHint();
@@ -19826,6 +19836,11 @@ function navModel(){
     {ic:'❔',lbl:'Help',view:'help'},
   ];
 }
+// menu entries whose name doesn't say enough; the icon-only menu shows the name as well
+const NAV_TIP={Fleet:'The bots of all your servers on one page',Boxes:'Your other servers. Connect them and run their bots from here',Connect:'The address of this dashboard, and a shortcut to open it from your PC',
+  Scan:'Finds bots that already run on this machine but aren\'t on the dashboard yet',Share:'Links that open chosen bots without a login',Users:'Logins for other people, each with their own bots and rights',
+  'Cam Wall':'The live 3D views of several bots side by side'};
+function navTip(n){ const rail=((SETTINGS&&SETTINGS.ui)||{}).sidebar==='rail', d=NAV_TIP[n.lbl]; return rail?n.lbl+(d?': '+d.charAt(0).toLowerCase()+d.slice(1):''):d||''; }
 function navHtml(){
   return '<div class="nav">'+navModel().map(n=>{
     if(n.g) return `<div class="navg${n.own?' owner-only':''}">${n.g}</div>`;
@@ -19835,7 +19850,7 @@ function navHtml(){
     // Graphite's flat nav list (which has no such wrapper) hides them from guests/non-admin users as well.
     const cls=[n.view&&n.view===CURVIEW?'active':'',((n.act&&!n.open)||n.own)?'owner-only':''].filter(Boolean).join(' ');
     const pip=n.pip?`<span class="pip${n.pipwarn?' warn':''}">${n.pip}</span>`:'';
-    return `<a class="${cls}" data-view="${n.view||''}" onclick="${act}"><span class="ic">${n.ic}</span><span class="lbl">${esc(n.lbl)}</span>${pip}</a>`;
+    return `<a class="${cls}" data-view="${n.view||''}" title="${esc(navTip(n))}" onclick="${act}"><span class="ic">${n.ic}</span><span class="lbl">${esc(n.lbl)}</span>${pip}</a>`;
   }).join('')+'</div>';
 }
 // Cam Wall: several bots' textured 3D views in a grid (control/camwall.html), in its own tab for a second screen
@@ -19918,7 +19933,7 @@ function renderSlimTop(){
     +'<button class="scoped-only" onclick="manualRefresh(this)" title="Refresh now">🔄 Refresh</button>'
     +'<button class="scoped-only" onclick="openMyAppearance()" title="Change how the dashboard looks for you">🎨 Appearance</button>'
     +'<button class="go owner-only" onclick="bulk(\'start\')">▶ Start all</button>'
-    +'<button class="warn owner-only" onclick="bulk(\'restart\')">⟳ Restart all</button>'
+    +'<button class="warn owner-only" onclick="bulk(\'restart\')" title="Restarts every bot at once, also the ones in game or in the queue. Stopped bots start too">⟳ Restart all</button>'
     +'<button class="danger owner-only" onclick="bulk(\'stop\')">■ Stop all</button>'
     +'<button class="go owner-only" onclick="openDeploy()">➕ Add Bot</button>';
   if(window.ABMCoords) ABMCoords.label(); placeMeta();
@@ -19950,7 +19965,7 @@ function renderClientChrome(){
         +overflow.map(n=>`<button onclick="${n.act}">${esc(n.lbl)}</button>`).join('')
         +'<hr>'
         +'<button onclick="bulk(\'start\')">▶ Start all</button>'
-        +'<button onclick="bulk(\'restart\')">⟳ Restart all</button>'
+        +'<button onclick="bulk(\'restart\')" title="Restarts every bot at once, also the ones in game or in the queue. Stopped bots start too">⟳ Restart all</button>'
         +'<button class="danger" onclick="bulk(\'stop\')">■ Stop all</button>'
       +'</div>'
     +'</div>'
@@ -21798,11 +21813,12 @@ async function muteShareNotify(id){ if(!confirm('Silence all personal notificati
 async function revokeAllShares(btn){ if(!confirm('Revoke ALL share links? Anyone using one loses access immediately.'))return; btn.disabled=true; try{ await fetch('/api/shares/revoke_all',{method:'POST'}); }catch(e){} btn.disabled=false; loadShares(); }
 
 /* ---- users & access (owner/admin) ---- */
-const ROLES=[['view','View'],['operate','Operate'],['config','Config'],['admin','Admin']];
+const ROLES=[['view','View','Only watches: console, live viewer and settings. Never sees passwords'],['operate','Operate','Also starts and stops bots, types commands and switches modules'],
+  ['config','Config','Also changes settings, proxies and limits'],['admin','Admin','Can do everything you can, with every bot and this machine']];
 let _usrBots=[];
 function roleRadiosHtml(grp){
   return '<div style="display:flex;gap:.8rem;align-items:center;flex-wrap:wrap;font-size:.82rem"><span class="hint">Role</span>'+
-    ROLES.map(r=>'<label class="rrow"><input type="radio" name="'+grp+'" value="'+r[0]+'"'+(r[0]==='view'?' checked':'')+' style="width:auto" onchange="syncRole(\''+grp+'\')"> '+r[1]+'</label>').join('')+
+    ROLES.map(r=>'<label class="rrow" title="'+r[2]+'"><input type="radio" name="'+grp+'" value="'+r[0]+'"'+(r[0]==='view'?' checked':'')+' style="width:auto" onchange="syncRole(\''+grp+'\')"> '+r[1]+'</label>').join('')+
     '<span class="hint" style="flex-basis:100%;margin:.1rem 0 0">Admin = full control (a second owner). Otherwise pick bots below — each bot gets its OWN role. This is the default for "All bots" and the starting role for each bot you check.</span></div>';
 }
 function scopeHtml(idp){
