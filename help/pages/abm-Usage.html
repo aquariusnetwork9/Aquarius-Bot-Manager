@@ -61,7 +61,7 @@
 <li><strong>⚠ stopped early</strong> (orange): something needs you. The line says why, for example materials ran out or the output chest is full, and stays until you close it with <strong>×</strong>.</li>
 <li><strong>⏸ waiting</strong>: the bot goes on by itself, for example when villagers restock.</li>
 </ul>
-<p>Point at the line for details. <strong>Filter → Job</strong> finds every bot that's working, finished or stopped early. To hear about it on your phone, see <a href="#" data-help="abm-Notifications">Notifications</a>. Needs the next AquariusProxy release.</p>
+<p>Point at the line for details. <strong>Filter → Job</strong> finds every bot that's working, finished or stopped early. To hear about it on your phone, see <a href="#" data-help="abm-Notifications">Notifications</a>. Needs AquariusProxy 6.2.</p>
 <h2 id="history">History</h2>
 <p><strong>🕘 History</strong> in the sidebar shows what happened while you weren't looking. Only the owner and admins see it.</p>
 <p><img src="/help/img/history.webp" alt="History" width="1200" height="480" loading="lazy" /></p>
@@ -132,14 +132,14 @@
 <li>One routine runs at a time, and it only starts when no other job is running.</li>
 <li><strong>Skip step</strong> goes on with the next step, <strong>▶</strong> next to a step starts from there.</li>
 </ul>
-<p>Routines need the next AquariusProxy release and the bot's live viewer on. In Discord or the console they are the bot's <code>routine</code> command.</p>
+<p>Routines need AquariusProxy 6.2 and the bot's live viewer on. In Discord or the console they are the bot's <code>routine</code> command.</p>
 <h2 id="timers-and-crash-restart">Timers and crash restart</h2>
 <p>Every bot has its own <strong>Timers</strong> tab: <strong>⋯ → Timers</strong>.</p>
 <p><img src="/help/img/timers.webp" alt="Timers" width="760" height="977" loading="lazy" /></p>
 <ul>
 <li><strong>Restart after a crash</strong>: if the bot's program dies, the manager starts it again and puts it back in game. You pick how many times in a row it tries. You get an alert each time, and another one when it gives up. The ↻ on the bot's card is the same switch. A bot you stopped, or shut down with <code>shutdown</code>, stays down.</li>
 <li><strong>Restart on a schedule</strong>: pick a time and the days. The manager waits until the bot is offline before it restarts it, so the bot never loses its place in the queue.</li>
-<li><strong>Commands on a timer</strong>: every day at a time, every few minutes, hours or days, once, or when something happens, such as the bot getting in game or dying. The bot runs these itself, also when the manager is closed. They are the same as its <code>tasks</code> command. Needs the next AquariusProxy release.</li>
+<li><strong>Commands on a timer</strong>: every day at a time, every few minutes, hours or days, once, or when something happens, such as the bot getting in game or dying. The bot runs these itself, also when the manager is closed. They are the same as its <code>tasks</code> command. Needs AquariusProxy 6.2.</li>
 <li><strong>Online at set times</strong>: the bot queues early enough to be in game at the times you pick.</li>
 </ul>
 <p>The first two belong to the manager and work for every bot. The other two need the bot running with its live viewer on.</p>

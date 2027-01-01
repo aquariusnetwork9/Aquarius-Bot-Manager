@@ -2,7 +2,7 @@
 
 Downloads are on the [Releases page](https://github.com/aquariusnetwork9/Aquarius-Bot-Manager/releases). Your version shows in the dashboard header.
 
-## Next release (on the dev branch)
+## v4.3.0 (latest)
 
 **Security**
 - Users and share links no longer see a bot's passwords and tokens (Discord token, database and Redis passwords, proxy login, PearlPlus API token). Those fields show blank, saving a config keeps them, and only you can change them.
@@ -19,7 +19,7 @@ Downloads are on the [Releases page](https://github.com/aquariusnetwork9/Aquariu
 - The guides make the manager's folder about 2 MB bigger.
 
 **Alerts from the bots work now** ([guide](Notifications#alerts-from-the-bots))
-- Everything you tick under **🔔 My Notifications** arrives. Before, the alerts that come from the bots themselves (combat, queue, blocked logins and more) never did. Needs the next AquariusProxy version on the bot.
+- Everything you tick under **🔔 My Notifications** arrives. Before, the alerts that come from the bots themselves (combat, queue, blocked logins and more) never did. Needs AquariusProxy 6.2 on the bot.
 - Ticking an alert no longer changes the bot's own ntfy settings, and a bot that changed or lost the setting gets it back within a minute.
 - The bot's own alerts are back under **⋯ → Config → Notifications**.
 
@@ -54,7 +54,7 @@ Downloads are on the [Releases page](https://github.com/aquariusnetwork9/Aquariu
 - It stays on after a reload and applies to all open tabs.
 - The live map hides the world map, grid and highways while coordinates are masked.
 
-**Faster crafting and kit making** (comes with the next AquariusProxy release; nothing to set in ABM)
+**Faster crafting and kit making** (needs AquariusProxy 6.2; nothing to set in ABM)
 - The bot crafts and makes kits as fast as 2b2t allows, staying 10% under the click limit that gets players kicked. On 2b2t, 576 iron ingots became blocks in 9 seconds instead of 41.
 - Kit Builder: the overview rows now show and edit the bot's real settings (template chest, radius, matching, max kits, partial kits, pausing near players, disconnect when done). Before, they showed sample values. The sample **Pacing** rows are gone.
 - Kit Builder's header line shows the bot's real state instead of a sample.
@@ -62,7 +62,7 @@ Downloads are on the [Releases page](https://github.com/aquariusnetwork9/Aquariu
 - Control Surface links can open a module directly with `&m=<module>`.
 - Crafter tab: new **Copy armor trim templates** option. Click the trims you want (or **All**), set how many of each, and the bot copies them all, instead of adding each template by name. Includes the netherite upgrade.
 
-**Auto Enchanter card is live** (the header, station and plan need the next AquariusProxy release; the settings work now)
+**Auto Enchanter card is live** (the header, station and plan need AquariusProxy 6.2; the settings work now)
 - Every setting on the card is the bot's real value and changes it on the spot: scan area, enchantment choices for armor, boots, swords, axes, tools, bows, crossbows, tridents and maces, curses, XP bottles, limits and safety. Before, they were sample values.
 - New choice **Build without books it doesn't have**: the bot leaves off enchantments the station has no book for, instead of stopping.
 - The header shows what the bot is doing (gathering books, anvil step 3 of 6 on the boots, paused and why, done).
@@ -70,7 +70,7 @@ Downloads are on the [Releases page](https://github.com/aquariusnetwork9/Aquariu
 - **Enchant plan** lists every item type with the enchantments it gets, the anvil levels it costs, and which books the station is missing.
 - **⟳ Rescan station** looks at the station without enchanting anything. **▶ Run enchanter** also restarts a paused run.
 
-**Villager Roller** ([guide](Control-Surface#villager-roller)) — new module on the Control Surface (needs the next AquariusProxy release)
+**Villager Roller** ([guide](Control-Surface#villager-roller)) — new module on the Control Surface (needs AquariusProxy 6.2)
 - The bot breaks and replaces a villager's lectern until the villager sells a book you want, buys it once so the trade stays, and goes on to the next villager.
 - **Wanted** list: for each book the level, the highest price and how many villagers should sell it, with what it costs and how rare it is. **＋ Popular books** adds twelve common ones, **Lowest prices** and **Any price** set every price at once.
 - Other workstations work too, for example a fletching table for stick trades.
@@ -80,10 +80,10 @@ Downloads are on the [Releases page](https://github.com/aquariusnetwork9/Aquariu
 
 **Villager Trading**
 - Every trade in the **Trades** list has its own on/off switch. A trade whose group is off is greyed out and says so.
-- When no trade is on, the panel says why the trader stands still. With the next AquariusProxy release the bot says it too, in its log and its reply to `trader on`.
+- When no trade is on, the panel says why the trader stands still. With AquariusProxy 6.2 the bot says it too, in its log and its reply to `trader on`.
 - The header shows how many of your trades are on instead of a sample text.
 
-**Native build of AquariusProxy** ([guide](Usage#java-or-native)) (comes with the next AquariusProxy release)
+**Native build of AquariusProxy** ([guide](Usage#java-or-native)) (needs AquariusProxy 6.2)
 - **➕ Add Bot** and **⇪ Aquarius** (migrate from ZenithProxy) can use the native build: no Java and less memory. It can't load plugin jars.
 - **⇄ Native** and **⇄ Java** on a bot's card switch an existing bot. The new build is downloaded before the bot stops, its settings and login stay, and **Roll back** brings the old build back.
 - Scanning for existing bots finds native ones too.
@@ -94,12 +94,12 @@ Downloads are on the [Releases page](https://github.com/aquariusnetwork9/Aquariu
 - **Roll back** keeps launch settings you changed since the switch, such as the memory limit. The bot's settings at that moment are saved in a `prerollback-…` folder first.
 - Migrating from ZenithProxy brings the VillagerTrader plugin's trades along, like PearlPlus's pearls, and turns the live viewer on.
 
-**Routines** ([guide](Usage#routines)) (needs the next AquariusProxy release)
+**Routines** ([guide](Usage#routines)) (needs AquariusProxy 6.2)
 - New **⋯ → Routines** tab: put jobs in a row, such as craft, go to the storage, build kits, trade. Each step starts when the job before it is done.
 - Time limits, what to do when a step fails, rounds with a pause, and a daily start.
 - A routine goes on where it was after a disconnect or a restart.
 
-**Sorter** ([guide](Control-Surface#sorter)) (needs the next AquariusProxy release)
+**Sorter** ([guide](Control-Surface#sorter)) (needs AquariusProxy 6.2)
 - New module on the Control Surface: the bot puts what it carries into the right chests, by signs, item frames, what's already in them, or rules you type into the panel.
 - Empties drop-off chests, can pick up items from the floor, and keeps its own gear.
 - **📦 Put away and pack** packs loose items from the chests into shulkers and puts the full ones away.
@@ -107,10 +107,10 @@ Downloads are on the [Releases page](https://github.com/aquariusnetwork9/Aquariu
 
 **Timers and crash restart** ([guide](Usage#timers-and-crash-restart)) — replaces the Automation page
 - New ↻ switch on every bot's card: restart the bot by itself after a crash and put it back in game. It gives up after a number of tries you pick and tells you.
-- New **⋯ → Timers** tab: a restart schedule that waits until the bot is offline, commands on a timer (every day, every few hours, once, or when something happens), and the times the bot should be online. Commands on a timer need the next AquariusProxy release.
+- New **⋯ → Timers** tab: a restart schedule that waits until the bot is offline, commands on a timer (every day, every few hours, once, or when something happens), and the times the bot should be online. Commands on a timer need AquariusProxy 6.2.
 - The **Automation** page is gone. Its on-crash jobs for this server become the new switch. Other saved jobs keep running; see and delete them in **Settings → System**.
 
-**Jobs on the card** ([guide](Usage#jobs)) (needs the next AquariusProxy release)
+**Jobs on the card** ([guide](Usage#jobs)) (needs AquariusProxy 6.2)
 - A bot's card shows what it's working on (crafting, enchanting, building, mining…) and how its last job ended: finished, or stopped early and why, for example "out of oak_log" or "output chest full".
 - Two new phone alerts, **Job finished** and **Job stopped early**. They're on if you use phone alerts. Switch them in **Settings → Notifications**, or per bot under **My Notifications**.
 - New **Job** filter above the cards, for example to see every bot that stopped early.
@@ -118,11 +118,11 @@ Downloads are on the [Releases page](https://github.com/aquariusnetwork9/Aquariu
 **History page** ([guide](Usage#history)) — replaces the Activity page
 - **Needs attention**: crashed bots, jobs that stopped early, bots that can't log in or keep failing to get back in, and proxy problems, each with a button to deal with it.
 - **Timeline** of the last 30 days: every disconnect with its reason and how long the bot was gone, queue times, deaths, crashes, restarts, jobs, proxy changes, and who started, stopped or changed a bot. Many bots dropping together, for example when the server restarts, are one line.
-- Each disconnect says what probably caused it, such as doing nothing for 20 minutes or a proxy plan that ran out, and whether other bots dropped at the same moment. The next AquariusProxy release tells the most.
+- Each disconnect says what probably caused it, such as doing nothing for 20 minutes or a proxy plan that ran out, and whether other bots dropped at the same moment. AquariusProxy 6.2 tells the most.
 - Filter by bot, type and day. Each bot's drawer has the same list in **⋯ → History**.
 - It fills itself from the bots' logs the first time, so the last 30 days are there right away.
 
-**Your own database** ([guide](Database)) (the bots need the next AquariusProxy release)
+**Your own database** ([guide](Database)) (the bots need AquariusProxy 6.2)
 - New **🗄 Database** page for the owner and admins: a private database of what your bots see on 2b2t. Chat, joins and leaves, deaths, play sessions, queue times and more.
 - ABM sets it up and keeps it running. You pick the username and password, then tick the bots that record. Nothing to install and no Redis needed.
 - New installs come with an empty one, switched off until you want it.
@@ -142,7 +142,7 @@ Downloads are on the [Releases page](https://github.com/aquariusnetwork9/Aquariu
 - 💬 Discord page: the bot's picture stays current after you change it in Discord.
 - Control Surface: a click could get lost without a message when the bot was just saving its settings, most often when changing several things quickly. The command now goes through, or the panel says that the bot is offline.
 
-## v4.2.0 (latest)
+## v4.2.0
 
 **Discord status board** ([guide](Discord)) — new 💬 Discord page
 - Post a live board of your bots in your own Discord server: in game, in queue, not connected, crashed and stopped, with each bot's own channel linked. It edits itself in place on a timer, from every 30 seconds to every 10 minutes.

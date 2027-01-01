@@ -1,6 +1,6 @@
 <p>Your bots can record what they see on 2b2t into your own private database: public chat, who joins and leaves, deaths, play sessions, queue times and length, player count and server restarts. Only the owner and admins see the page, <strong>🗄 Database</strong> in the sidebar.</p>
 <p><img src="/help/img/database.webp" alt="Database" width="1200" height="840" loading="lazy" /></p>
-<p>It needs the next AquariusProxy release on the bots that record.</p>
+<p>It needs AquariusProxy 6.2 on the bots that record.</p>
 <h2 id="switch-it-on">Switch it on</h2>
 <ol>
 <li>Open <strong>🗄 Database</strong>. Pick a username and a password, or click <strong>Make one</strong>. Write the password down if you want to open the database with other programs.</li>
@@ -28,7 +28,7 @@
 <p>For another server, open <strong>I already have a database</strong> and enter its address and login. ABM checks them and can create the tables. The bots always use the database named <code>postgres</code>.</p>
 <p>Choose how the bots take turns:</p>
 <ul>
-<li><strong>the database itself</strong>: needs nothing else. All recording bots need the next AquariusProxy release.</li>
+<li><strong>the database itself</strong>: needs nothing else. All recording bots need AquariusProxy 6.2.</li>
 <li><strong>a Redis server</strong>: also works with older AquariusProxy versions and ZenithProxy.</li>
 </ul>
 <p>All bots on one database must use the same choice, or everything is saved twice. ABM checks this when you connect.</p>

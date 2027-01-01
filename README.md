@@ -27,6 +27,7 @@ AquariusProxy is a ZenithProxy fork, so they share the same launch model and con
 
 ## Contents
 
+- [What's new in 4.3](#whats-new-in-43)
 - [What's new in 4.2](#whats-new-in-42)
 - [What's new in 4.1](#whats-new-in-41)
 - [What's new in 4.0](#whats-new-in-40)
@@ -39,9 +40,27 @@ AquariusProxy is a ZenithProxy fork, so they share the same launch model and con
 
 ---
 
+## What's new in 4.3
+
+The current release is **v4.3.0**. Full notes are on the **[Changelog](https://github.com/aquariusnetwork9/Aquarius-Bot-Manager/wiki/Changelog)**.
+
+- **Routines**: put a bot's jobs in a row, such as craft, go to the storage, build kits, trade. They go on after a disconnect or a restart. [Guide →](https://github.com/aquariusnetwork9/Aquarius-Bot-Manager/wiki/Usage#routines)
+- **Timers and crash restart**: restart a bot by itself after a crash, on a schedule, or run commands on a timer. This replaces the Automation page. [Guide →](https://github.com/aquariusnetwork9/Aquarius-Bot-Manager/wiki/Usage#timers-and-crash-restart)
+- **History page**: what needs attention, and the last 30 days of disconnects with their likely cause, deaths, crashes and jobs. This replaces the Activity page. [Guide →](https://github.com/aquariusnetwork9/Aquarius-Bot-Manager/wiki/Usage#history)
+- **Your own database and 2b2t Stats**: a private database of what your bots see on 2b2t, set up for you, and a page to search it. [Database →](https://github.com/aquariusnetwork9/Aquarius-Bot-Manager/wiki/Database) · [Stats →](https://github.com/aquariusnetwork9/Aquarius-Bot-Manager/wiki/2b2t-Stats)
+- **Java or native**: run AquariusProxy without Java and with less memory, and switch a bot over and back from its card. [Guide →](https://github.com/aquariusnetwork9/Aquarius-Bot-Manager/wiki/Usage#java-or-native)
+- **Adding bots and signing in** without the console: ZenithProxy bots are set up for you, and the Microsoft sign-in code shows on the card. [Guide →](https://github.com/aquariusnetwork9/Aquarius-Bot-Manager/wiki/Usage#adding-a-bot)
+- **Help inside the dashboard**: every guide with a search, a **?** on every page, hints on buttons, and a First steps list for new installs. [Guide →](https://github.com/aquariusnetwork9/Aquarius-Bot-Manager/wiki/Usage#help)
+- **Sorter** and **Villager Roller** panels, and a working **Auto Enchanter** card, on the Control Surface. [Guide →](https://github.com/aquariusnetwork9/Aquarius-Bot-Manager/wiki/Control-Surface)
+- **Security**: users and share links never see a bot's passwords and tokens, and can only reach their own bots. Update if you share bots. [Guide →](https://github.com/aquariusnetwork9/Aquarius-Bot-Manager/wiki/Security)
+
+Routines, jobs on the card, the Sorter, the Villager Roller, the native build and recording to the database need AquariusProxy 6.2.
+
+---
+
 ## What's new in 4.2
 
-The current release is **v4.2.0**. Full notes are on the **[Changelog](https://github.com/aquariusnetwork9/Aquarius-Bot-Manager/wiki/Changelog)**.
+Full notes are on the **[Changelog](https://github.com/aquariusnetwork9/Aquarius-Bot-Manager/wiki/Changelog)**.
 
 - **Discord status board**: a live board of every bot in your own Discord server, edited in place: in game, in queue, not connected, crashed and stopped. Bring your own Discord bot. [Guide →](https://github.com/aquariusnetwork9/Aquarius-Bot-Manager/wiki/Discord)
 - **Cam Wall**: several bots' live 3D views at once, in a grid you arrange yourself. [Guide →](https://github.com/aquariusnetwork9/Aquarius-Bot-Manager/wiki/Cam-Wall)

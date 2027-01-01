@@ -95,7 +95,7 @@ function stnChanged(part,data){ const s=JSON.stringify(data); if(STN.sig[part]==
 function stnNote(){
   const n=$('stnNote'); if(!n) return; const M=STN_MODS[STN.mod]; let h='';
   if(STN.offline) h='<div class="vw-banner">This bot’s viewer is offline, so the '+M.title+' can’t be reached. Start the bot (and turn on its viewer on the Map tab).</div>';
-  else if(!STN.cfg[STN.mod]) h='<div class="vw-banner">This bot’s AquariusProxy has no '+M.title+' yet. It arrives with the next AquariusProxy update.</div>';
+  else if(!STN.cfg[STN.mod]) h='<div class="vw-banner">This bot’s AquariusProxy has no '+M.title+' yet. Needs AquariusProxy 6.1 or newer.</div>';
   else if(!STN.control) h='<div class="vw-banner">Control is read-only. Enable <code>server.viewer.control</code> on the bot to change the '+M.title+'.</div>';
   n.innerHTML=h;
 }

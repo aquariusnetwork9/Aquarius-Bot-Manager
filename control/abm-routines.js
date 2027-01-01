@@ -90,7 +90,7 @@ async function rtnLoad(){
   if(RTN.bot!==bot) return;
   RTN.why='';
   if(!d||d.offline||(!d.old&&!d.routines)) RTN.why=rtnRow().status==='running'?'Turn on the live viewer for this bot (👁) to see its routines.':'Start the bot to see and change its routines.';
-  else if(d.old) RTN.why='Needs the next AquariusProxy version on this bot.';
+  else if(d.old) RTN.why='Needs AquariusProxy 6.2 on this bot.';
   else{
     const x=(c&&c.client&&c.client.extra)||{};
     RTN.data=d; RTN.tasks=(x.tasks&&x.tasks.tasks)||{};

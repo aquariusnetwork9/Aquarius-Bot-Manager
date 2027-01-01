@@ -89,7 +89,7 @@ A card shows what its bot is working on, for example crafting, enchanting, build
 - **⚠ stopped early** (orange): something needs you. The line says why, for example materials ran out or the output chest is full, and stays until you close it with **×**.
 - **⏸ waiting**: the bot goes on by itself, for example when villagers restock.
 
-Point at the line for details. **Filter → Job** finds every bot that's working, finished or stopped early. To hear about it on your phone, see [[Notifications]]. Needs the next AquariusProxy release.
+Point at the line for details. **Filter → Job** finds every bot that's working, finished or stopped early. To hear about it on your phone, see [[Notifications]]. Needs AquariusProxy 6.2.
 
 ## History
 
@@ -166,7 +166,7 @@ For each step you can set:
 - One routine runs at a time, and it only starts when no other job is running.
 - **Skip step** goes on with the next step, **▶** next to a step starts from there.
 
-Routines need the next AquariusProxy release and the bot's live viewer on. In Discord or the console they are the bot's `routine` command.
+Routines need AquariusProxy 6.2 and the bot's live viewer on. In Discord or the console they are the bot's `routine` command.
 
 ## Timers and crash restart
 
@@ -176,7 +176,7 @@ Every bot has its own **Timers** tab: **⋯ → Timers**.
 
 - **Restart after a crash**: if the bot's program dies, the manager starts it again and puts it back in game. You pick how many times in a row it tries. You get an alert each time, and another one when it gives up. The ↻ on the bot's card is the same switch. A bot you stopped, or shut down with `shutdown`, stays down.
 - **Restart on a schedule**: pick a time and the days. The manager waits until the bot is offline before it restarts it, so the bot never loses its place in the queue.
-- **Commands on a timer**: every day at a time, every few minutes, hours or days, once, or when something happens, such as the bot getting in game or dying. The bot runs these itself, also when the manager is closed. They are the same as its `tasks` command. Needs the next AquariusProxy release.
+- **Commands on a timer**: every day at a time, every few minutes, hours or days, once, or when something happens, such as the bot getting in game or dying. The bot runs these itself, also when the manager is closed. They are the same as its `tasks` command. Needs AquariusProxy 6.2.
 - **Online at set times**: the bot queues early enough to be in game at the times you pick.
 
 The first two belong to the manager and work for every bot. The other two need the bot running with its live viewer on.

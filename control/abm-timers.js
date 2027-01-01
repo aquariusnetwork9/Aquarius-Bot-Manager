@@ -141,7 +141,7 @@ function timBotDraw(){
   const el=$('timBot'); if(!el) return;
   if(TIM.why){ el.innerHTML='<div class="tim-box"><div class="tim-h"><span>Commands and online times</span></div><div class="hint">'+esc(TIM.why)+'</div></div>'; return; }
   if(!TIM.can){    // versions without `tasks add daily` also stop answering live settings requests while an event task is saved
-    el.innerHTML='<div class="tim-box"><div class="tim-h"><span>Commands on a timer</span></div><div class="hint">Needs the next AquariusProxy version on this bot.</div></div>'+timHoursHtml(); return;
+    el.innerHTML='<div class="tim-box"><div class="tim-h"><span>Commands on a timer</span></div><div class="hint">Needs AquariusProxy 6.2 on this bot.</div></div>'+timHoursHtml(); return;
   }
   const ids=Object.keys(TIM.tasks);
   const items=ids.map((id,k)=>{ const t=TIM.tasks[id]||{}, cmd=(t.action&&t.action.data&&t.action.data.command)||'?';

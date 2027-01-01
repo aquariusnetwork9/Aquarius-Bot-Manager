@@ -297,7 +297,7 @@ function acrNote(){
   const n=$('acrNote'); if(!n) return;
   let h='';
   if(ACR.offline) h='<div class="vw-banner">This bot’s viewer is offline, so the AutoCrafter can’t be reached. Start the bot (and turn on its viewer on the Map tab).</div>';
-  else if(!ACR.cfg) h='<div class="vw-banner">This bot’s AquariusProxy has no AutoCrafter yet. It arrives with the next AquariusProxy update.</div>';
+  else if(!ACR.cfg) h='<div class="vw-banner">This bot’s AquariusProxy has no AutoCrafter yet. Needs AquariusProxy 6.0 or newer.</div>';
   else if(!ACR.control) h='<div class="vw-banner">Control is read-only. Enable <code>server.viewer.control</code> on the bot to change the AutoCrafter.</div>';
   n.innerHTML=h;
 }
@@ -412,7 +412,7 @@ function acrRenderAdd(keep){
     h='<div class="acr-row">'+o(TRIM_ARMOR,prev.acrTrimArmor||'netherite_chestplate','acrTrimArmor')+o(TRIM_PATTERNS,prev.acrTrimPat||'sentry','acrTrimPat')+o(TRIM_MATS,prev.acrTrimMat||'gold','acrTrimMat')+'</div>'
       +'<div class="acr-row" style="margin-top:.4rem">'+cnt+go+'<span class="acr-dim">uses the armor piece, a trim template and one material each</span></div>';
   } else if(k==='trimcopy'&&!ACR.tplCopies){
-    h='<div class="vw-banner">This bot’s AquariusProxy can’t copy templates yet. It arrives with the next AquariusProxy update.</div>';
+    h='<div class="vw-banner">This bot’s AquariusProxy can’t copy templates yet. Needs AquariusProxy 6.2.</div>';
   } else if(k==='trimcopy'){
     const sel=ACR.trimSel||(ACR.trimSel=[]);
     h='<div class="acr-trims">'+TRIM_COPY.map(p=>'<button class="acr-trim'+(sel.includes(p)?' on':'')+'" title="'+esc(trimTpl(p).replace(/_/g,' '))+'\neach copy: 7 diamonds + '+TRIM_BLOCK[p]+'" onclick="acrTrimPick(\''+p+'\')">'

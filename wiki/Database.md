@@ -4,7 +4,7 @@ Your bots can record what they see on 2b2t into your own private database: publi
 
 ![Database](https://raw.githubusercontent.com/wiki/aquariusnetwork9/Aquarius-Bot-Manager/database.png)
 
-It needs the next AquariusProxy release on the bots that record.
+It needs AquariusProxy 6.2 on the bots that record.
 
 ## Switch it on
 
@@ -41,7 +41,7 @@ For another server, open **I already have a database** and enter its address and
 
 Choose how the bots take turns:
 
-- **the database itself**: needs nothing else. All recording bots need the next AquariusProxy release.
+- **the database itself**: needs nothing else. All recording bots need AquariusProxy 6.2.
 - **a Redis server**: also works with older AquariusProxy versions and ZenithProxy.
 
 All bots on one database must use the same choice, or everything is saved twice. ABM checks this when you connect.
