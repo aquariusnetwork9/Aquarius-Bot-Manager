@@ -18,6 +18,11 @@ Downloads are on the [Releases page](https://github.com/aquariusnetwork9/Aquariu
 - Users and share links get the guides for the bots, not the ones about running the manager.
 - The guides make the manager's folder about 2 MB bigger.
 
+**Alerts from the bots work now** ([guide](Notifications#alerts-from-the-bots))
+- Everything you tick under **🔔 My Notifications** arrives. Before, the alerts that come from the bots themselves (combat, queue, blocked logins and more) never did. Needs the next AquariusProxy version on the bot.
+- Ticking an alert no longer changes the bot's own ntfy settings, and a bot that changed or lost the setting gets it back within a minute.
+- The bot's own alerts are back under **⋯ → Config → Notifications**.
+
 **Hints on buttons** ([guide](Usage#help))
 - Rest the mouse on a button, icon or option to see what it does. The hints show faster, are easier to read and match your theme. On a phone, press and hold.
 - New hints where the name alone doesn't say enough: the icons and colours on the cards, proxy options, user roles, and the icon-only sidebar, which now shows the names of its icons.

@@ -4,11 +4,22 @@
 <li>a player comes into view, leaves or logs out nearby;</li>
 <li>the bot connects, disconnects or fails to log in;</li>
 <li>a job finished, or stopped early and why, for example out of materials (see <a href="#" data-help="ap-Commands-Everyday#jobs">jobs</a>);</li>
-<li>and, if you turn them on: combat and safety, queue, proxy security and access, account login and maintenance alerts.</li>
+<li>and, if you turn them on:
+<ul>
+<li><strong>combat:</strong> attacked, died, low health logout, totem popped, out of totems or food;</li>
+<li><strong>queue:</strong> in the game, priority queue gained or lost, near the front of the queue;</li>
+<li><strong>security:</strong> a blocked player tried to join;</li>
+<li><strong>proxyAccess:</strong> someone joined, left or watches the bot;</li>
+<li><strong>accountAlert:</strong> Microsoft wants you to approve the login;</li>
+<li><strong>maintenance:</strong> an update is ready, or a plugin failed to load.</li>
 </ul>
+</li>
+</ul>
+<p>The same disconnect is sent once every 10 minutes at most.</p>
 <h2 id="set-it-up">Set it up</h2>
 <ol>
 <li>Install the <strong>ntfy</strong> app and subscribe to a topic name only you know (make it random).</li>
 <li>Turn it on in the bot's settings under <strong>notifications → ntfy</strong>: set <strong>enabled</strong> and your <strong>topic</strong>. Each kind of alert can be switched on or off and given a priority.</li>
 </ol>
 <p>There's no command for this yet. The easiest way is the bot's <strong>Config</strong> tab in <a href="#" data-help="abm-Notifications">Aquarius Bot Manager</a>, under Notifications. Otherwise edit <code>config.json</code>. Changes apply without a restart.</p>
+<p>With Aquarius Bot Manager you can skip all of this: tick the alerts you want on its <strong>My Notifications</strong> page. It sets <code>relay</code> in the same place by itself; leave that one alone.</p>

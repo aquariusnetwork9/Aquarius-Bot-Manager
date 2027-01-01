@@ -91,6 +91,6 @@ with tempfile.TemporaryDirectory() as d:
     B.set_bridge(d, True, 3001); B.set_bridge(d, False)
     ck("plugin settings", B.bridge_config(d) == {"enabled": False, "bindHost": "127.0.0.1", "port": 3001, "control": True}, B.bridge_config(d))
 
-ck("settings list: modules sit under client.extra", all(p.split(".")[0] in ("client", "server", "discord") for g in SCHEMA.values() for p in g))
+ck("settings list: modules sit under client.extra", all(p.split(".")[0] in ("client", "server", "discord", "notifications") for g in SCHEMA.values() for p in g))
 print("all good" if not bad else f"{bad} failed")
 raise SystemExit(bool(bad))

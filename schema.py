@@ -37,6 +37,15 @@ def _e(label, options, help=None):
 
 
 _X = "client.extra."
+_NTFY = "notifications.ntfy"
+
+
+def _alert(label):
+    return {"_label": label, "enabled": {"type": "bool", "label": "Send these"},
+            "priority": _n("Priority", min=1, max=5, help="5 rings even when the phone is quiet"),
+            "tags": _s("Emoji names", "ntfy shows them before the title")}
+
+
 _ON = {"type": "bool", "label": "On"}
 
 SCHEMA = {
@@ -138,6 +147,16 @@ SCHEMA = {
                               "mentionRoleOnWhisper": _b("Ping on a whisper"),
                               "mentionRoleOnNameMention": _b("Ping when its name is said"),
                               "sendMessages": _b("Send what you write there to the game")},
+    },
+    "Notifications": {
+        _NTFY: {"_label": "The bot's own phone alerts (ntfy)", "enabled": {"type": "bool", "label": "On"},
+                "server": _s("Server"), "topic": _s("Topic", "Hard to guess: whoever knows it can read the alerts")},
+        _NTFY + ".visualRange": _alert("Players coming into view"), _NTFY + ".online": _alert("Connected"),
+        _NTFY + ".offline": _alert("Disconnected"), _NTFY + ".proxyEvent": _alert("Failed logins"),
+        _NTFY + ".jobFinished": _alert("Job finished"), _NTFY + ".jobStopped": _alert("Job stopped early"),
+        _NTFY + ".combat": _alert("Combat and safety"), _NTFY + ".queue": _alert("Queue"),
+        _NTFY + ".security": _alert("Blocked logins"), _NTFY + ".proxyAccess": _alert("Who joins and leaves the bot"),
+        _NTFY + ".accountAlert": _alert("Microsoft sign-in needed"), _NTFY + ".maintenance": _alert("Updates and plugins"),
     },
     "Limits": {
         _X + "actionLimiter": {"_label": "What players on the bot may do", "enabled": _ON,

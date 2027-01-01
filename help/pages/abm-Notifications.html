@@ -8,18 +8,23 @@
 </ol>
 <p>You now get the manager's own alerts: crashed bots that were restarted, scheduled restarts, bots going offline or coming back, and <a href="#" data-help="abm-Usage#jobs">jobs</a> that finished or stopped early.</p>
 <h2 id="alerts-from-the-bots">Alerts from the bots</h2>
-<p>AquariusProxy bots can send their own alerts. Turn them on per bot in <strong>⋯ → Config → Notifications</strong>:</p>
+<p>AquariusProxy bots notice things the manager can't see:</p>
 <ul>
-<li><strong>On by default:</strong> players coming into view, the bot connecting or disconnecting, and failed logins.</li>
+<li><strong>World:</strong> players coming into view, leaving or logging out nearby.</li>
+<li><strong>Connection:</strong> connected, disconnected (with the likely cause), failed logins.</li>
 <li><strong>Combat and safety:</strong> attacked, died, low health logout, totem popped, out of totems or food.</li>
-<li><strong>Queue:</strong> fully in game, priority queue gained or lost, near the front of the queue.</li>
-<li><strong>Proxy security:</strong> a blocked player tried to join your proxy.</li>
-<li><strong>Proxy access:</strong> someone connected to or left your proxy.</li>
-<li><strong>Account:</strong> the Microsoft login needs you to approve it.</li>
+<li><strong>Queue:</strong> in the game, priority queue gained or lost, near the front of the queue.</li>
+<li><strong>Proxy security:</strong> a blocked player tried to join your bot.</li>
+<li><strong>Proxy access:</strong> someone joined or left your bot, or watches it.</li>
+<li><strong>Account:</strong> Microsoft wants you to approve the login. The code itself is only in the bot's console.</li>
 <li><strong>Maintenance:</strong> an update is ready, or a plugin failed to load.</li>
 </ul>
+<p>Some of them need the bot's own feature switched on: Auto Totem for the totem alerts, Auto Eat for food, Queue Warning for the queue position.</p>
+<p>The same disconnect or failed login is sent once every 10 minutes at most, so a bot that can't get in doesn't flood your phone.</p>
 <h2 id="my-notifications">My Notifications</h2>
 <p>The <strong>🔔 My Notifications</strong> page lets each person (you, each user, each share link) tick exactly which bots and alerts <em>they</em> want. Everyone gets their own topic and scans its QR code once. If someone loses access to a bot, its alerts stop for them automatically. Admins can <strong>🔕 Mute</strong> anyone.</p>
+<p>Nothing has to be set up on the bot, and it doesn't need a restart. A bot that is too old for these alerts says so on the page; update it and they start by themselves.</p>
+<p>A bot can also send its alerts to a topic of its own, for people who don't use the manager: <strong>⋯ → Config → Notifications</strong>.</p>
 <h2 id="your-own-ntfy-server">Your own ntfy server</h2>
 <p>The free ntfy.sh limits how many alerts you can send. With lots of bots, run your own ntfy server (<a href="https://docs.ntfy.sh/install/" target="_blank" rel="noopener">how to install it</a>) and put its address in the <strong>Server</strong> field. Everything moves over at once.</p>
 <h2 id="telegram-slack-discord-and-others">Telegram, Slack, Discord and others</h2>

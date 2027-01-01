@@ -1308,7 +1308,7 @@ def save_instance_config(inst, text, base=None, do_restart=False, owner=True):
 # database and Redis passwords, the PearlPlus API token, ...), or a proxy's username (half of its login).
 # Everyone else gets these fields blank, and a config they save keeps the stored values.
 
-_SECRET_LEAF_RE = re.compile(r"(password|passwd|pwd|token|secret|key)$", re.I)
+_SECRET_LEAF_RE = re.compile(r"(password|passwd|pwd|token|secret|key|^relay)$", re.I)
 _MISSING = object()
 
 
@@ -9810,52 +9810,71 @@ def _owner_notification_prefs(cfg):
     return get_notification_prefs(cfg, "owner", None)
 
 
-def set_ntfy_relay(cfg, inst, relay_base_url):
-    """Turn on ABM's notification relay for one bot: point its own notifications.ntfy.server at
-    ABM's loopback endpoint instead of wherever it published before, so AquariusProxy's own ntfy
-    events (visual range, connect/disconnect) get fanned out per-person (subscribers_for_bot)
-    AND forwarded unchanged to the original server (see the relay route). Idempotent: the
-    pre-redirect server is only captured on the FIRST call (tracked via notify_relay.enabled, not
-    by re-inspecting the live config each time) - a second opt-in before the redirect fully lands
-    can't clobber the saved original with ABM's own relay URL. Only meaningful for AquariusProxy
-    bots (ZenithProxy has no notifications.ntfy field to redirect)."""
-    info = proxy_info(inst.get("dir")) or {}
-    if info.get("fork") != "AquariusProxy":
-        raise ValueError("this bot doesn't run AquariusProxy (no native ntfy support to relay)")
-    text, _ = read_instance_config(inst)
-    if not text:
-        raise ValueError("no config file to edit")
-    bot_cfg = json.loads(text)
-    ntfy = bot_cfg.setdefault("notifications", {}).setdefault("ntfy", {})
+RELAY_STATE = {}          # bot name -> "on" | "old" (its AquariusProxy can't send these alerts yet)
+_LEGACY_RELAY = "/api/notify/relay/"
 
+
+def set_ntfy_relay(cfg, inst):
+    """Ask for a copy of every alert this bot can send (its notifications.ntfy.relay), for My Notifications. Only the wish
+    is stored here; sync_ntfy_relay hands it to the running bot, and again whenever the bot lost it."""
+    if (proxy_info(inst.get("dir")) or {}).get("fork") != "AquariusProxy":
+        raise ValueError("this bot doesn't run AquariusProxy, so it has no alerts of its own")
     relay = dict(inst.get("notify_relay") or {})
-    if not relay.get("enabled"):
-        relay = {
-            "enabled": True,
-            "token": secrets.token_hex(12),
-            "orig_server": (ntfy.get("server") or "").strip() or "https://ntfy.sh",
-        }
-    inst["notify_relay"] = relay
-    ntfy["server"] = f"{relay_base_url}/{urllib.parse.quote(inst['name'], safe='')}/{relay['token']}"
-    write_instance_config(inst, json.dumps(bot_cfg, indent=2))
-    save_config(cfg)
+    if not (relay.get("enabled") and relay.get("token")):
+        relay = {"enabled": True, "token": secrets.token_hex(12)}
+        inst["notify_relay"] = relay
+        save_config(cfg)
     return relay
 
 
 def clear_ntfy_relay(cfg, inst):
-    """Turn off relay for one bot: restore its original ntfy server. No-ops safely if relay was
-    never turned on for this bot (nothing was ever captured to restore)."""
+    """Stop the copies. The bot's own ntfy settings are not touched."""
     relay = inst.get("notify_relay") or {}
-    if not relay.get("enabled"):
+    if relay.get("enabled"):
+        inst["notify_relay"] = dict({"enabled": False}, **{k: relay[k] for k in ("orig_server",) if k in relay})
+        save_config(cfg)
+
+
+def relay_changes(relay, ntfy, url):
+    """What a running bot's notifications.ntfy still needs: [(path, value)], or None when its version has no relay field.
+    Up to 4.2.0 ABM put its own address in the bot's `server`; that gets the bot's original server back."""
+    if "relay" not in ntfy:
+        return None
+    want = url if relay.get("enabled") else ""
+    out = [(("notifications", "ntfy", "relay"), want)] if ntfy["relay"] != want else []
+    if _LEGACY_RELAY in str(ntfy.get("server") or ""):
+        out.append((("notifications", "ntfy", "server"), relay.get("orig_server") or "https://ntfy.sh"))
+    return out
+
+
+def sync_ntfy_relay(inst, base):
+    name, relay = inst["name"], inst.get("notify_relay")
+    if not isinstance(relay, dict):
         return
-    text, _ = read_instance_config(inst)
-    if text:
-        bot_cfg = json.loads(text)
-        ntfy = bot_cfg.setdefault("notifications", {}).setdefault("ntfy", {})
-        ntfy["server"] = relay.get("orig_server") or "https://ntfy.sh"
-        write_instance_config(inst, json.dumps(bot_cfg, indent=2))
-    inst["notify_relay"] = {"enabled": False}
-    save_config(cfg)
+    port = viewer_port_for(inst)
+    if not port or instance_status(inst) != "running" or viewer_port_foreign(inst, port):
+        RELAY_STATE.pop(name, None)
+        return
+    try:
+        with urllib.request.urlopen(f"http://127.0.0.1:{port}/control/config", timeout=5) as r:
+            ntfy = (json.loads(r.read()).get("notifications") or {}).get("ntfy") or {}
+    except (OSError, ValueError, AttributeError):       # starting up, or control is off: try again next time
+        return
+    chs = relay_changes(relay, ntfy, f"{base}/{urllib.parse.quote(name, safe='')}/{relay.get('token')}")
+    if chs is None:
+        RELAY_STATE[name] = "old"
+    elif not chs or not bot_setup.apply_live(port, chs)[1]:
+        RELAY_STATE[name] = "on"
+
+
+def _relay_loop(cfg_path, base):
+    while True:
+        try:
+            for inst in load_config(cfg_path)["instances"]:
+                sync_ntfy_relay(inst, base)
+        except Exception as e:
+            print(f"[alerts] {type(e).__name__}: {e}")
+        time.sleep(60)
 
 
 def _notify_identity(princ):
@@ -9900,6 +9919,7 @@ def notify_prefs_bundle(cfg, princ):
         cur = prefs["bots"].get(name) or _empty_bot_notify_prefs()
         sources = ["abm", "proxy"] if has_proxy else ["abm"]
         bots.append({"name": name, "ign": bot_display_name(inst), "sources": sources,
+                     "old": has_proxy and RELAY_STATE.get(name) == "old",
                      "prefs": {src: cur[src] for src in sources}})
     return {
         "personal_topic": topic,
@@ -9909,7 +9929,7 @@ def notify_prefs_bundle(cfg, princ):
     }
 
 
-def save_notify_prefs(cfg, princ, bots_payload, relay_base_url):
+def save_notify_prefs(cfg, princ, bots_payload):
     """Save this identity's per-bot prefs from the My Notifications page. Only bots currently
     visible to this identity are accepted - anything else in the payload is silently dropped, so a
     tampered request can't write prefs for a bot the identity can't see. Auto-turns on notify_relay
@@ -9937,7 +9957,7 @@ def save_notify_prefs(cfg, princ, bots_payload, relay_base_url):
                 inst = cfg["by_name"].get(name)
                 if inst and not (inst.get("notify_relay") or {}).get("enabled"):
                     try:
-                        set_ntfy_relay(cfg, inst, relay_base_url)
+                        set_ntfy_relay(cfg, inst)
                     except ValueError:
                         pass   # e.g. not an AquariusProxy bot - the proxy checkboxes just won't fire
     set_notification_prefs(cfg, kind, ref, {"personal_topic": existing["personal_topic"], "bots": clean_bots})
@@ -10474,16 +10494,20 @@ ABM_USER = os.environ.get("ABM_USER") or os.environ.get("ZP_USER")
 ABM_PASS = os.environ.get("ABM_PASS") or os.environ.get("ZP_PASS")
 
 # ntfy relay: a bot POSTs to /api/notify/relay/<bot>/<token> instead of a real ntfy server once
-# notify_relay is on (set_ntfy_relay). Trailing slash tolerated - NtfyApi.java always appends one
+# notify_relay is on (sync_ntfy_relay). Trailing slash tolerated - NtfyApi.java always appends one
 # when the configured server doesn't already end in "/".
 _NOTIFY_RELAY_RE = re.compile(r"^/api/notify/relay/([^/]+)/([^/]+)/?$")
 _NOTIFY_RELAY_MAX_BODY = 16 * 1024   # a bot process is trusted, not unbounded
 
 
+# versions without the relay field name no event; these are the titles of everything they can send
+_OLD_ALERT_TITLES = {"Player in visual range": "visualRange", "Player left visual range": "visualRange",
+                     "Player logged out in visual range": "visualRange", "Connected": "online", "Disconnected": "offline",
+                     "Connection proxy refused": "offline", "Login Failed": "proxyEvent"}
+
+
 def _relay_notify_fanout(cfg_path, bot_name, relay, body):
-    """Runs on a background thread (never the request-handling thread - see _handle_notify_relay)
-    so a slow/unreachable ntfy server can't tie up one of AquariusProxy's only two event-bus
-    threads. Two independent legs, each allowed to fail without affecting the other."""
+    """One alert from a bot: to everyone who ticked it in My Notifications. Runs off the request thread."""
     cfg = load_config(cfg_path)
     topic = str(body.get("topic") or "").strip()
     title = str(body.get("title") or "")
@@ -10492,40 +10516,17 @@ def _relay_notify_fanout(cfg_path, bot_name, relay, body):
         priority = int(body.get("priority", 3))
     except (TypeError, ValueError):
         priority = 3
-    raw_tags = body.get("tags") or []
-    if not isinstance(raw_tags, list):
-        raw_tags = []
-    evt = None
-    other_tags = []
-    for t in raw_tags:
-        t = str(t)
-        if t.startswith("evt:") and evt is None:
-            evt = t[len("evt:"):]
-        else:
-            other_tags.append(t)
-    tags = ",".join(other_tags)
-
-    # leg 1: forward unchanged to the bot's original real ntfy server (back-compat for anyone
-    # still subscribed to its plain per-bot topic/QR)
-    try:
-        if topic:
-            _ntfy_send_raw(relay.get("orig_server") or "https://ntfy.sh", topic, title, message, priority, tags)
-    except Exception:
-        pass
-
-    # leg 2: fan out to everyone personally opted into this exact event for this bot. Always the
-    # fleet's configured ntfy server (settings.notifications.ntfy.server), same as ABM-native
-    # personal fan-out in notify_event() - a person's ONE personal topic must live on one
-    # consistent server regardless of which bot's original per-bot server this event came from.
+    raw_tags = body.get("tags")
+    tags = ",".join(str(t) for t in raw_tags) if isinstance(raw_tags, list) else ""
+    evt = str(body.get("event") or "") or _OLD_ALERT_TITLES.get(title)
+    if topic:          # a bot still redirected the old way: its own topic only hears of it through us
+        _ntfy_send_raw(relay.get("orig_server") or "https://ntfy.sh", topic, title, message, priority, tags)
     if evt:
-        try:
-            notif = _notifications_cfg(cfg)
-            inst = cfg["by_name"].get(bot_name)
-            personal_title = f"[{bot_display_name(inst)}] {title}" if inst else title
-            for _kind, _ident, personal_topic in subscribers_for_bot(cfg, bot_name, "proxy", evt):
-                _ntfy_send_raw(notif["ntfy"]["server"], personal_topic, personal_title, message, priority, tags)
-        except Exception:
-            pass
+        server = _notifications_cfg(cfg)["ntfy"]["server"]
+        inst = cfg["by_name"].get(bot_name)
+        personal_title = f"[{bot_display_name(inst)}] {title}" if inst else title
+        for _kind, _ident, personal_topic in subscribers_for_bot(cfg, bot_name, "proxy", evt):
+            _ntfy_send_raw(server, personal_topic, personal_title, message, priority, tags)
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -10851,6 +10852,9 @@ class Handler(BaseHTTPRequestHandler):
                 .replace("__SCOPE__", scope)
                 .replace("__PRESET_USER__", inv.get("username") or ""))
         return self._html(html)
+
+    def _relay_base(self):
+        return f"http://127.0.0.1:{self.bind_port}/api/notify/relay"
 
     def _handle_notify_relay(self, cfg, bot_name, token):
         """Pre-auth POST target a bot process publishes to instead of a real ntfy server, once
@@ -12926,10 +12930,12 @@ class Handler(BaseHTTPRequestHandler):
             except json.JSONDecodeError:
                 return self._json({"error": "bad request"}, 400)
             try:
-                relay_base = f"http://127.0.0.1:{self.bind_port}/api/notify/relay"
-                bundle = save_notify_prefs(cfg, princ, p.get("bots"), relay_base)
+                bundle = save_notify_prefs(cfg, princ, p.get("bots"))
                 if bundle is None:
                     return self._json({"error": "unauthorized"}, 401)
+                base, asked = self._relay_base(), set(p.get("bots") or {})
+                for inst in [i for i in cfg["instances"] if i["name"] in asked]:
+                    threading.Thread(target=sync_ntfy_relay, args=(inst, base), daemon=True).start()
                 return self._json(bundle)
             except ValueError as e:
                 return self._json({"error": str(e)}, 400)
@@ -13617,11 +13623,11 @@ class Handler(BaseHTTPRequestHandler):
             try:
                 p = json.loads(self._read_body() or b"{}")
                 if p.get("enabled"):
-                    relay_base = f"http://127.0.0.1:{self.bind_port}/api/notify/relay"
-                    res = set_ntfy_relay(cfg, inst, relay_base)
+                    res = set_ntfy_relay(cfg, inst)
                 else:
                     clear_ntfy_relay(cfg, inst)
                     res = inst.get("notify_relay") or {}
+                threading.Thread(target=sync_ntfy_relay, args=(inst, self._relay_base()), daemon=True).start()
                 return self._json({"ok": True, "enabled": bool(res.get("enabled"))})
             except ValueError as e:
                 return self._json({"error": str(e)}, 400)
@@ -13780,6 +13786,8 @@ def serve(cfg_path, host, port):
     global JOBS
     JOBS = JobWatch(cfg_path)
     JOBS.start()
+    threading.Thread(target=_relay_loop, args=(cfg_path, f"http://127.0.0.1:{Handler.bind_port}/api/notify/relay"),
+                     daemon=True, name="abm-alerts").start()
     bot_history.start(sys.modules[__name__], cfg_path)
     bot_database.start(sys.modules[__name__], cfg_path)
     # Discord status board (idles while it's off; settings.discord_bot, page sidebar → Discord)
@@ -17763,6 +17771,7 @@ function renderMyNotificationsView(){
         <h3 style="margin:0;display:flex;align-items:center;gap:.45rem;font-size:.98rem">${esc(b.name)}${(b.ign&&b.ign!==b.name)?` <span class="hint" style="font-weight:400">(${esc(b.ign)})</span>`:''}</h3>
         ${forkTag}
       </div>
+      ${b.old?'<div class="hint" style="margin-bottom:.5rem;color:var(--warn,#e0b040)">This bot’s version can’t send its own alerts here yet. Update it; what you tick then works by itself.</div>':''}
       <select id="${selId}" data-notifsel style="width:100%;margin-bottom:.5rem" onchange="showNotifCategory('${selId}',this.value)">${options}</select>
       ${panels}
     </div>`;
