@@ -6,7 +6,7 @@
 <p>Above the cards, <strong>search</strong>, <strong>Filter</strong> and <strong>Sort</strong> narrow down a big list, and stay pinned under the header as you scroll. Your choice is remembered.</p>
 <p>The main buttons:</p>
 <ul>
-<li><strong>➕ Add Bot</strong>: add a new bot. Name it, pick AquariusProxy or ZenithProxy, and it sets everything up. For AquariusProxy you can also pick the <a href="#" data-help="abm-Usage#java-or-native">build</a>.</li>
+<li><strong>➕ Add Bot</strong>: add a new bot. Name it, pick AquariusProxy or ZenithProxy, and it sets everything up. See <a href="#" data-help="abm-Usage#adding-a-bot">Adding a bot</a>.</li>
 <li><strong>🌐 Proxies</strong>: give bots their own IPs. See <a href="#" data-help="abm-Proxies">Proxies</a>.</li>
 <li><strong>📁 Files</strong>: browse and edit the bots' files.</li>
 <li><strong>🖥 Boxes</strong>: your other servers. See <a href="#" data-help="abm-Multi-VPS-Controller">Multi-VPS Controller</a>.</li>
@@ -16,6 +16,28 @@
 <li><strong>❔ Help</strong>: all guides, and a <strong>?</strong> on every page. See <a href="#" data-help="abm-Usage#help">Help</a>.</li>
 </ul>
 <p>Press <strong>Ctrl-K</strong> anywhere to search for a bot or page.</p>
+<h2 id="adding-a-bot">Adding a bot</h2>
+<ol>
+<li>Click <strong>➕ Add Bot</strong>, type a name and pick <strong>AquariusProxy</strong> or <strong>ZenithProxy</strong>.</li>
+<li>For ZenithProxy, pick the Minecraft version. 1.21.4 is already chosen, and it's the one for 2b2t.</li>
+<li>Pick the <a href="#" data-help="abm-Usage#java-or-native">build</a> if there's a choice, then click the button at the bottom.</li>
+<li>When it's done, start the bot and <a href="#" data-help="abm-Usage#signing-in-to-minecraft">sign in</a>.</li>
+</ol>
+<p>There's nothing else to answer: the manager fills in the program's own setup, gives the bot a free port and turns on the live view. The first start takes up to a minute, because the bot downloads its files.</p>
+<p>The live view works for ZenithProxy 1.21.4, 26.3.0 and 26.4.1 with the Java build. The form says so when your choice can't have it.</p>
+<p><img src="/help/img/deploy.webp" alt="Add a bot" width="1040" height="1192" loading="lazy" /></p>
+<h2 id="signing-in-to-minecraft">Signing in to Minecraft</h2>
+<p>A bot without an account has a <strong>Sign in with Microsoft</strong> button on its card.</p>
+<ol>
+<li>Click it. The bot gets a code from Microsoft, which takes a few seconds.</li>
+<li>Click <strong>Open Microsoft's page</strong>, enter the code and sign in with the account the bot should play on.</li>
+<li>Go back to the dashboard. It says who signed in, and the bot joins its server.</li>
+</ol>
+<p>The code works for about 15 minutes. After that, click <strong>Get a new code</strong>. Your password goes to Microsoft only, the manager never sees it. People who can only view a bot don't see the code.</p>
+<p>The button also comes back when a saved sign-in runs out.</p>
+<p><img src="/help/img/sign-in.webp" alt="Sign in to Minecraft" width="920" height="740" loading="lazy" /></p>
+<h2 id="when-a-bot-asks-something">When a bot asks something</h2>
+<p>If a card says <strong>Waiting for your answer</strong>, the bot's program has a question and doesn't go on until you answer it. Click <strong>Answer it</strong> on the card: you see the question, with buttons for the answers. This mostly happens with bots you set up by hand.</p>
 <h2 id="first-steps">First steps</h2>
 <p>A new install starts with a short list on the dashboard:</p>
 <ol>
@@ -57,7 +79,7 @@
 <p>Click <strong>⋯</strong> on a card to open its drawer:</p>
 <ul>
 <li><strong>Console</strong>: the bot's live console. Type commands, or use the quick buttons (Reconnect, Disconnect, Status; change them in Settings → Console). Suggestions pop up as you type; Tab completes.</li>
-<li><strong>Config</strong>: the bot's settings as switches and fields. <strong>Save</strong>, or <strong>Save &amp; Restart</strong> to apply them now.</li>
+<li><strong>Config</strong>: the bot's settings as switches and fields. <strong>Save</strong>, or <strong>Save &amp; Restart</strong>. See <a href="#" data-help="abm-Configuration">Configuration</a>.</li>
 <li><strong>Limits</strong>: cap how much memory (and on Linux, CPU) the bot may use.</li>
 </ul>
 <p>The <strong>👁</strong> button on a card opens the live viewer: the 3D view, map, inventory, the <a href="#" data-help="abm-Control-Surface">Control Surface</a>, the <strong>🛠 Crafter</strong> tab (<a href="#" data-help="abm-AutoCrafter">AutoCrafter</a>), the <strong>🏗 Builder</strong> tab (<a href="#" data-help="abm-Builder">Builder</a>) and the <strong>🏷 Rename / Bundles</strong> tab (<a href="#" data-help="abm-Rename-and-Bundles">Rename and Bundles</a>). To watch several bots at once, open the <strong>▣ Cam Wall</strong> (<a href="#" data-help="abm-Cam-Wall">Cam Wall</a>).</p>
@@ -65,7 +87,7 @@
 <h3 id="3d-textures">3D textures</h3>
 <p>The 3D view uses the textures of the bot's own Minecraft version. When this machine doesn't have them yet, you see a basic view with a note, and an owner or admin can build them with one click. It downloads the game files from Mojang (about 100 MB) and takes a minute or two, once per version.</p>
 <h2 id="java-or-native">Java or native</h2>
-<p>AquariusProxy comes in two builds. Both have the same modules and settings.</p>
+<p>AquariusProxy comes in two builds. Both have the same modules and settings. ZenithProxy has a native build too, but only for Linux and without the live view.</p>
 <div class="hlp-tw"><table>
 <thead>
 <tr>
@@ -86,6 +108,7 @@
 </table></div>
 <p>Pick one under <strong>Build</strong> when you deploy a bot. To change it later, click <strong>⇄ Native</strong> or <strong>⇄ Java</strong> next to the version on the bot's card. The new build is downloaded first, then the bot stops, switches, and starts again if it was running. A bot that was in game goes back in by itself; one in the 2b2t queue loses its place. Its settings and login stay. If the new build doesn't start on your machine, the old one comes back by itself. If something else looks wrong, <strong>Roll back</strong> in the same window brings the old build back.</p>
 <p>A bot's card says <strong>native</strong> next to its version when it runs that build.</p>
+<p>ZenithProxy's native build needs a processor from about 2013 or later and Ubuntu 22.04 or newer. If your server can't run it, Add Bot uses Java and tells you why.</p>
 <h2 id="routines">Routines</h2>
 <p>A routine runs jobs one after the other, and each step starts when the job before it is done. For example: craft torches, go to the storage, build kits, go to the villagers, trade.</p>
 <p>Open it with <strong>⋯ → Routines</strong> on the bot's card.</p>

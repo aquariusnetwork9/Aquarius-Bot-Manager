@@ -14,7 +14,7 @@ Above the cards, **search**, **Filter** and **Sort** narrow down a big list, and
 
 The main buttons:
 
-- **➕ Add Bot**: add a new bot. Name it, pick AquariusProxy or ZenithProxy, and it sets everything up. For AquariusProxy you can also pick the [build](#java-or-native).
+- **➕ Add Bot**: add a new bot. Name it, pick AquariusProxy or ZenithProxy, and it sets everything up. See [Adding a bot](#adding-a-bot).
 - **🌐 Proxies**: give bots their own IPs. See [[Proxies]].
 - **📁 Files**: browse and edit the bots' files.
 - **🖥 Boxes**: your other servers. See [[Multi-VPS Controller]].
@@ -24,6 +24,37 @@ The main buttons:
 - **❔ Help**: all guides, and a **?** on every page. See [Help](#help).
 
 Press **Ctrl-K** anywhere to search for a bot or page.
+
+## Adding a bot
+
+1. Click **➕ Add Bot**, type a name and pick **AquariusProxy** or **ZenithProxy**.
+2. For ZenithProxy, pick the Minecraft version. 1.21.4 is already chosen, and it's the one for 2b2t.
+3. Pick the [build](#java-or-native) if there's a choice, then click the button at the bottom.
+4. When it's done, start the bot and [sign in](#signing-in-to-minecraft).
+
+There's nothing else to answer: the manager fills in the program's own setup, gives the bot a free port and turns on the live view. The first start takes up to a minute, because the bot downloads its files.
+
+The live view works for ZenithProxy 1.21.4, 26.3.0 and 26.4.1 with the Java build. The form says so when your choice can't have it.
+
+![Add a bot](https://raw.githubusercontent.com/wiki/aquariusnetwork9/Aquarius-Bot-Manager/deploy.png)
+
+## Signing in to Minecraft
+
+A bot without an account has a **Sign in with Microsoft** button on its card.
+
+1. Click it. The bot gets a code from Microsoft, which takes a few seconds.
+2. Click **Open Microsoft's page**, enter the code and sign in with the account the bot should play on.
+3. Go back to the dashboard. It says who signed in, and the bot joins its server.
+
+The code works for about 15 minutes. After that, click **Get a new code**. Your password goes to Microsoft only, the manager never sees it. People who can only view a bot don't see the code.
+
+The button also comes back when a saved sign-in runs out.
+
+![Sign in to Minecraft](https://raw.githubusercontent.com/wiki/aquariusnetwork9/Aquarius-Bot-Manager/sign-in.png)
+
+## When a bot asks something
+
+If a card says **Waiting for your answer**, the bot's program has a question and doesn't go on until you answer it. Click **Answer it** on the card: you see the question, with buttons for the answers. This mostly happens with bots you set up by hand.
 
 ## First steps
 
@@ -83,7 +114,7 @@ Click a bot's name to see only that bot, or open **⋯ → History** on its card
 Click **⋯** on a card to open its drawer:
 
 - **Console**: the bot's live console. Type commands, or use the quick buttons (Reconnect, Disconnect, Status; change them in Settings → Console). Suggestions pop up as you type; Tab completes.
-- **Config**: the bot's settings as switches and fields. **Save**, or **Save & Restart** to apply them now.
+- **Config**: the bot's settings as switches and fields. **Save**, or **Save & Restart**. See [[Configuration]].
 - **Limits**: cap how much memory (and on Linux, CPU) the bot may use.
 
 The **👁** button on a card opens the live viewer: the 3D view, map, inventory, the [[Control Surface]], the **🛠 Crafter** tab ([[AutoCrafter]]), the **🏗 Builder** tab ([[Builder]]) and the **🏷 Rename / Bundles** tab ([[Rename and Bundles]]). To watch several bots at once, open the **▣ Cam Wall** ([[Cam Wall]]).
@@ -96,7 +127,7 @@ The 3D view uses the textures of the bot's own Minecraft version. When this mach
 
 ## Java or native
 
-AquariusProxy comes in two builds. Both have the same modules and settings.
+AquariusProxy comes in two builds. Both have the same modules and settings. ZenithProxy has a native build too, but only for Linux and without the live view.
 
 | Build | Good for |
 |---|---|
@@ -106,6 +137,8 @@ AquariusProxy comes in two builds. Both have the same modules and settings.
 Pick one under **Build** when you deploy a bot. To change it later, click **⇄ Native** or **⇄ Java** next to the version on the bot's card. The new build is downloaded first, then the bot stops, switches, and starts again if it was running. A bot that was in game goes back in by itself; one in the 2b2t queue loses its place. Its settings and login stay. If the new build doesn't start on your machine, the old one comes back by itself. If something else looks wrong, **Roll back** in the same window brings the old build back.
 
 A bot's card says **native** next to its version when it runs that build.
+
+ZenithProxy's native build needs a processor from about 2013 or later and Ubuntu 22.04 or newer. If your server can't run it, Add Bot uses Java and tells you why.
 
 ## Routines
 

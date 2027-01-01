@@ -1,0 +1,75 @@
+<p>With a Discord bot you can control AquariusProxy from Discord and get its alerts there. It takes about five minutes, and it's free.</p>
+<p>You need a Discord server you own or manage.</p>
+<h2 id="create-the-bot">Create the bot</h2>
+<ol>
+<li>Open the <a href="https://discord.com/developers/applications" target="_blank" rel="noopener">Discord Developer Portal</a> and click <strong>New Application</strong>. Give it any name and click <strong>Create</strong>.</li>
+<li>Open <strong>Installation</strong> on the left and set <strong>Install Link</strong> to <strong>None</strong>. Without this, the next page won't let you make the bot private.</li>
+<li>Open <strong>Bot</strong> on the left and turn off <strong>Public Bot</strong>, so nobody else can add it to their server.</li>
+</ol>
+<h2 id="message-content-intent">Message Content Intent</h2>
+<p>On the same <strong>Bot</strong> page, scroll down to <strong>Privileged Gateway Intents</strong>, turn on <strong>Message Content Intent</strong> and save.</p>
+<p>Without it the bot can't read your commands, and AquariusProxy says <code>You must enable MESSAGE CONTENT INTENT</code>. The other two intents can stay off.</p>
+<h2 id="get-the-token">Get the token</h2>
+<p>Still on the <strong>Bot</strong> page, click <strong>Reset Token</strong> and copy what it shows. Discord only shows it once.</p>
+<blockquote>
+<p>⚠️ <strong>The token is the bot's password.</strong> Anyone who has it can control your Discord bot. Never post it. If it gets out, click <strong>Reset Token</strong> again, which makes the old one useless.</p>
+</blockquote>
+<h2 id="invite-the-bot">Invite the bot</h2>
+<ol>
+<li>Open <strong>OAuth2</strong> on the left and go to the <strong>OAuth2 URL Generator</strong>.</li>
+<li>Under <strong>Scopes</strong> tick <strong>bot</strong>.</li>
+<li>Under <strong>Bot Permissions</strong> tick <strong>View Channels</strong>, <strong>Send Messages</strong>, <strong>Embed Links</strong>, <strong>Attach Files</strong>, <strong>Read Message History</strong> and <strong>Change Nickname</strong>.</li>
+<li>Copy the address at the bottom, open it in your browser and pick your server.</li>
+</ol>
+<h2 id="prepare-your-server">Prepare your server</h2>
+<ol>
+<li>Make a role for the people who run the bot, for example <code>Bot Manager</code>, and give it to yourself.</li>
+<li>Make a <strong>private</strong> channel for commands. Anyone who can type there can use the everyday commands. Add the bot to the channel, or it can't see it.</li>
+<li>If you want the server's chat in Discord, make a second channel for it.</li>
+</ol>
+<h2 id="get-the-ids">Get the IDs</h2>
+<ol>
+<li>In Discord open <strong>User Settings → Advanced</strong> and turn on <strong>Developer Mode</strong>.</li>
+<li>Right-click the command channel and click <strong>Copy Channel ID</strong>.</li>
+<li>Right-click the role in <strong>Server Settings → Roles</strong> and click <strong>Copy Role ID</strong>.</li>
+</ol>
+<h2 id="connect-it">Connect it</h2>
+<p>Type these in the bot's console. In <a href="#" data-help="abm-Home">Aquarius Bot Manager</a> that's <strong>⋯ → Console</strong> on its card.</p>
+<pre><code>discord token &lt;token&gt;
+discord channel &lt;channel ID&gt;
+discord role &lt;role ID&gt;
+discord on
+</code></pre>
+<p>For the chat channel, also:</p>
+<pre><code>chatRelay channel &lt;channel ID&gt;
+chatRelay on
+</code></pre>
+<p>Type <code>help</code> in the command channel. If the bot answers, you're done. The launcher asks for the same things during its setup, so you can also enter them there.</p>
+<h2 id="if-it-doesnt-work">If it doesn't work</h2>
+<div class="hlp-tw"><table>
+<thead>
+<tr>
+<th>What you see</th>
+<th>What to do</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>You must enable MESSAGE CONTENT INTENT</td>
+<td>Turn it on, see <a href="#" data-help="ap-Discord-Bot-Setup#message-content-intent">above</a>, then type <code>discord on</code> again</td>
+</tr>
+<tr>
+<td>Invalid token</td>
+<td>Click <strong>Reset Token</strong> and copy the new one completely</td>
+</tr>
+<tr>
+<td>The bot is online but doesn't answer</td>
+<td>Check the channel ID, and that the bot can see the channel and send messages in it</td>
+</tr>
+<tr>
+<td>It answers, but refuses some commands</td>
+<td>Those are for the owner. You need the role from <code>discord role</code></td>
+</tr>
+</tbody>
+</table></div>
+<p>All settings: <a href="#" data-help="ap-Commands-Discord">Discord commands</a>.</p>

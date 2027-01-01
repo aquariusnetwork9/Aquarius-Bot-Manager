@@ -1,0 +1,383 @@
+<p>Why the bot got disconnected, and why someone can't join it. When the bot drops out, its Discord message has a <strong>Why?</strong> link that opens the right part of this page.</p>
+<p>The bot logs back in by itself after 5 seconds, so most of these need nothing from you. <a href="#" data-help="ap-Commands-Modules#autoreconnect">autoReconnect</a> sets how long it waits and how often it tries.</p>
+<div class="hlp-tw"><table>
+<thead>
+<tr>
+<th>The message says</th>
+<th>Look under</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>You have lost connection to the server</td>
+<td><a href="#" data-help="ap-Disconnects#kicked">Kicked</a></td>
+</tr>
+<tr>
+<td>Read timed out, Connection closed, Connection reset, Broken pipe, An established connection was aborted, ClosedChannelException</td>
+<td><a href="#" data-help="ap-Disconnects#connection-issue">Connection issue</a></td>
+</tr>
+<tr>
+<td>Your connection to 2b2t encountered a problem, An internal error occurred in your connection</td>
+<td><a href="#" data-help="ap-Disconnects#connection-issue-2b2t">Connection issue (2b2t)</a></td>
+</tr>
+<tr>
+<td>Connection verified. You may now re-connect.</td>
+<td><a href="#" data-help="ap-Disconnects#connection-verified">Connection verified</a></td>
+</tr>
+<tr>
+<td>Connection timed out, UnknownHostException</td>
+<td><a href="#" data-help="ap-Disconnects#connection-issue-you">Connection issue (you)</a></td>
+</tr>
+<tr>
+<td>Server restarting, Server closed, Proxy shutting down</td>
+<td><a href="#" data-help="ap-Disconnects#server-restart">Server restart</a></td>
+</tr>
+<tr>
+<td>Anything with ProxyConnectException</td>
+<td><a href="#" data-help="ap-Disconnects#socks5-proxy">SOCKS5 proxy</a></td>
+</tr>
+<tr>
+<td>Login Failed, You are not logged into your Minecraft account</td>
+<td><a href="#" data-help="ap-Disconnects#authentication-failure">Authentication failure</a></td>
+</tr>
+<tr>
+<td>You are logging in too fast, Authentication servers are down</td>
+<td><a href="#" data-help="ap-Disconnects#authentication-rate-limiting">Authentication rate limiting</a></td>
+</tr>
+<tr>
+<td>You are already connected to this proxy</td>
+<td><a href="#" data-help="ap-Disconnects#already-connected">Already connected</a></td>
+</tr>
+<tr>
+<td>Illegal characters in chat</td>
+<td><a href="#" data-help="ap-Disconnects#illegal-disconnect">Illegal disconnect</a></td>
+</tr>
+<tr>
+<td>[AutoDisconnect], [Active Hours], ElytraPilot, Aquarius Miner, System Disconnect</td>
+<td><a href="#" data-help="ap-Disconnects#module-disconnect">Module disconnect</a></td>
+</tr>
+<tr>
+<td>no whitelist?, Not connected to server!, Login Rate Limited</td>
+<td><a href="#" data-help="ap-Disconnects#when-you-cant-join-the-bot">When you can't join the bot</a></td>
+</tr>
+</tbody>
+</table></div>
+<h2 id="the-bot-left-the-server">The bot left the server</h2>
+<h3 id="kicked">Kicked</h3>
+<blockquote>
+<p>You have lost connection to the server</p>
+</blockquote>
+<p>2b2t dropped the bot and doesn't say why. When it happened tells you the most:</p>
+<div class="hlp-tw"><table>
+<thead>
+<tr>
+<th>When</th>
+<th>Likely reason</th>
+<th>What to do</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Within a second of joining</td>
+<td>Too many accounts without priority queue on one IP address</td>
+<td>Give the bot its own address with <a href="#" data-help="ap-Commands-Admin#clientconnection">clientConnection proxy</a></td>
+</tr>
+<tr>
+<td>At the very front of the queue</td>
+<td>2b2t has banned that IP address</td>
+<td>Try the same account from another address. If it gets in there, the address is the problem</td>
+</tr>
+<tr>
+<td>20 to 21 minutes after connecting, every time</td>
+<td>2b2t's AntiAFK</td>
+<td><code>antiAFK on</code>, with walking or swinging left on (<a href="#" data-help="ap-Commands-Modules#antiafk">antiAFK</a>)</td>
+</tr>
+<tr>
+<td>After the same number of hours every time</td>
+<td>2b2t's session limit for players without priority queue</td>
+<td>Nothing, the bot queues again. <a href="#" data-help="ap-Commands-Modules#sessiontimelimit">sessionTimeLimit</a> warns you before it happens</td>
+</tr>
+<tr>
+<td>While it moves, fights or builds</td>
+<td>The anti-cheat</td>
+<td>Turn off the movement or combat module you changed last and try again</td>
+</tr>
+<tr>
+<td>While it crafts or moves items</td>
+<td>Clicking faster than 2b2t allows</td>
+<td>The bot's own modules stay under the limit. When you play through the bot, slow down macros and inventory mods</td>
+</tr>
+</tbody>
+</table></div>
+<p>Many bots dropped at the same moment? Then it was 2b2t, not you. Check <a href="https://status.2b2t.org/" target="_blank" rel="noopener">2b2t's status page</a>.</p>
+<h3 id="connection-issue">Connection issue</h3>
+<blockquote>
+<p>Read timed out.</p>
+</blockquote>
+<p>The server went silent for 60 seconds, so the bot gave up. Lag on 2b2t can do that, and so can your own connection. <code>clientConnection timeout &lt;seconds&gt;</code> changes how long it waits.</p>
+<blockquote>
+<p>Connection closed</p>
+</blockquote>
+<p>Right after connecting, and again at every try: 2b2t is down or restarting. The bot keeps trying, so just wait.</p>
+<blockquote>
+<p>Connection reset</p>
+</blockquote>
+<blockquote>
+<p>Broken pipe</p>
+</blockquote>
+<blockquote>
+<p>An established connection was aborted by the software in your host machine</p>
+</blockquote>
+<blockquote>
+<p>ClosedChannelException</p>
+</blockquote>
+<p>The line between the bot and the server was cut while it was in use. Once in a while is normal. If it happens every few minutes:</p>
+<ol>
+<li>Look at your other bots. If they drop too, it's 2b2t or your internet.</li>
+<li>If only this bot drops, it's usually its proxy. Try it with <code>clientConnection proxy off</code>, or give it another proxy.</li>
+<li>At home, use a cable instead of Wi-Fi.</li>
+</ol>
+<h3 id="connection-verified">Connection verified</h3>
+<blockquote>
+<p>Connection verified. You may now re-connect.</p>
+</blockquote>
+<p>Nothing is wrong. 2b2t checked that the connection is real, and lets the bot in at the next try.</p>
+<h3 id="connection-issue-2b2t">Connection issue (2b2t)</h3>
+<blockquote>
+<p>Your connection to 2b2t encountered a problem</p>
+</blockquote>
+<blockquote>
+<p>An internal error occurred in your connection</p>
+</blockquote>
+<p>Something broke on 2b2t's side, usually between its queue and its main server. You can't fix it. The bot goes back in by itself, and loses its place in the queue if it was waiting.</p>
+<h3 id="connection-issue-you">Connection issue (you)</h3>
+<blockquote>
+<p>Connection timed out</p>
+</blockquote>
+<p>The bot couldn't reach the server at all. Check that the machine has internet, that a firewall isn't blocking the bot, and that its proxy still works.</p>
+<blockquote>
+<p>UnknownHostException</p>
+</blockquote>
+<p>The server's address couldn't be looked up. Check the spelling with <code>server</code>. If it's right, the machine's DNS isn't working.</p>
+<h3 id="server-restart">Server restart</h3>
+<blockquote>
+<p>Server restarting</p>
+</blockquote>
+<blockquote>
+<p>Server closed</p>
+</blockquote>
+<blockquote>
+<p>Proxy shutting down</p>
+</blockquote>
+<p>2b2t is restarting. Sometimes it warns first, sometimes it just goes down. The bot keeps trying until the server is back.</p>
+<p>If you see <code>Server closed.</code> right after you typed <code>shutdown</code> or while the bot updates itself, that was the bot stopping.</p>
+<h3 id="socks5-proxy">SOCKS5 proxy</h3>
+<blockquote>
+<p>ProxyConnectException</p>
+</blockquote>
+<p>The bot couldn't get through the proxy you set in <a href="#" data-help="ap-Commands-Admin#clientconnection">clientConnection</a>. The end of the message says more:</p>
+<div class="hlp-tw"><table>
+<thead>
+<tr>
+<th>It ends with</th>
+<th>What it means</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>402 Payment Required</code></td>
+<td>Your proxy plan ran out of data or isn't paid. Top it up with your provider</td>
+</tr>
+<tr>
+<td><code>407 Proxy Authentication Required</code> or <code>authStatus</code></td>
+<td>The proxy refused the user name or password. Check both, and whether the plan is still active</td>
+</tr>
+<tr>
+<td><code>status: FAILURE</code></td>
+<td>The proxy works, but couldn't reach the server. 2b2t may be down, or the provider blocks it</td>
+</tr>
+<tr>
+<td><code>timeout</code></td>
+<td>The proxy didn't answer. Try again, then try another one</td>
+</tr>
+<tr>
+<td><code>Connection refused</code></td>
+<td>The address, port or type is wrong. <code>type</code> must match what your provider sells you: socks5, socks4 or http</td>
+</tr>
+</tbody>
+</table></div>
+<p>The bot keeps trying even when the plan has run out, so fix this one yourself.</p>
+<p>To see whether the proxy is the problem, connect once with <code>clientConnection proxy off</code>. The server sees your own address while it's off.</p>
+<h3 id="authentication-failure">Authentication failure</h3>
+<blockquote>
+<p>Login Failed</p>
+</blockquote>
+<p>The bot couldn't sign in to its Minecraft account. The console says more just above this line.</p>
+<ol>
+<li>Type <code>connect</code> and look for a link and a code. If they appear, the old sign-in ran out: open the link and sign in again.</li>
+<li>Still failing? Log in to the account with the normal Minecraft launcher and join any server once. Microsoft sometimes wants you to accept something first.</li>
+<li>Give the Microsoft account a password if it only uses codes sent by email.</li>
+<li>Start fresh: <code>auth clear</code>, then <code>connect</code>.</li>
+</ol>
+<blockquote>
+<p>You are not logged into your Minecraft account</p>
+</blockquote>
+<p>The server couldn't confirm the sign-in. Connect again. If it comes back, use <code>auth refreshNow</code>, or <code>auth clear</code> and sign in again.</p>
+<blockquote>
+<p>Cannot join online mode server with offline auth</p>
+</blockquote>
+<p>The bot is set to play without a real account, and this server needs one. Use <code>auth type deviceCode</code> and sign in.</p>
+<p>More about signing in: <a href="#" data-help="ap-Commands-Admin#auth">auth</a>.</p>
+<h3 id="authentication-rate-limiting">Authentication rate limiting</h3>
+<blockquote>
+<p>You are logging in too fast, try again later.</p>
+</blockquote>
+<blockquote>
+<p>Authentication servers are down</p>
+</blockquote>
+<blockquote>
+<p>Login failed: Authentication service unavailable.</p>
+</blockquote>
+<p>Too many logins in a short time, or the login servers are having trouble. Wait a few minutes. If you start several bots at once, leave some time between them. Keep <code>auth alwaysRefreshOnLogin</code> off, because it makes this much more likely.</p>
+<h3 id="already-connected">Already connected</h3>
+<blockquote>
+<p>You are already connected to this proxy</p>
+</blockquote>
+<p>The account is already on 2b2t. Either 2b2t hasn't noticed yet that the bot left, which clears up after a short while, or the account is logged in somewhere else. Check your own game and your other bots: an account can only be in one place.</p>
+<h3 id="illegal-disconnect">Illegal disconnect</h3>
+<blockquote>
+<p>Illegal characters in chat</p>
+</blockquote>
+<p>Something made the server kick the bot on purpose. On 2b2t an account sometimes stays in the world for a moment after it leaves, where it can be killed. Some clients send a forbidden chat message when they log out, so the server removes them right away. Look for a setting called something like <em>illegal disconnect</em> in the AutoLog module of the client you play with.</p>
+<h3 id="manual-disconnect">Manual disconnect</h3>
+<blockquote>
+<p>Manual Disconnect</p>
+</blockquote>
+<p>Someone told the bot to leave with the <code>disconnect</code> command or the button on a dashboard. It stays out until you type <code>connect</code>.</p>
+<h3 id="module-disconnect">Module disconnect</h3>
+<p>The bot logged itself out because of a setting of yours.</p>
+<div class="hlp-tw"><table>
+<thead>
+<tr>
+<th>The message says</th>
+<th>What happened</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>[AutoDisconnect] Health: 4.0 &lt;= 5</td>
+<td>Low health</td>
+</tr>
+<tr>
+<td>[AutoDisconnect] Totem Pop - 3 remaining</td>
+<td>A totem was used up and few are left</td>
+</tr>
+<tr>
+<td>[AutoDisconnect] Unknown Player: name</td>
+<td>A stranger came into view</td>
+</tr>
+<tr>
+<td>[AutoDisconnect] Thunder</td>
+<td>A thunderstorm started</td>
+</tr>
+<tr>
+<td>[AutoDisconnect] Auto Client Disconnect</td>
+<td>You left the bot, and it's set to log out then</td>
+</tr>
+<tr>
+<td>[Active Hours] Registered Time: 14:42</td>
+<td>It queues again now, to be in at a time you set</td>
+</tr>
+<tr>
+<td>ElytraPilot: out of usable elytra, emergency logout</td>
+<td>It landed and logged out to keep its items safe</td>
+</tr>
+<tr>
+<td>ElytraPilot: popped 2 totems, emergency logout</td>
+<td>It lost too many totems on a flight</td>
+</tr>
+<tr>
+<td>Pitstop logout</td>
+<td>ElytraPilot logged out at a stop, as you set it</td>
+</tr>
+<tr>
+<td>Aquarius Miner: area cleared</td>
+<td>The miner is done and set to log out at the end. Other endings: storage exhausted, ender chest full, bot died</td>
+</tr>
+<tr>
+<td>6b6t limbo timeout</td>
+<td>It was stuck in 6b6t's waiting room and tries again</td>
+</tr>
+<tr>
+<td>Max Playtime Disconnect</td>
+<td>The longest time online you set has passed</td>
+</tr>
+<tr>
+<td>System Disconnect</td>
+<td>The <code>reconnect</code> command, or another part of the bot, asked for it</td>
+</tr>
+</tbody>
+</table></div>
+<p>After an AutoDisconnect the bot stays out, so it doesn't walk back into the same danger. To let it come back, use <code>autoDisconnect cancelAutoReconnect off</code>. See <a href="#" data-help="ap-Commands-Modules#autodisconnect">autoDisconnect</a>, <a href="#" data-help="ap-Commands-Modules#activehours">activeHours</a>, <a href="#" data-help="ap-ElytraPilot">ElytraPilot</a> and <a href="#" data-help="ap-AquariusMiner">AquariusMiner</a>.</p>
+<h2 id="when-you-cant-join-the-bot">When you can't join the bot</h2>
+<p>These show up in your own game when you connect to the bot's address.</p>
+<h3 id="not-let-in">Not let in</h3>
+<blockquote>
+<p>no whitelist?</p>
+</blockquote>
+<p>You aren't on the bot's whitelist, or you're on its blacklist. The owner adds you with <code>whitelist add &lt;name&gt;</code>, or <code>spectator whitelist add &lt;name&gt;</code> to only watch. With <a href="#" data-help="ap-Access-Control">Access Control</a> on, your role decides instead. The text is the bot's own, so it can be different on yours.</p>
+<blockquote>
+<p>Someone is already controlling the player and spectator mode is disabled</p>
+</blockquote>
+<p>Only one person can control the bot. Wait until they leave, or let the owner turn on <code>spectator on</code>, so others can watch.</p>
+<blockquote>
+<p>Spectator mode is disabled</p>
+</blockquote>
+<p>You may only watch this bot, and watching is turned off.</p>
+<h3 id="the-bot-isnt-in-game">The bot isn't in game</h3>
+<blockquote>
+<p>Not connected to server!</p>
+</blockquote>
+<blockquote>
+<p>Proxy is not connected to a server.</p>
+</blockquote>
+<p>The bot is running but isn't logged in to a server. Type <code>connect</code> in Discord or the console first. With <code>serverConnection autoConnectOnLogin on</code> it connects when you join. People who only watch can't wake it up.</p>
+<blockquote>
+<p>Timed out waiting for the proxy to login</p>
+</blockquote>
+<p>It tried to connect for you and didn't make it within 15 seconds. Look at the bot's console: usually it wants you to sign in, or the server is down.</p>
+<h3 id="your-game-or-connection">Your game or connection</h3>
+<blockquote>
+<p>Failed to verify username.</p>
+</blockquote>
+<p>Your own login couldn't be confirmed. Restart your game and launcher. Cracked accounts can't join.</p>
+<blockquote>
+<p>Outdated client! / Outdated server!</p>
+</blockquote>
+<p>Your Minecraft version doesn't match and the bot isn't translating. Turn on <a href="#" data-help="ap-Commands-Admin#via">via</a>, or join with the version in the message.</p>
+<blockquote>
+<p>Login Rate Limited.</p>
+</blockquote>
+<p>You tried again within 2 seconds. Wait a moment.</p>
+<blockquote>
+<p>[AquariusProxy] Packet rate limit exceeded</p>
+</blockquote>
+<p>Your game sent far more than normal, usually because of a mod or macro. If it happens in normal play, raise the limit with <a href="#" data-help="ap-Commands-Admin#ratelimiter">rateLimiter</a>.</p>
+<blockquote>
+<p>[AntiKick] Kicked for inactivity</p>
+</blockquote>
+<p>You were in control but did nothing, so the bot took over again before the server could kick it. See <a href="#" data-help="ap-Commands-Admin#antikick">antiKick</a>.</p>
+<blockquote>
+<p>ActionLimiter: Movement not allowed</p>
+</blockquote>
+<p>The owner limits what you can do on this bot. See <a href="#" data-help="ap-Commands-Admin#actionlimiter">actionLimiter</a>.</p>
+<blockquote>
+<p>due to mismatched connecting server address</p>
+</blockquote>
+<p>The bot only accepts people who type its exact address. Use the one shown in the message, or turn off <code>serverConnection enforceMatchingConnectingAddress</code>.</p>
+<blockquote>
+<p>Connection refused</p>
+</blockquote>
+<p>Your game couldn't find the bot at all. Check that it's running and that the port is right. On a VPS, open that port in the firewall.</p>
+<h2 id="something-else">Something else</h2>
+<p>Copy the exact line from the console and look for it with the search on this wiki. The line just above the disconnect often says what led to it.</p>

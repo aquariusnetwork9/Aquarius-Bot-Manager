@@ -79,7 +79,7 @@ The map is centred on the bot and shows nearby players (blue), mobs (red), anima
 
 **AquariusProxy** has it built in. If the viewer says it is offline, click **⚡ Enable viewer + control plane** in the viewer window. **⏻ Disable viewer** turns it off again.
 
-**ZenithProxy** needs the free [ABM bridge plugin](https://github.com/aquariusnetwork9/zenith-abm-bridge/releases). Put the jar in the bot's `plugins` folder, restart the bot, then type `abmBridge on` and `abmBridge control on` in its console.
+**ZenithProxy** bots made with **➕ Add Bot** have it on from the start. For an older one, click the same button in the viewer window: the manager adds the free [ABM bridge plugin](https://github.com/aquariusnetwork9/zenith-abm-bridge) and restarts the bot. It works with the Java build for Minecraft 1.21.4, 26.3.0 and 26.4.1.
 
 ## Safety
 

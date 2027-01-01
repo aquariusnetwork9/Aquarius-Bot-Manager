@@ -72,7 +72,7 @@
   const VIEWS={dashboard:'abm-Usage#the-dashboard',fleet:'abm-Multi-VPS-Controller#using-it',history:'abm-Usage#history',telemetry:'abm-Usage#a-bots-drawer',
     notifications:'abm-Notifications#my-notifications',discord:'abm-Discord',database:'abm-Database',stats:'abm-2b2t-Stats'};
   const DIALOGS={myApScrim:'abm-Usage#appearance',shareScrim:'abm-Security#share-links',usersScrim:'abm-Security#users',eaScrim:'abm-Security#users',permsScrim:'abm-Security#users',
-    connScrim:'abm-Usage#closing-the-browser',boxScrim:'abm-Multi-VPS-Controller',proxScrim:'abm-Proxies',deployScrim:'abm-Configuration#adding-bots',filesScrim:'abm-Usage#the-dashboard',
+    connScrim:'abm-Usage#closing-the-browser',boxScrim:'abm-Multi-VPS-Controller',proxScrim:'abm-Proxies',deployScrim:'abm-Usage#adding-a-bot',signScrim:'abm-Usage#signing-in-to-minecraft',filesScrim:'abm-Usage#the-dashboard',
     pluginScrim:'ap-Plugin-Development',scanScrim:'abm-Configuration#adding-bots',migrateScrim:'abm-Usage#java-or-native',settingsScrim:()=>SETTINGS_TABS[(document.querySelector('#settingsScrim .tab.active')||{}).id]||'abm-Usage#appearance'};
   const SETTINGS_TABS={stApBtn:'abm-Usage#appearance',stPreBtn:'abm-Usage#a-bots-drawer',stMonBtn:'abm-Usage#monitoring',stNotBtn:'abm-Notifications',stSysBtn:'abm-Installation#updating'};
   const DRAWER={logs:'ap-Command-Reference#how-to-type-a-command',cfg:'abm-Configuration#a-bots-settings',rtn:'abm-Usage#routines',tim:'abm-Usage#timers-and-crash-restart',his:'abm-Usage#history',lim:'abm-Configuration#memory-and-cpu-limits'};

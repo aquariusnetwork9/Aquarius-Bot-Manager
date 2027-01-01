@@ -23,6 +23,24 @@ Downloads are on the [Releases page](https://github.com/aquariusnetwork9/Aquariu
 - New hints where the name alone doesn't say enough: the icons and colours on the cards, proxy options, user roles, and the icon-only sidebar, which now shows the names of its icons.
 - **⟳ Restart all** asks first, and says how many bots would lose their place in the queue.
 
+**Adding ZenithProxy bots is easy now** ([guide](Usage#adding-a-bot))
+- **➕ Add Bot** asks nothing in the console anymore. The manager fills in ZenithProxy's own setup, and the live view is on from the start.
+- Pick the Minecraft version. 1.21.4 is the default.
+- Older ZenithProxy bots get the live view with one click in the viewer window. No plugin to download, no commands to type.
+- The native build is only offered where your server can run it.
+
+**Sign in from the card** ([guide](Usage#signing-in-to-minecraft))
+- **Sign in with Microsoft** shows the link and the code in a window. No more searching for it in the console.
+- Only the bot's own sign-in message counts. Before, a player could write a fake code in chat.
+- A bot whose program is waiting for an answer says so on its card, and you answer with buttons.
+
+**Settings stick** ([guide](Configuration#a-bots-settings))
+- The **Config** tab shows and saves every setting in the right place. Before, most switches there did nothing.
+- A running bot takes most changes without a restart. If one needs a restart, it says so.
+- Settings the bot changed itself are no longer overwritten when you save.
+- **⟲ Reset settings** replaces **Re-run installer**. It keeps the login, server, proxy, port, whitelist, Discord and database, and has an **Undo**.
+- Pressing Enter on an empty line works in the console on Windows.
+
 **First steps** ([guide](Usage#first-steps))
 - A new install opens with a short list on the dashboard: add a bot, sign in, connect, look through its eyes. The steps tick themselves off. **Skip** hides the list, and the Help page brings it back.
 

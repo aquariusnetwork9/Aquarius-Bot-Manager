@@ -14,7 +14,7 @@ Anyone who can log in can use the Cam Wall. Guests and users who aren't admins o
 
 ## Which bots can be shown
 
-A bot needs the textured 3D view, and the viewer turned on (in the **Map** tab of the live viewer). AquariusProxy has it built in; ZenithProxy bots get it from the [ABM bridge plugin](https://github.com/aquariusnetwork9/zenith-abm-bridge/releases). Each camera uses the textures of its bot's own Minecraft version. If those are missing on this machine, open that bot's live viewer once and [build them there](Usage#3d-textures). Bots without it show **NO 3D FEED** and are marked *no 3D feed* in the camera list.
+A bot needs the textured 3D view, and the viewer turned on (in the **Map** tab of the live viewer). AquariusProxy has it built in; ZenithProxy bots get it [with one click](Control-Surface#turning-it-on-for-a-bot). Each camera uses the textures of its bot's own Minecraft version. If those are missing on this machine, open that bot's live viewer once and [build them there](Usage#3d-textures). Bots without it show **NO 3D FEED** and are marked *no 3D feed* in the camera list.
 
 ## Setting up the grid
 

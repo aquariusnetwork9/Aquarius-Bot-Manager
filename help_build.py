@@ -20,16 +20,16 @@ ONLINE = {"abm": "https://github.com/aquariusnetwork9/Aquarius-Bot-Manager/wiki"
 RAW = "https://raw.githubusercontent.com/wiki/aquariusnetwork9/Aquarius-Bot-Manager/"
 # (group, [page or (page, title)]). A page that isn't listed lands in "More", so a new wiki page can't get lost.
 GROUPS = [
-    ("Start here", ["abm-Usage", "abm-Installation", "ap-FAQ"]),
+    ("Start here", ["abm-Usage", "abm-Installation", "ap-FAQ", "ap-Disconnects"]),
     ("Your bots", ["abm-Control-Surface", "abm-AutoCrafter", "abm-Builder", "abm-Rename-and-Bundles", "abm-Cam-Wall",
                    "abm-Notifications", "abm-Configuration"]),
     ("What a bot can do", ["ap-AquariusMiner", "ap-Sorter", "ap-VillagerTrader", "ap-VillagerRoller", "ap-KitMaker", "ap-Regear",
                            "ap-Enchanter", "ap-AutoCrafter", "ap-Litematica", "ap-HighwayBuilder", "ap-ElytraPilot",
                            "ap-Movement-and-Transport", "ap-PearlPlus", "ap-PearlDrop", "ap-Built-in-Plugins"]),
-    ("Sharing a bot", ["ap-PearlChannel", "ap-WhisperControl", "ap-ProxyBridge", "ap-Access-Control"]),
+    ("Sharing a bot", ["ap-Discord-Bot-Setup", "ap-PearlChannel", "ap-WhisperControl", "ap-ProxyBridge", "ap-Access-Control"]),
     ("Stash shop", ["ap-OrderSystem", "ap-StashScanner", "ap-OrderFiller"]),
     ("Commands", ["ap-Command-Reference", "ap-Commands-Everyday", "ap-Commands-Modules", "ap-Commands-AquariusProxy",
-                  "ap-Commands-Discord", "ap-Commands-Admin"]),
+                  "ap-Commands-Discord", "ap-Commands-Admin", "ap-Entity-Names"]),
     ("Running the manager", ["abm-Proxies", "abm-Security", "abm-Discord", "abm-Database", "abm-2b2t-Stats",
                              "abm-Multi-VPS-Controller", "abm-Custom-Domain", "abm-Architecture-and-Limitations"]),
     ("What's new", ["abm-Changelog", "ap-Whats-New"]),
@@ -43,7 +43,7 @@ TITLES = {"abm-Usage": "The dashboard", "abm-AutoCrafter": "Crafter tab", "abm-B
 # Pages about things only the owner and admins can open. Users and share links don't get them listed.
 OWNER = {"abm-Installation", "abm-Proxies", "abm-Security", "abm-Discord", "abm-Database", "abm-2b2t-Stats",
          "abm-Multi-VPS-Controller", "abm-Custom-Domain", "abm-Architecture-and-Limitations", "abm-Changelog", "abm-Home",
-         "ap-Installation", "ap-Access-Control", "ap-PearlChannel", "ap-Commands-Admin", "ap-Commands-Discord",
+         "ap-Installation", "ap-Access-Control", "ap-Discord-Bot-Setup", "ap-PearlChannel", "ap-Commands-Admin", "ap-Commands-Discord",
          "ap-Plugin-Development"}
 
 
