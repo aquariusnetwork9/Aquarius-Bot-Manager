@@ -20,7 +20,7 @@ The main buttons:
 - **🖥 Boxes**: your other servers. See [[Multi-VPS Controller]].
 - **🔗 Connect**: your dashboard address and a one-click reconnect shortcut.
 - **⚙ Settings**: looks, alert levels, console buttons, updates and backups.
-- **▶ Start all / ⟳ Restart all / ■ Stop all**.
+- **▶ Start all / ⟳ Restart all / ■ Stop all**. Restart all also starts bots that were stopped. Restart all and Stop all ask first.
 - **❔ Help**: all guides, and a **?** on every page. See [Help](#help).
 
 Press **Ctrl-K** anywhere to search for a bot or page.
@@ -43,6 +43,8 @@ Each step has a button that takes you there, and ticks itself off when it's done
 **❔ Help** has every guide from this wiki and the [AquariusProxy wiki](https://github.com/aquariusnetwork9/AquariusProxy/wiki), with a search over all of them. The guides come with the manager, so they match your version and work without internet. The link at the end of each guide opens the newest version online.
 
 The small **?** next to a title opens the right guide in a panel beside the page, so you can read and click at the same time. You find it on every page and window, in a bot's drawer and viewer, and on each [[Control Surface]] module. **Esc** closes it.
+
+For a quick answer, rest the mouse on a button, icon or option: a short hint says what it does. On a phone, press and hold it. Holding doesn't press the button.
 
 Users and share links see the guides for the bots. Guides about running the manager are only listed for the owner and admins.
 

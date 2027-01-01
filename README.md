@@ -207,7 +207,7 @@ abm serve --host 127.0.0.1 --port 8765   # run the web UI
 - `schematic_io.py` — reads .litematic / .nbt / .schem, converts to .nbt, counts materials (Builder tab)
 - `schema.py` — curated AquariusProxy/ZenithProxy config schema for the structured editor
 - `abm` — short CLI wrapper (`abm restart bot1`)
-- `control/` — the Live Control Surface, 3D view, Crafter tab (`abm-crafter.js`), Builder tab (`abm-builder.js`), Routines tab (`abm-routines.js`) and Timers tab (`abm-timers.js`), History page (`abm-history.js`), Database page (`abm-database.js`) and 2b2t Stats page (`abm-stats.js`), Help (`abm-help.js`) and First steps (`abm-start.js`) served by the manager
+- `control/` — the Live Control Surface, 3D view, Crafter tab (`abm-crafter.js`), Builder tab (`abm-builder.js`), Routines tab (`abm-routines.js`) and Timers tab (`abm-timers.js`), History page (`abm-history.js`), Database page (`abm-database.js`) and 2b2t Stats page (`abm-stats.js`), Help (`abm-help.js`), First steps (`abm-start.js`) and the tooltips (`abm-tips.js`) served by the manager
 - `help/` — the guides the Help page shows, built from both wikis by `help_build.py` (rerun it when a wiki changes; needs `markdown-it-py` and `pillow`)
 - `fleet.py` — **experimental** multi-droplet fleet controller (DigitalOcean); `abmfleet` is its wrapper
 - `install.sh` / `cloud-init.yaml` — fresh-VPS installer + first-boot provisioning template

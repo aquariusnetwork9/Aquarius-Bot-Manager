@@ -18,6 +18,11 @@ Downloads are on the [Releases page](https://github.com/aquariusnetwork9/Aquariu
 - Users and share links get the guides for the bots, not the ones about running the manager.
 - The guides make the manager's folder about 2 MB bigger.
 
+**Hints on buttons** ([guide](Usage#help))
+- Rest the mouse on a button, icon or option to see what it does. The hints show faster, are easier to read and match your theme. On a phone, press and hold.
+- New hints where the name alone doesn't say enough: the icons and colours on the cards, proxy options, user roles, and the icon-only sidebar, which now shows the names of its icons.
+- **⟳ Restart all** asks first, and says how many bots would lose their place in the queue.
+
 **First steps** ([guide](Usage#first-steps))
 - A new install opens with a short list on the dashboard: add a bot, sign in, connect, look through its eyes. The steps tick themselves off. **Skip** hides the list, and the Help page brings it back.
 

@@ -15656,7 +15656,7 @@ body.tf-client #abmNodeBar{display:none}
 
     <div id="boxBulk" style="display:none;gap:.4rem;flex-wrap:wrap;align-items:center;margin-bottom:.6rem">
       <button class="go" onclick="fleetAction('start',this)">▶ Start all</button>
-      <button class="warn" onclick="fleetAction('restart',this)">⟳ Restart all</button>
+      <button class="warn" onclick="fleetAction('restart',this)" title="Restarts every bot on all your servers at once. Stopped bots start too">⟳ Restart all</button>
       <button class="danger" onclick="fleetAction('stop',this)">■ Stop all</button>
       <button onclick="fleetUpdate(this)">🔄 Update all nodes</button>
       <span class="msg" id="boxBulkMsg" style="color:var(--dim);flex:1"></span>
@@ -18076,8 +18076,15 @@ async function act(name,action,btn){
   delete CARD_BUSY[name]; renderGrid();
   if(ext){ ext.disabled=false; ext.innerHTML=extHtml; }
 }
+function restartAllText(){            // what a restart of everything costs right now
+  const c=s=>LASTLIST.filter(i=>i.status==='running'&&i.conn&&i.conn.state===s).length, g=c('online'), q=c('in-queue'), off=LASTLIST.filter(i=>i.status!=='running').length;
+  const n=(k,one,many)=>k===1?one:k+' '+many;
+  return ['Restart ALL bots?',q&&n(q,'The bot in the queue loses its place.','bots in the queue lose their place.'),g&&n(g,'The bot in game leaves the server and has to join again.','bots in game leave the server and have to join again.'),
+    off&&n(off,'The stopped bot starts too.','stopped bots start too.')].filter(Boolean).join('\n');
+}
 async function bulk(action){
   if(action==='stop'&&!confirm('Stop ALL instances?'))return;
+  if(action==='restart'&&!confirm(restartAllText()))return;
   document.querySelectorAll('.bulk button').forEach(b=>b.disabled=true);
   await api(`/api/${action}_all`,'POST');
   document.querySelectorAll('.bulk button').forEach(b=>b.disabled=false);
@@ -20410,6 +20417,7 @@ async function openNode(name){
 }
 async function fleetAction(action,btn){
   if(action==='stop'&&!confirm('Stop ALL bots on ALL boxes?'))return;
+  if(action==='restart'&&!confirm('Restart ALL bots on ALL boxes?\nBots in the queue lose their place, and stopped bots start too.'))return;
   btn.disabled=true; $('boxBulkMsg').style.color='var(--dim)'; $('boxBulkMsg').textContent=action+'ing all boxes…';
   let d; try{ d=await api('/api/fleet/action','POST',{action,targets:['all']}); }catch(e){ d={error:String(e)}; }
   btn.disabled=false;
