@@ -21,7 +21,7 @@ AquariusProxy is a ZenithProxy fork, so they share the same launch model and con
 
 ![Aquarius Bot Manager dashboard](https://raw.githubusercontent.com/wiki/aquariusnetwork9/Aquarius-Bot-Manager/dashboard.png)
 
-*One card per bot (status, live CPU/RAM, start/stop/restart) under a host gauge strip; bulk lifecycle, Deploy, Proxies, Files, Boxes, Share, Users and Settings are one click away. Full screenshot tour in the [wiki](https://github.com/aquariusnetwork9/Aquarius-Bot-Manager/wiki).*
+*One card per bot (status, live CPU/RAM, start/stop/restart) under a host gauge strip; bulk lifecycle, Add Bot, Proxies, Files, Boxes, Share, Users and Settings are one click away. Full screenshot tour in the [wiki](https://github.com/aquariusnetwork9/Aquarius-Bot-Manager/wiki).*
 
 ---
 
@@ -121,7 +121,7 @@ Still here from 3.x: the Live Control Surface, shareable guest links, public sha
 A quick map of the surface — each links to its wiki page for the full guide.
 
 - **Lifecycle & console** — start / stop / restart (per bot or all), a live console with quick-command presets and autocomplete, and a structured config/module editor with a raw-JSON fallback. [Usage →](https://github.com/aquariusnetwork9/Aquarius-Bot-Manager/wiki/Usage)
-- **Deploy proxies** — one click stands up a new AquariusProxy / ZenithProxy / custom-fork bot: ABM downloads that fork's launcher, unzips it, and registers it (the launcher self-bootstraps Java + the jar). [Configuration →](https://github.com/aquariusnetwork9/Aquarius-Bot-Manager/wiki/Configuration)
+- **Add bots** — one click stands up a new AquariusProxy / ZenithProxy / custom-fork bot: ABM downloads that fork's launcher, unzips it, and registers it (the launcher self-bootstraps Java + the jar). [Configuration →](https://github.com/aquariusnetwork9/Aquarius-Bot-Manager/wiki/Configuration)
 - **Proxies** — a host/port/user/pass editor with **bulk / best-ping** assignment, one-click **Webshare** import, a live proxy fixer and route ping to 2b2t. [Proxies →](https://github.com/aquariusnetwork9/Aquarius-Bot-Manager/wiki/Proxies)
 - **Monitoring & caps** — whole-host and per-bot CPU/RAM/disk gauges with alert thresholds, plus enforced per-bot memory/CPU caps (cgroups on Linux; memory caps via Job Objects on Windows).
 - **Jailed file manager** — browse / edit / rename / delete files (incl. upload/download and cross-box transfer), realpath-jailed to an allowlist of roots.
@@ -135,6 +135,7 @@ A quick map of the surface — each links to its wiki page for the full guide.
 - **Timers & crash restart** — per bot: restart after a crash, a restart schedule that waits until the bot is offline, commands on a timer and online times. [Usage →](https://github.com/aquariusnetwork9/Aquarius-Bot-Manager/wiki/Usage#timers-and-crash-restart)
 - **Appearance** — themes, a custom background image, density, selectable fonts, and a selectable sidebar (icon rail / full / command center, left or right) with dedicated Fleet, History and per-bot Telemetry pages and a ⌘K command palette.
 - **Self-update & backup** — in-place `git pull` self-update (bots untouched) with an "update available" badge and an optional daily timer; portable config backup/restore.
+- **Help** — every guide from both wikis inside the dashboard, with a search, and a **?** on each page that opens the right one. A fresh install starts with a short list of first steps. [Usage →](https://github.com/aquariusnetwork9/Aquarius-Bot-Manager/wiki/Usage#help)
 - **Live viewer** — a textured 3D view, a live map and the bot's inventory for AquariusProxy bots.
 - **Builder** — upload schematics, preview them in 3D, check materials and run the bot's builder; a ghost of the build in the live 3D view. [Builder →](https://github.com/aquariusnetwork9/Aquarius-Bot-Manager/wiki/Builder)
 - **AutoCrafter** — the Crafter tab sets what a bot crafts and where it goes, with banner, shield and firework designers. [AutoCrafter →](https://github.com/aquariusnetwork9/Aquarius-Bot-Manager/wiki/AutoCrafter)
@@ -156,7 +157,7 @@ It asks how you want to reach the UI:
 - **SSH tunnel** (default, most secure) — stays on `127.0.0.1`; the installer prints a ready-to-paste `ssh -L … you@<your-ip>` line. Paste it on your computer, open `http://localhost:8765`.
 - **Public HTTPS** — fronts the manager with Caddy so you just open `https://<vps>` (a domain gets a trusted cert).
 
-There's **no CLI password step** — the first time you open the UI it walks you through creating your login, then you click **🚀 Deploy** to add proxies. That's the whole flow.
+There's **no CLI password step** — the first time you open the UI it walks you through creating your login, then you click **➕ Add Bot** to add your first bot. That's the whole flow.
 
 ➡️ **Manual install, scripted/non-interactive flags, `cloud-init`, node-mode, and the access modes are on the [Installation wiki page](https://github.com/aquariusnetwork9/Aquarius-Bot-Manager/wiki/Installation).**
 
@@ -206,7 +207,8 @@ abm serve --host 127.0.0.1 --port 8765   # run the web UI
 - `schematic_io.py` — reads .litematic / .nbt / .schem, converts to .nbt, counts materials (Builder tab)
 - `schema.py` — curated AquariusProxy/ZenithProxy config schema for the structured editor
 - `abm` — short CLI wrapper (`abm restart bot1`)
-- `control/` — the Live Control Surface, 3D view, Crafter tab (`abm-crafter.js`), Builder tab (`abm-builder.js`), Routines tab (`abm-routines.js`) and Timers tab (`abm-timers.js`), History page (`abm-history.js`), Database page (`abm-database.js`) and 2b2t Stats page (`abm-stats.js`) served by the manager
+- `control/` — the Live Control Surface, 3D view, Crafter tab (`abm-crafter.js`), Builder tab (`abm-builder.js`), Routines tab (`abm-routines.js`) and Timers tab (`abm-timers.js`), History page (`abm-history.js`), Database page (`abm-database.js`) and 2b2t Stats page (`abm-stats.js`), Help (`abm-help.js`) and First steps (`abm-start.js`) served by the manager
+- `help/` — the guides the Help page shows, built from both wikis by `help_build.py` (rerun it when a wiki changes; needs `markdown-it-py` and `pillow`)
 - `fleet.py` — **experimental** multi-droplet fleet controller (DigitalOcean); `abmfleet` is its wrapper
 - `install.sh` / `cloud-init.yaml` — fresh-VPS installer + first-boot provisioning template
 - `aquarius-bot-manager*.service` — systemd units (web UI + boot autostart, Linux)

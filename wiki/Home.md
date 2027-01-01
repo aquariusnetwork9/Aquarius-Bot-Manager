@@ -20,8 +20,10 @@ Run all your [AquariusProxy](https://github.com/aquariusnetwork9/AquariusProxy) 
 - **Monitoring**: CPU, memory and disk for the machine and each bot.
 - **Sort and filter** the bot list; card colours show who's in game, in queue or offline.
 - **Users and share links** with their own permissions. See [[Security]].
+- **Routines**: chains of jobs, such as craft, pack and trade, where each one waits for the last. See [Usage](Usage#routines).
 - **Timers**: restart crashed bots by themselves, restart on a schedule, and run commands at set times. See [Usage](Usage#timers-and-crash-restart).
 - **Phone alerts** through ntfy. See [[Notifications]].
+- **Help built in**: every guide, with a search, and a **?** on each page that opens the right one. See [Usage](Usage#help).
 - **Themes**: colours, fonts, background image and text size.
 - **More than one server?** Run them all from one dashboard. See [[Multi-VPS Controller]].
 
@@ -31,7 +33,7 @@ Run all your [AquariusProxy](https://github.com/aquariusnetwork9/AquariusProxy) 
 
 **Linux:** run the one-line installer from [[Installation]], open the dashboard and create your login.
 
-Then click **🚀 Deploy** to add your first bot.
+Then follow the [first steps](Usage#first-steps) on the dashboard, or click **➕ Add Bot** to add your first bot.
 
 ## Good to know
 

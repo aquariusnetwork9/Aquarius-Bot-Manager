@@ -37,6 +37,36 @@ For every villager the bot reads the offers first. If nothing on the list is the
 - **Silent villagers**: 2b2t sometimes doesn't answer a click on a villager. The bot clicks again after 15 ticks, up to 20 times, and then rolls again. Both numbers are under **When the server is slow**.
 - **Villager Trader**: the roller waits while the Villager Trader is on.
 
+## Sorter
+
+Puts what the bot carries into the chests around it, each thing where it belongs. Open **🗃️ Sorter** in the module list. The bot needs an AquariusProxy version that has the module; if it doesn't, the panel says so.
+
+![Sorter](https://raw.githubusercontent.com/wiki/aquariusnetwork9/Aquarius-Bot-Manager/sorter.png)
+
+1. Put signs or item frames on your chests: `oak logs`, `diamonds, emeralds`, `ores`, `food`, `everything else`. No signs? Type it into the box next to the chest in the panel instead.
+2. Stand the bot in the storage room. The panel lists every chest in range and what it's for.
+3. **▶ Put things away**.
+
+- **Chests without a sign** get what is already in them. If nothing fits, the bot starts an empty chest. Both can be switched off.
+- **Unsorted** on a sign marks a drop-off chest: the bot empties it and puts everything away.
+- **Private** keeps the bot out of a chest.
+- **The bot keeps** its tools, weapons, armor, totems, rockets, ender chests and one stack of food. Add other items it should hold on to, with a number. `0` puts an item away even if it's gear.
+- **Pick up items on the floor within** collects what lies around first.
+- If something has no place, the bot keeps it and the report says what and how many.
+
+### Pack into shulkers
+
+**📦 Put away and pack** also packs loose items into shulkers, one kind of item to a shulker. It takes them out of the chests and out of the bot's inventory. Put empty shulkers in a chest or give the bot some.
+
+- By default it only makes full shulkers: 27 stacks of the same item. A lower **Smallest number of stacks** packs less.
+- It finishes a shulker that is already partly full of the same item first. Shulkers with a name or with different items are left alone.
+- **Leave loose of every item** keeps some stacks out, for example for crafting.
+- Under **Packing** you can list the only items it may pack. Things that don't stack, such as potions, are only packed when you list them.
+- Full shulkers go to a chest marked `Full shulkers` or `Shulkers`, or back to where the items came from.
+- The bot sets the shulker on the floor next to it to fill it. If it is interrupted, it picks that shulker up at the next start.
+
+What you can write on a sign, and how the bot chooses: [Sorter in the AquariusProxy wiki](https://github.com/aquariusnetwork9/AquariusProxy/wiki/Sorter). To sort after a mining trip or a crafting run, use **Put things away** or **Put away and pack** as a step in a [routine](Usage#routines).
+
 ## The map
 
 The map is centred on the bot and shows nearby players (blue), mobs (red), animals (green) and items (amber). **Click anywhere** to set an elytra destination, then **▶ Send to Elytra**.

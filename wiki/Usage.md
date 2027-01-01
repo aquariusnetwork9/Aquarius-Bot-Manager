@@ -14,15 +14,39 @@ Above the cards, **search**, **Filter** and **Sort** narrow down a big list, and
 
 The main buttons:
 
-- **🚀 Deploy**: add a new bot. Name it, pick AquariusProxy or ZenithProxy, and it sets everything up. For AquariusProxy you can also pick the [build](#java-or-native).
+- **➕ Add Bot**: add a new bot. Name it, pick AquariusProxy or ZenithProxy, and it sets everything up. For AquariusProxy you can also pick the [build](#java-or-native).
 - **🌐 Proxies**: give bots their own IPs. See [[Proxies]].
 - **📁 Files**: browse and edit the bots' files.
 - **🖥 Boxes**: your other servers. See [[Multi-VPS Controller]].
 - **🔗 Connect**: your dashboard address and a one-click reconnect shortcut.
 - **⚙ Settings**: looks, alert levels, console buttons, updates and backups.
-- **▶ Start all / ⟳ Restart all**.
+- **▶ Start all / ⟳ Restart all / ■ Stop all**.
+- **❔ Help**: all guides, and a **?** on every page. See [Help](#help).
 
 Press **Ctrl-K** anywhere to search for a bot or page.
+
+## First steps
+
+A new install starts with a short list on the dashboard:
+
+1. Add your first bot.
+2. Start it and sign in to Minecraft.
+3. Connect it to the server.
+4. Look through its eyes in the live viewer.
+
+Each step has a button that takes you there, and ticks itself off when it's done. **Skip** hides the list. To see it again, open **❔ Help** and click **Show the first steps** at the bottom of the list of guides.
+
+![First steps](https://raw.githubusercontent.com/wiki/aquariusnetwork9/Aquarius-Bot-Manager/first-steps.png)
+
+## Help
+
+**❔ Help** has every guide from this wiki and the [AquariusProxy wiki](https://github.com/aquariusnetwork9/AquariusProxy/wiki), with a search over all of them. The guides come with the manager, so they match your version and work without internet. The link at the end of each guide opens the newest version online.
+
+The small **?** next to a title opens the right guide in a panel beside the page, so you can read and click at the same time. You find it on every page and window, in a bot's drawer and viewer, and on each [[Control Surface]] module. **Esc** closes it.
+
+Users and share links see the guides for the bots. Guides about running the manager are only listed for the owner and admins.
+
+![The Help page](https://raw.githubusercontent.com/wiki/aquariusnetwork9/Aquarius-Bot-Manager/help.png)
 
 ## Jobs
 
@@ -80,6 +104,33 @@ AquariusProxy comes in two builds. Both have the same modules and settings.
 Pick one under **Build** when you deploy a bot. To change it later, click **⇄ Native** or **⇄ Java** next to the version on the bot's card. The new build is downloaded first, then the bot stops, switches, and starts again if it was running. A bot that was in game goes back in by itself; one in the 2b2t queue loses its place. Its settings and login stay. If the new build doesn't start on your machine, the old one comes back by itself. If something else looks wrong, **Roll back** in the same window brings the old build back.
 
 A bot's card says **native** next to its version when it runs that build.
+
+## Routines
+
+A routine runs jobs one after the other, and each step starts when the job before it is done. For example: craft torches, go to the storage, build kits, go to the villagers, trade.
+
+Open it with **⋯ → Routines** on the bot's card.
+
+![Routines](https://raw.githubusercontent.com/wiki/aquariusnetwork9/Aquarius-Bot-Manager/routines.png)
+
+1. Type a name and click **New routine**.
+2. Pick a step and click **Add**. Repeat for every step.
+3. Click **Start**. The page shows which step the bot is on, and so does its card.
+
+**Steps**: go to a place, craft, enchant, build kits, make bundles, rename, refill gear, scan the stash, trade, roll villagers, mine, build, wait, log out, or any other command. The jobs use the settings from the Control Surface, so set those up first. Places are the bot's own waypoints: `waypoints add storage` saves the spot it stands on.
+
+For each step you can set:
+- a time limit: the job is switched off after that time and the next step starts. Useful for mining, which may never end by itself.
+- what happens if it fails: stop the routine, or go on with the next step.
+
+**How often**: once, a number of rounds, or until you stop it, with a pause between rounds. **Every day at** starts it by itself.
+
+- After a disconnect or a restart of the bot, the routine goes on where it was.
+- If the bot dies, or you switch the job off yourself, the routine stops.
+- One routine runs at a time, and it only starts when no other job is running.
+- **Skip step** goes on with the next step, **▶** next to a step starts from there.
+
+Routines need the next AquariusProxy release and the bot's live viewer on. In Discord or the console they are the bot's `routine` command.
 
 ## Timers and crash restart
 

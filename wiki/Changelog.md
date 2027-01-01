@@ -12,6 +12,15 @@ Downloads are on the [Releases page](https://github.com/aquariusnetwork9/Aquariu
 - Behind a Cloudflare tunnel, the wrong-password lockout counts each visitor separately, and the login cookie is only sent over HTTPS.
 - The dashboard can't be shown inside another website's frame.
 
+**Help inside the dashboard** ([guide](Usage#help))
+- New **❔ Help** page with every guide from this wiki and the AquariusProxy wiki, with pictures and a search. It works without internet, because the guides come with the manager.
+- A small **?** on every page, window, bot tab and Control Surface module opens the matching guide beside what you're doing.
+- Users and share links get the guides for the bots, not the ones about running the manager.
+- The guides make the manager's folder about 2 MB bigger.
+
+**First steps** ([guide](Usage#first-steps))
+- A new install opens with a short list on the dashboard: add a bot, sign in, connect, look through its eyes. The steps tick themselves off. **Skip** hides the list, and the Help page brings it back.
+
 **Mask coordinates works everywhere** ([guide](Control-Surface#masking-coordinates))
 - One button hides coordinates on every page: dashboard, console, config, live viewer, Control Surface, live map, 3D view and Cam Wall. Before, it only covered some boxes on the Control Surface.
 - It stays on after a reload and applies to all open tabs.
@@ -47,7 +56,7 @@ Downloads are on the [Releases page](https://github.com/aquariusnetwork9/Aquariu
 - The header shows how many of your trades are on instead of a sample text.
 
 **Native build of AquariusProxy** ([guide](Usage#java-or-native)) (comes with the next AquariusProxy release)
-- **🚀 Deploy** and **⇪ Aquarius** (migrate from ZenithProxy) can use the native build: no Java and less memory. It can't load plugin jars.
+- **➕ Add Bot** and **⇪ Aquarius** (migrate from ZenithProxy) can use the native build: no Java and less memory. It can't load plugin jars.
 - **⇄ Native** and **⇄ Java** on a bot's card switch an existing bot. The new build is downloaded before the bot stops, its settings and login stay, and **Roll back** brings the old build back.
 - Scanning for existing bots finds native ones too.
 
@@ -56,6 +65,17 @@ Downloads are on the [Releases page](https://github.com/aquariusnetwork9/Aquariu
 - When the new build doesn't start on your machine, the old one comes back by itself.
 - **Roll back** keeps launch settings you changed since the switch, such as the memory limit. The bot's settings at that moment are saved in a `prerollback-…` folder first.
 - Migrating from ZenithProxy brings the VillagerTrader plugin's trades along, like PearlPlus's pearls, and turns the live viewer on.
+
+**Routines** ([guide](Usage#routines)) (needs the next AquariusProxy release)
+- New **⋯ → Routines** tab: put jobs in a row, such as craft, go to the storage, build kits, trade. Each step starts when the job before it is done.
+- Time limits, what to do when a step fails, rounds with a pause, and a daily start.
+- A routine goes on where it was after a disconnect or a restart.
+
+**Sorter** ([guide](Control-Surface#sorter)) (needs the next AquariusProxy release)
+- New module on the Control Surface: the bot puts what it carries into the right chests, by signs, item frames, what's already in them, or rules you type into the panel.
+- Empties drop-off chests, can pick up items from the floor, and keeps its own gear.
+- **📦 Put away and pack** packs loose items from the chests into shulkers and puts the full ones away.
+- Two new steps for routines: **Put things away** and **Put away and pack**.
 
 **Timers and crash restart** ([guide](Usage#timers-and-crash-restart)) — replaces the Automation page
 - New ↻ switch on every bot's card: restart the bot by itself after a crash and put it back in game. It gives up after a number of tries you pick and tells you.

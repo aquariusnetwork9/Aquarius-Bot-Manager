@@ -10,13 +10,13 @@ Open a bot's **⋯ → Config** tab. The bot's own settings appear as switches, 
 
 ## Adding bots
 
-- **🚀 Deploy** sets up a brand-new bot.
+- **➕ Add Bot** sets up a brand-new bot.
 - **+ New instance** adds a bot folder you already have.
 - **⟲ Scan existing** finds bots you started by hand and takes them over.
 
 ## Start with the machine
 
-The **★** on a card means the bot starts automatically when the machine boots. Bots made with Deploy have it on already. The manager itself starts at boot on Linux, and on Windows if you ticked **Start at boot** during setup.
+The **★** on a card means the bot starts automatically when the machine boots. Bots made with Add Bot have it on already. The manager itself starts at boot on Linux, and on Windows if you ticked **Start at boot** during setup.
 
 ## Memory and CPU limits
 

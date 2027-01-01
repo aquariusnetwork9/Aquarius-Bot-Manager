@@ -36,6 +36,8 @@ The first time you open the dashboard, it asks you to create a login. Do that be
 
 There's a **Skip** button that runs the dashboard with no login. Only use it if nobody else can reach the machine.
 
+The dashboard then shows the [first steps](Usage#first-steps): add a bot, sign in, connect.
+
 ## Updating
 
 - **Linux:** Settings → System → **Update manager now** in the dashboard. An "update available" badge shows when there's a new version. Running the installer again works too.
