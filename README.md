@@ -56,6 +56,16 @@ The current release is **v4.3.0**. Full notes are on the **[Changelog](https://g
 
 Routines, jobs on the card, the Sorter, the Villager Roller, the native build and recording to the database need AquariusProxy 6.2.
 
+<p align="center">
+  <img src="https://raw.githubusercontent.com/wiki/aquariusnetwork9/Aquarius-Bot-Manager/history.png" alt="History page" width="49%"/>
+  <img src="https://raw.githubusercontent.com/wiki/aquariusnetwork9/Aquarius-Bot-Manager/stats.png" alt="2b2t Stats page" width="49%"/>
+</p>
+
+<p align="center">
+  <img src="https://raw.githubusercontent.com/wiki/aquariusnetwork9/Aquarius-Bot-Manager/routines.png" alt="Routines" width="49%"/>
+  <img src="https://raw.githubusercontent.com/wiki/aquariusnetwork9/Aquarius-Bot-Manager/timers.png" alt="Timers and crash restart" width="49%"/>
+</p>
+
 ---
 
 ## What's new in 4.2

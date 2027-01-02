@@ -21,6 +21,8 @@ Pick one of three looks from the dropdown at the top: **Mission Control** (the d
 
 ## Villager Roller
 
+![Villager Roller](https://raw.githubusercontent.com/wiki/aquariusnetwork9/Aquarius-Bot-Manager/roller.png)
+
 Rolls new villagers until they sell the books you want. Open **🎲 Villager Roller** in the module list. The bot needs an AquariusProxy version that has the module; if it doesn't, the panel says so.
 
 1. Put unemployed villagers or librarians that have never traded next to a lectern each, and stand the bot within reach of the lecterns. A villager that can't walk away works best.

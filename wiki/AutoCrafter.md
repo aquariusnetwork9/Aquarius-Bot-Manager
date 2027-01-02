@@ -36,7 +36,7 @@ To add one, pick a kind from the dropdown and fill in the form:
 | **Repair damaged copies** | Combines damaged copies of an item into one, or every damaged item at once. Done once. Enchanted items are left alone. |
 | **Recolour shulker boxes** | Dyes shulker boxes from the nearby chests one colour, all of them or a set number. Done once. See below. |
 
-![Adding a potion target and a plan](https://raw.githubusercontent.com/wiki/aquariusnetwork9/Aquarius-Bot-Manager/crafter-2.png)
+![Adding targets, and the saved banner and firework designs](https://raw.githubusercontent.com/wiki/aquariusnetwork9/Aquarius-Bot-Manager/crafter-2.png)
 
 ## Recolouring shulker boxes
 
